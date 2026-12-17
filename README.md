@@ -1,0 +1,65 @@
+# Pocket CLI · Android 0.1.0
+
+专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 不可变原则
+
+- 固定 OpenAI **`rust-v0.178.0`** 的 Linux ARM64 musl 发布物。只读校验后原样打包；不编译、修改、重定位、压缩壳处理、打补丁或伪装 Codex。不使用第三方修改版、终端解析、私有接口或其它代理。任何原文件摘要不符都停止。
+- 保持官方沙箱、安全检查及 TLS 验证。禁止因 Android 不支持某项能力而自动授予更高权限。**只读不等于限制所有读取范围**，不要用于敏感数据。没有账号风险保证。
+- Android 原生 Java 视图 → 进程内串行会话控制器 → 原版 `codex app-server --stdio`。无 WebView、Node 网关、ACP、中间模型服务、Root、插件或外部存储访问权限。包名 `dev.pocket.cli`，独立目录与签名；不依赖旧应用。App Server 接口随版本变化，此版本不自动升级。
+
+## 在另一台机器构建
+
+Linux，JDK 17/21、Python 3、Bash、curl、Android SDK platform 36 或更高与 Build Tools 36 或更高。无需 Gradle、Node、NDK 或 GitHub 登录。首次构建需访问 GitHub Release，或预先将两个未改名的官方 `.tar.gz` 放入 `cache/`（可设 `CODEX_CACHE`）。建议留出 2 GB 空间。
+
+```bash
+git clone --single-branch -b codex-dev https://github.com/dafeiyu-ya/codex-android.git
+cd codex-android
+export ANDROID_SDK_ROOT=/path/to/Android/Sdk
+bash scripts/build.sh
+# out/pocket-cli-0.1.0-arm64.apk
+```
+
+可选 `ANDROID_JAR`、`BUILD_TOOLS` 指定工具。ARM64 Linux 主机还需 PATH 中可直接执行的 `aapt2`、`zipalign`、`apksigner`，D8 用 SDK 中的 Java 版。若旧版 aapt2 不认识 SDK 35+ 资源表，可安装系统的 `android-framework-res` 或把 `ANDROID_RES` 指向兼容的 `framework-res.apk`；Java 编译仍使用新 SDK。当前测试构建使用 JDK 21、Android 37.2 的 android.jar、Build Tools 37 的 D8、Ubuntu ARM64 的资源链接及签名工具。
+
+脚本在 `$HOME/.local/share/pocket-cli-test/` 首次生成**新的本地测试签名**，后续重用。不要上传该目录，勿复用其它应用的私钥。不同构建机的 APK 若签名不同，不能相互覆盖。自行卸载重装会清除此应用的本地数据。安装前可独立检查：
+
+```bash
+apksigner verify --verbose --print-certs out/pocket-cli-0.1.0-arm64.apk
+python3 scripts/runtime.py verify out/pocket-cli-0.1.0-arm64.apk
+```
+
+## 手机测试单
+
+1. 仅支持 `arm64-v8a`。`minSdk 28` / `targetSdk 36` 是打包参数，并非各系统已验证。安装后打开 **Pocket CLI → 启动并自检**。首次运行需读取约 300 MB 文件做摘要检查。CLI 可能自行联网；自检不主动发送模型消息。
+2. 打开 **诊断**，先看摘要、`--version`、`initialize`、`command/exec` 探针结果、`account/read` 和 `thread/start`。探针在应用私有 `demo` 目录尝试读取样例、创建随机空目录（意外成功则移除并判失败）。这只是小范围检测，不能证明完整沙箱有效。
+3. 探针失败时只进行**文本连通性测试**：线程请求 `read-only`、`shell_tool=false` 和 `unified_exec=false`；不解除沙箱。所有申请扩大权限的请求均拒绝，路径、审批主体、只读策略或服务商回传异常时关闭连接。**不承诺设备可执行 Linux 命令**。
+4. 点击 **登录 ChatGPT**，根据官方 CLI 的设备码在浏览器 `https://auth.openai.com/codex/device` 确认本人的授权，然后回到 App。不要分享设备码、账号令牌或认证文件。登录与计费取决于所用账号和服务。点 **退出账号** 调用 `account/logout`，**断开**只关闭本地会话，不会登出。
+5. 先问「只回复 OK，不要调用工具」，再试连续追问、点停止、新建对话。仅探针通过时才尝试「只读 sample.txt，告诉我第二行」。默认模型由 Codex 自己选择。当前不提供项目导入、写入、手动提权、完整开发工具链、持久历史或后台保活。
+6. 失败时使用 **诊断 → 复制诊断**。仅复制阶段、返回码和归类结果；不要附授权页截图。请一并告诉维护者最后一次操作和设备 Android 版本。
+
+## 网络和本地数据
+
+默认直连。浏览器打开的是严格匹配的官方设备授权地址。宿主不读认证文件，不记录原始协议、标准错误、设备码或模型内容到诊断中。提示词、代码与工具结果可能传给模型服务。账号凭据、CLI 自身状态和日志由 CLI 管理，位于应用专用 `no_backup` 下。临时线程不代表所有 CLI 状态或服务端记录都被清除。界面可跨屏幕旋转保留，进程被系统终止后临时聊天会丢失。
+
+Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连只在域名解析阶段失败，可断开后主动选择 **网络 → 本机 DNS 辅助** 再启动。此选项不是必需，也不是远端中转：通过 `HTTPS_PROXY` 使用本机回环的临时、随机口令认证 CONNECT 隧道，仅放行 `auth.openai.com`、`chatgpt.com`、`api.openai.com` 的 TCP 443，由 Android 解析地址，不解密、不改写 TLS 或 HTTP 内容，不能保证所有上游传输都支持该选项。不接受用户自签 CA。关闭进程时释放端口。应用不含统计 SDK，不更改 CLI 的上游身份或安全策略。
+
+## 验证记录和限制
+
+```bash
+# Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
+bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
+bash scripts/test.sh --live   # 仅限 Linux ARM64，额外启动固定 CLI，独立空 HOME，无真实登录
+```
+
+本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。登录完成、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。
+
+0.1.0 只带主程序与官方 bwrap。没有冒充同目录 `codex-code-mode-host`，需要该单独辅助文件的能力不在此版支持范围。没有替代解释器、补丁版兜底或危险权限模式。工具链和可写项目必须等真机验证再评估。
+
+## 原始发布物与参考
+
+- [固定版 OpenAI Release](https://github.com/openai/codex/releases/tag/rust-v0.178.0) · [版本元数据与资产 SHA-256](https://api.github.com/repos/openai/codex/releases/tags/rust-v0.178.0)
+- [OpenAI App Server 文档](https://developers.openai.com/codex/app-server/) · [固定版协议源码](https://github.com/openai/codex/tree/rust-v0.178.0/codex-rs/app-server-protocol)；协议字段另用原版的 `app-server generate-json-schema` 核对。
+- `scripts/runtime.py` 保存压缩包 SHA-256 和对应解压成员 SHA-256，打包后、App 启动时重新校验。解压成员仅更名以供 Android 安装器提取，在只读 `nativeLibraryDir` 直接执行，不作 JNI 加载。下载摘要来自固定 Release 元数据，内部摘要由已验证归档计算，不等于独立签名验证。
+- [原版 bwrap 源码和构建文件](https://github.com/openai/codex/tree/rust-v0.178.0/codex-rs/bwrap) · [对应 vendored bubblewrap 源码](https://github.com/openai/codex/tree/rust-v0.178.0/codex-rs/vendor/bubblewrap) · [完整标签源码](https://github.com/openai/codex/archive/refs/tags/rust-v0.178.0.tar.gz)
+- 本应用采用 Apache-2.0。字素截断函数从 hachimia 基线 `17df072` 移植。见 `LICENSE`、`NOTICE` 和 `android/assets/licenses`。本仓库没有上传上游二进制、旧工程提交历史或本地测试签名。

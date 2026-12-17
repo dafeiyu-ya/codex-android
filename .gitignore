@@ -1,0 +1,8 @@
+/out/
+/cache/
+*.jks
+*.p12
+*.keystore
+*.apk
+__pycache__/
+local.properties
