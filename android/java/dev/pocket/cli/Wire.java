@@ -5,6 +5,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.util.UUID;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Stable subset of the generated 0.178.0 App Server schema. No ACP, TTY or HTTP API. */
 final class Wire {
@@ -17,7 +21,7 @@ final class Wire {
     }
 
     static JSONObject init() {
-        return obj("clientInfo", obj("name", "pocket_cli_android", "title", "Pocket CLI", "version", "0.1.0"));
+        return obj("clientInfo", obj("name", "pocket_cli_android", "title", "Pocket CLI", "version", Pins.APP_VERSION));
     }
 
     static JSONObject probe(RuntimeFiles files) {
@@ -68,10 +72,42 @@ final class Wire {
         }
     }
 
+    private static boolean hasLoginId(JSONObject r) {
+        return r.opt("loginId") instanceof String && !r.optString("loginId").trim().isEmpty();
+    }
+
+    /** Validate the original authorize URL without reconstructing it. The CLI owns PKCE and callback. */
+    static boolean validBrowserLogin(JSONObject r) {
+        if (!hasLoginId(r) || !"chatgpt".equals(r.optString("type"))) return false;
+        String raw = r.optString("authUrl", "");
+        if (raw.length() > 8192 || !raw.startsWith("https://auth.openai.com/oauth/authorize?")) return false;
+        try {
+            URI uri = new URI(raw);
+            if (!"auth.openai.com".equals(uri.getRawAuthority()) || uri.getRawFragment() != null
+                    || !"/oauth/authorize".equals(uri.getRawPath()) || uri.getRawQuery() == null) return false;
+            Map<String,String> query = new HashMap<>();
+            for (String pair : uri.getRawQuery().split("&", -1)) {
+                int i = pair.indexOf('=');
+                if (i <= 0) return false;
+                String key = pair.substring(0, i);
+                if (!key.matches("[a-zA-Z0-9_]+")) return false;
+                String value = URLDecoder.decode(pair.substring(i + 1), "UTF-8");
+                if (query.put(key, value) != null) return false;
+            }
+            String callback = query.get("redirect_uri");
+            return ("http://127.0.0.1:1455/auth/callback".equals(callback)
+                    || "http://127.0.0.1:1457/auth/callback".equals(callback))
+                && "code".equals(query.get("response_type")) && "S256".equals(query.get("code_challenge_method"))
+                && !query.getOrDefault("client_id", "").isEmpty()
+                && query.getOrDefault("state", "").matches("[a-zA-Z0-9_-]{43}")
+                && query.getOrDefault("code_challenge", "").matches("[a-zA-Z0-9_-]{43}");
+        } catch (Exception malformed) { return false; } // Never log authorization parameters.
+    }
+
     static boolean validLogin(JSONObject r) {
         return "chatgptDeviceCode".equals(r.optString("type"))
                 && "https://auth.openai.com/codex/device".equals(r.optString("verificationUrl"))
-                && r.optString("userCode").matches("[a-zA-Z0-9-]{6,32}") && !r.optString("loginId").isEmpty();
+                && r.optString("userCode").matches("[a-zA-Z0-9-]{6,32}") && hasLoginId(r);
     }
 
     static String clip(String s, int max) {
@@ -87,12 +123,20 @@ final class Wire {
             return "--version 异常退出" + (rc.matches("-?[0-9]{1,5}") ? " / rc=" + rc : "");
         }
         if (s.contains("--version 超时")) return "--version 超时";
+        if (s.contains("failed to start login server") || s.contains("address already in use")) return "本机登录回调无法启动";
+        if (s.contains("device code login is not enabled")) return "设备码登录未启用";
+        if (s.contains("network namespace") || s.contains("net namespace")) return "网络命名空间不可用";
+        if (s.contains("user namespace") || s.contains("unprivileged userns")) return "用户命名空间不可用";
+        if (s.contains("creating new namespace") || s.contains("create new namespace")) return "创建沙箱命名空间失败";
         if (s.contains("mount isolation")) return "挂载隔离不可用";
+        if ((s.contains("bwrap") || s.contains("bubblewrap")) && (s.contains("operation not permitted") || s.contains("permission denied"))) return "系统拒绝沙箱操作";
         if (s.contains("bwrap") || s.contains("bubblewrap") || s.contains("namespace")) return "系统沙箱不可用";
         if (s.contains("dns") || s.contains("lookup address") || s.contains("name resolution")) return "DNS 解析失败";
         if (s.contains("certificate") || s.contains("tls")) return "TLS / 证书验证失败";
         if (s.contains("429") || s.contains("rate limit")) return "请求或额度受限";
-        if (s.contains("403") || s.contains("forbidden")) return "服务拒绝请求 (403)";
+        if (s.contains("device code request failed with status 403")) return "申请设备码被拒绝 (403)";
+        if (s.contains("status 403") || s.contains("403 forbidden") || s.contains("http 403")) return "服务拒绝请求 (403)";
+        if (s.contains("forbidden")) return "服务拒绝请求";
         if (s.contains("401") || s.contains("unauthorized")) return "需要重新授权 (401)";
         if (s.contains("timed out") || s.contains("timeout")) return "超时";
         if (s.contains("permission denied") || s.contains("error=13")) return "系统拒绝访问";

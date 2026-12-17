@@ -1,6 +1,7 @@
 """Transport pinned original files only. No ELF rewriting, alignment edits, or stripping."""
 import hashlib, os, shutil, subprocess, sys, tarfile, zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 VERSION = '0.178.0'
 BASE = f'https://github.com/openai/codex/releases/download/rust-v{VERSION}/'
@@ -48,6 +49,8 @@ def prepare(out):
         print(tool, VERSION, raw)
     with (out / 'Pins.java').open('w') as j:
         print('package dev.pocket.cli; final class Pins {', file=j)
+        app = ET.parse('android/AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName']
+        print(f'    static final String APP_VERSION = "{app}";', file=j)
         print(f'    static final String VERSION = "{VERSION}";', file=j)
         for tool, (_, raw) in FILES.items():
             print(f'    static final String {tool.upper()} = "{raw}";', file=j)

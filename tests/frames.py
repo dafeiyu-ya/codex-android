@@ -25,9 +25,24 @@ for line in sys.stdin:
         thread+=1
         tid=str(thread)
         answer(thread={'id':tid,'ephemeral':True},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
+    elif method=='account/login/start' and p=={'type':'chatgpt'}:
+        attempt+=1
+        url=('https://auth.openai.com/oauth/authorize?response_type=code&client_id=PRIVATE'
+             '&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback'
+             '&code_challenge_method=S256&code_challenge='+'Q'*43+'&state='+'x'*43)
+        answer(loginId=str(attempt),type='chatgpt',authUrl=url)
+        if attempt==5:
+            note('account/login/completed',loginId='4',success=True)
+            note('account/login/completed',loginId='5',success=False,error='Login timed out PRIVATE')
+        elif attempt==6:
+            signed=True
+            note('account/login/completed',loginId='6',success=True)
     elif method=='account/login/start':
         assert p=={'type':'chatgptDeviceCode'}
         attempt+=1
+        if attempt==3:
+            emit(id=m['id'],error={'code':-32603, 'message':'failed to request device code: device code request failed with status 403 Forbidden PRIVATE'})
+            continue
         answer(loginId=str(attempt),type='chatgptDeviceCode',userCode='TEST-1234',verificationUrl='https://auth.openai.com/codex/device')
         if attempt>1:
             note('account/login/completed',loginId='1',success=False,error='PRIVATE')

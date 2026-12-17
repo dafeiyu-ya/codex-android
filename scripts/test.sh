@@ -7,7 +7,9 @@ json=${ANDROID_JSON_JAR:-/usr/share/java/com.android.json.jar}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 src=android/java/dev/pocket/cli
-[[ -r out/work/Pins.java ]] || python3 scripts/runtime.py prepare out/work
+if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
+    python3 scripts/runtime.py prepare out/work
+fi
 javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
 args=()
 if [[ ${1:-} == --live ]]; then

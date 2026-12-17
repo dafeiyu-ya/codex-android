@@ -35,7 +35,9 @@ if [[ ! -e $store/test.p12 ]]; then
     python3 -c 'import secrets; print(secrets.token_hex(24))' > "$store/pass"
     keytool -genkeypair -keystore "$store/test.p12" -alias pocket -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=Pocket CLI Local Test' -storepass:file "$store/pass" -noprompt
 fi
-apk=out/pocket-cli-0.1.0-arm64.apk
+version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("android/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+apk="out/pocket-cli-$version-arm64.apk"
 apksigner sign --ks "$store/test.p12" --ks-pass "file:$store/pass" --ks-key-alias pocket --out "$out/signed.apk" "$out/aligned.apk"
 apksigner verify --verbose --print-certs "$out/signed.apk"
 python3 scripts/runtime.py verify "$out/signed.apk"

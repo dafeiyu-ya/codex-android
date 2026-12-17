@@ -21,12 +21,17 @@ import static dev.pocket.cli.Wire.obj;
 /** One serialized owner for process, transport and UI state, independent of Activity recreation. */
 final class Session implements Closeable {
     enum Phase { IDLE, STARTING, READY, AUTH, SENDING, RUNNING, STOPPING, FAILED }
+    enum LoginMethod {
+        BROWSER("chatgpt", "浏览器"), DEVICE("chatgptDeviceCode", "设备码");
+        final String type, label;
+        LoginMethod(String type, String label) { this.type = type; this.label = label; }
+    }
     static final class View {
         final Phase phase;
-        final String status, diagnostics, code, history, model;
+        final String status, diagnostics, code, authUrl, history, model;
         final boolean loggedIn, shell;
         View(Session s) {
-            phase = s.phase; status = s.status; code = s.code; model = s.model;
+            phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
             loggedIn = s.loggedIn; shell = s.shell;
             diagnostics = s.diag.toString(); history = s.history.toString() + s.items.render();
         }
@@ -44,6 +49,9 @@ final class Session implements Closeable {
     private final LinkedHashSet<String> finished = new LinkedHashSet<>();
     private Phase phase = Phase.IDLE;
     private String status = "尚未启动", code = "", login = "", thread = "", turn = "", model = "";
+    // An authorization link lives only until the matching login completes or is cancelled.
+    private String authUrl = "";
+    private ScheduledFuture<?> authTimer;
     private boolean loggedIn, shell, dirty, stopPending;
     private int nextId, generation;
     private long turnSerial;
@@ -80,7 +88,7 @@ final class Session implements Closeable {
             if (proc != null) return;
             diag.setLength(0); history.setLength(0); items.clear();
             loggedIn = shell = false; code = login = thread = turn = model = "";
-            log("Pocket CLI 0.1.0    /    ARM64");
+            log("Pocket CLI " + Pins.APP_VERSION + "    /    ARM64");
             step(Phase.STARTING, "检查官方程序的 SHA-256…");
             files.prepare();
             log("✓ CLI + bwrap · SHA-256 匹配");
@@ -181,11 +189,16 @@ final class Session implements Closeable {
         if (params == null) return;
         if (method.equals("account/login/completed")) {
             if (login.isEmpty() || !login.equals(params.optString("loginId"))) return;
-            login = code = "";
+            String mode = authUrl.isEmpty() ? "设备码" : "浏览器";
+            clearLogin();
             if (!params.optBoolean("success")) {
                 String reason = Wire.category(params.optString("error"));
-                log("! 设备授权 · " + reason); step(Phase.READY, "授权未完成 · " + reason);
-            } else { log("✓ 设备授权完成"); step(Phase.STARTING, "更新账号状态…"); readAccount(); }
+                log("! " + mode + " · account/login/completed · " + reason);
+                step(Phase.READY, mode + "授权未完成 · " + reason);
+            } else {
+                log("✓ " + mode + " · account/login/completed");
+                step(Phase.STARTING, "更新账号状态…"); readAccount();
+            }
             return;
         }
         if (method.equals("account/updated") && loggedIn && params.isNull("authMode") && phase != Phase.STARTING) {
@@ -241,26 +254,46 @@ final class Session implements Closeable {
         });
     }
     void newThread() { action(() -> { if (phase == Phase.READY) resetThread(); }); }
-    void login() {
+    void login(LoginMethod mode) {
         action(() -> {
             if (phase != Phase.READY || loggedIn) return;
-            step(Phase.STARTING, "申请设备授权码…");
-            rpc("account/login/start", obj("type", "chatgptDeviceCode"), (r, e) -> {
-                if (e != null) { log("! account/login/start · " + e); step(Phase.READY, "申请失败 · " + e); return; }
-                if (!Wire.validLogin(r)) { fail("设备码响应或登录域名异常"); return; }
-                code = r.getString("userCode"); login = r.getString("loginId");
-                step(Phase.AUTH, "等待浏览器授权");
-                String token = login;
-                loop.schedule(() -> { if (login.equals(token)) cancelLogin(); }, 15, TimeUnit.MINUTES);
+            boolean browser = mode == LoginMethod.BROWSER;
+            step(Phase.STARTING, browser ? "准备本机浏览器登录…" : "申请设备授权码…");
+            rpc("account/login/start", obj("type", mode.type), (r, e) -> {
+                if (e != null) {
+                    log("! " + mode.label + " · account/login/start · " + e);
+                    step(Phase.READY, !browser && e.contains("403") ? "设备码申请被拒绝 (403)，请改用浏览器登录" : mode.label + "登录启动失败 · " + e);
+                    return;
+                }
+                if (!(browser ? Wire.validBrowserLogin(r) : Wire.validLogin(r))) {
+                    fail(mode.label + "登录响应不符合安全要求，已终止"); return;
+                }
+                login = r.getString("loginId");
+                if (browser) authUrl = r.getString("authUrl");
+                else code = r.getString("userCode");
+                log("✓ " + mode.label + " · account/login/start · 等待用户授权");
+                step(Phase.AUTH, browser ? "请在本机浏览器完成登录" : "等待设备码授权");
+                // Codex times out browser logins in 10 min and device codes in 15 min.
+                // A short grace allows it to report its own timeout before our local cleanup.
+                authTimer = loop.schedule(this::cancelLogin, browser ? 615 : 915, TimeUnit.SECONDS);
             });
         });
+    }
+    private void clearLogin() {
+        if (authTimer != null) authTimer.cancel(false);
+        authTimer = null;
+        login = code = authUrl = "";
     }
     void cancelLogin() {
         action(() -> {
             if (phase != Phase.AUTH) return;
-            String cancel = login; login = code = "";
+            String cancel = login;
+            clearLogin();
             step(Phase.STARTING, "取消登录…");
-            rpc("account/login/cancel", obj("loginId", cancel), (r,e) -> readAccount());
+            rpc("account/login/cancel", obj("loginId", cancel), (r,e) -> {
+                if (e != null) { fail("取消登录失败，已断开"); return; }
+                log("已取消登录，正在确认账号状态"); readAccount();
+            });
         });
     }
     void logout() {
@@ -319,7 +352,7 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
-        ++generation; ++turnSerial; login = code = thread = turn = "";
+        ++generation; ++turnSerial; clearLogin(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);
         timers.clear(); pending.clear();
         Process p = proc; proc = null;

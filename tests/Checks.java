@@ -44,6 +44,25 @@ public final class Checks {
         check(Wire.validLogin(device), "device auth");
         device.put("verificationUrl","https://auth.openai.com.invalid/codex/device");
         check(!Wire.validLogin(device), "malicious host");
+        String auth = "https://auth.openai.com/oauth/authorize?response_type=code&client_id=local_test"
+                + "&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback"
+                + "&scope=openid+profile&code_challenge_method=S256&code_challenge=" + "Q".repeat(43)
+                + "&state=" + "X".repeat(43);
+        JSONObject browser = obj("type","chatgpt", "loginId","local", "authUrl",auth);
+        check(Wire.validBrowserLogin(browser), "browser callback");
+        check(Wire.validBrowserLogin(browser.put("authUrl",auth.replace("1455","1457"))), "official alternate callback");
+        for (String invalid : new String[] { auth.replace("https://", "http://"), auth.replace(".com/", ".com.invalid/"),
+                auth.replace(".com/", ".com@invalid/"), auth.replace(".com/", ".com:8443/"), auth + "#bad",
+                auth.replace("127.0.0.1", "127.0.0.2"), auth.replace("1455", "80"), auth.replace("callback", "evil"),
+                auth.replace("S256","plain"), auth.replace("&state=", "&other="), auth + "&state=extra",
+                auth + "&redirect_uri=http://example.invalid", auth + "&%72edirect_uri=http://example.invalid" }) {
+            check(!Wire.validBrowserLogin(browser.put("authUrl",invalid)), "invalid OAuth parameter");
+        }
+        check(!Wire.validBrowserLogin(browser.put("authUrl",auth).put("loginId",JSONObject.NULL)), "loginId required");
+        check(!Wire.validBrowserLogin(device) && !Wire.validLogin(browser), "login modes stay separate");
+        check(Wire.category("failed to request device code: device code request failed with status 403 Forbidden").contains("申请设备码"), "device stage");
+        check(Wire.category("failed to start login server: address already in use").contains("回调"), "callback bind");
+        check(Wire.category("bwrap: Creating new namespace failed: Operation not permitted").contains("命名空间"), "namespace failure");
         for (String type : new String[]{"fileChange","commandExecution"}) {
             JSONObject deny = Wire.refuse("item/" + type + "/requestApproval", "server-id");
             check(deny.getString("id").equals("server-id") && deny.getJSONObject("result").getString("decision").equals("decline"),"approval");

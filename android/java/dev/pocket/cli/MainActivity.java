@@ -49,9 +49,9 @@ public final class MainActivity extends Activity {
     private Holder holder;
     private LinearLayout intro, auth, composer;
     private ScrollView scroll;
-    private TextView status, detail, chat, code, engine;
+    private TextView status, detail, chat, code, engine, authHeading, authHelp;
     private EditText input;
-    private Button start, account, send, fresh, network;
+    private Button start, account, send, fresh, network, device;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -94,10 +94,10 @@ public final class MainActivity extends Activity {
         network = button("网络：直连", false, this::networkSettings);
         intro.addView(network, outer(0,10)); body.addView(intro);
         auth = box(false); auth.setGravity(Gravity.CENTER_HORIZONTAL);
-        auth.addView(label("仅在自己的浏览器输入此授权码",15,MUTED));
+        authHeading = label("",17,INK); auth.addView(authHeading,outer(0,10));
         code = mono("",29,MINT); inset(code,0,12); auth.addView(code);
         auth.addView(button("打开 auth.openai.com",true,this::openBrowser), outer(0,6));
-        auth.addView(label("请勿分享设备码。浏览器授权后回到这里，等待 CLI 确认。",14,MUTED));
+        authHelp = label("",14,MUTED); auth.addView(authHelp,outer(0,8));
         body.addView(auth);
         chat = label("",16,INK); chat.setLineSpacing(dp(3),1.04f);
         chat.setOnLongClickListener(v -> { if (!chat.getText().toString().isEmpty()) showText(); return true; });
@@ -112,9 +112,11 @@ public final class MainActivity extends Activity {
         input.setText(holder.draft); input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         composer.addView(input, flex()); send = button("发送",true,this::sendOrStop); composer.addView(send);
         dock.addView(composer, outer(0,4));
+        device = button("改用设备码登录", false, () -> holder.session.login(Session.LoginMethod.DEVICE));
+        dock.addView(device, outer(0,4));
         LinearLayout actions = box(true);
         start = button("启动并自检", true, this::connect);
-        account = button("登录 ChatGPT",true,this::account);
+        account = button("浏览器登录",true,this::account);
         actions.addView(start,flex()); actions.addView(account,flex()); dock.addView(actions);
         root.addView(dock); setContentView(root);
         holder.observer = this::render;
@@ -134,10 +136,17 @@ public final class MainActivity extends Activity {
         if (!v.loggedIn && input.length() != 0) { input.setText(""); holder.draft = ""; }
         visible(composer,(ready && v.loggedIn) || busy); visible(account,ready || login);
         network.setText(holder.dns ? "网络：本机 DNS 辅助" : "网络：直连（默认）");
+        visible(device,ready && !v.loggedIn);
+        boolean browser = login && !v.authUrl.isEmpty();
+        visible(code,login && !browser);
         code.setText(v.code);
+        authHeading.setText(browser ? "使用这部手机的浏览器登录 ChatGPT" : "仅在自己的浏览器输入此授权码");
+        authHelp.setText(browser
+                ? "无需设备码。完成后浏览器会访问本机 127.0.0.1，由 Codex 接收回调。请在 10 分钟内完成，保持应用运行，再切回这里。不要分享授权或回调链接。"
+                : "请勿分享设备码。浏览器授权后回到这里，等待 CLI 确认。");
         start.setText(idle ? "启动并自检" : "断开");
         start.setBackground(tile(idle ? MINT : PANEL,12,0)); start.setTextColor(idle ? BG : MUTED);
-        account.setText(login ? "取消授权" : v.loggedIn ? "退出账号" : "登录 ChatGPT");
+        account.setText(login ? "取消授权" : v.loggedIn ? "退出账号" : "浏览器登录");
         account.setBackground(tile(v.loggedIn || login ? PANEL : MINT,12,0));
         account.setTextColor(v.loggedIn || login ? MUTED : BG);
         send.setText(busy ? "停止" : "发送"); send.setEnabled(v.phase != Session.Phase.STOPPING);
@@ -145,7 +154,7 @@ public final class MainActivity extends Activity {
         String text = v.history;
         if (text.isEmpty() && !idle && !login) {
             if (ready && v.loggedIn) text = "工作区  /  demo\n\n试着发送「只回复 OK，不要调用工具」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
-            else if (ready) text = "请使用 ChatGPT 设备码登录。验证码只显示在本机，不需要在这里输入密码。\n\n若登录时提示解析或连接失败，可先断开，再查看网络选项。";
+            else if (ready) text = "登录 ChatGPT\n\n优先使用「浏览器登录」，由原版 Codex 创建本机回调。只在官方登录页输入账号信息。\n\n如果设备码申请返回 403，无需反复申请。浏览器登录不依赖设备码。";
             else text = v.diagnostics;
         }
         if (!text.contentEquals(chat.getText())) {
@@ -163,7 +172,7 @@ public final class MainActivity extends Activity {
     private void account() {
         if (holder.current.phase == Session.Phase.AUTH) holder.session.cancelLogin();
         else if (holder.current.loggedIn) confirm("通过 Codex 退出当前账号？", holder.session::logout);
-        else holder.session.login();
+        else holder.session.login(Session.LoginMethod.BROWSER);
     }
     private void sendOrStop() {
         if (holder.current.phase != Session.Phase.READY) { holder.session.stop(); return; }
@@ -173,8 +182,13 @@ public final class MainActivity extends Activity {
     }
     private void openBrowser() {
         if (holder.current.phase != Session.Phase.AUTH) return;
-        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(URL)).addCategory(Intent.CATEGORY_BROWSABLE)); }
-        catch (ActivityNotFoundException e) { toast("请用浏览器打开 " + URL); }
+        String url = holder.current.authUrl.isEmpty() ? URL : holder.current.authUrl;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toast("无法打开系统浏览器，请检查默认浏览器设置");
+        }
     }
     private void networkSettings() {
         if (holder.dns) { holder.dns = false; render(holder.current); return; }
