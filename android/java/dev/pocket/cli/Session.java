@@ -30,6 +30,9 @@ final class Session implements Closeable {
         final Phase phase;
         final String status, diagnostics, code, authUrl, history, model, loginHelp;
         final boolean loggedIn, shell;
+        boolean protectCapture() {
+            return phase == Phase.AUTH || !code.isEmpty() || !authUrl.isEmpty();
+        }
         View(Session s) {
             phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
             loggedIn = s.loggedIn; shell = s.shell; loginHelp = s.loginHelp;

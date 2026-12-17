@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.pocket.cli"
-    android:versionCode="3" android:versionName="0.1.2">
+    android:versionCode="4" android:versionName="0.1.3">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Pocket CLI" android:icon="@drawable/mark" android:allowBackup="false"

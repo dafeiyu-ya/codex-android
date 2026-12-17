@@ -1,6 +1,12 @@
-# Pocket CLI · Android 0.1.2
+# Pocket CLI · Android 0.1.3
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.1.3 · 普通页面可截图
+
+- 移除整个窗口常驻的 `FLAG_SECURE`。普通聊天、流式输出和脱敏诊断允许系统截图。设备码或等待浏览器授权时，本应用窗口仍受保护。外部浏览器的截屏策略由浏览器及系统决定。
+- 授权成功、失败或取消后，先清除授权内容并重绘，再恢复截屏。Android 13 及以上单独禁止最近任务缩略图抓取。截屏前请确认对话和命令结果中没有私人信息。
+- 保持原包名、签名策略和 CLI 不变。直接覆盖安装，不要卸载；更新将结束旧进程，临时对话如需保存，请先长按复制。测试时打开一条不含个人数据的普通回复和「诊断」分别截屏，无需退出账号。实际截屏行为需在设备上确认。
 
 ## 0.1.2 · 区分登录失败阶段
 
@@ -30,7 +36,7 @@ git clone --single-branch -b codex-dev https://github.com/dafeiyu-ya/codex-andro
 cd codex-android
 export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 bash scripts/build.sh
-# out/pocket-cli-0.1.2-arm64.apk
+# out/pocket-cli-0.1.3-arm64.apk
 ```
 
 可选 `ANDROID_JAR`、`BUILD_TOOLS` 指定工具。ARM64 Linux 主机还需 PATH 中可直接执行的 `aapt2`、`zipalign`、`apksigner`，D8 用 SDK 中的 Java 版。若旧版 aapt2 不认识 SDK 35+ 资源表，可安装系统的 `android-framework-res` 或把 `ANDROID_RES` 指向兼容的 `framework-res.apk`；Java 编译仍使用新 SDK。当前测试构建使用 JDK 21、Android 37.2 的 android.jar、Build Tools 37 的 D8、Ubuntu ARM64 的资源链接及签名工具。
@@ -38,8 +44,8 @@ bash scripts/build.sh
 脚本在 `$HOME/.local/share/pocket-cli-test/` 首次生成**新的本地测试签名**，后续重用。不要上传该目录，勿复用其它应用的私钥。不同构建机的 APK 若签名不同，不能相互覆盖。自行卸载重装会清除此应用的本地数据。安装前可独立检查：
 
 ```bash
-apksigner verify --verbose --print-certs out/pocket-cli-0.1.2-arm64.apk
-python3 scripts/runtime.py verify out/pocket-cli-0.1.2-arm64.apk
+apksigner verify --verbose --print-certs out/pocket-cli-0.1.3-arm64.apk
+python3 scripts/runtime.py verify out/pocket-cli-0.1.3-arm64.apk
 ```
 
 ## 手机测试单

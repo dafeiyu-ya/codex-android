@@ -26,12 +26,16 @@ public final class Trace {
             // Synthetic chat messages deliberately contain PRIVATE; they belong in history, never in login UI.
             if ((v.loginHelp + v.status).contains("PRIVATE") || (!v.loggedIn && v.history.contains("PRIVATE")))
                 throw new AssertionError("sensitive login UI");
+            // Check all emitted states, not just the final one: chat, streaming and errors should be capturable.
+            if (v.protectCapture() != (v.phase == Session.Phase.AUTH)) throw new AssertionError("unexpected screenshot policy " + v.phase);
+            if ((!v.code.isEmpty() || !v.authUrl.isEmpty()) && !v.protectCapture()) throw new AssertionError("unprotected login");
             if (condition.test(v)) return v;
         }
     }
     static Session.View ready() throws Exception { return until(v -> v.phase == Session.Phase.READY); }
     public static void main(String[] args) throws Exception {
         try (Session s = new Session(new RuntimeFiles(), false, updates::add)) {
+            if (new Session.View(s).protectCapture()) throw new AssertionError("idle screenshot blocked");
             s.start(false);
             if (ready().loggedIn) throw new AssertionError();
             s.login(Session.LoginMethod.DEVICE); until(v -> v.code.equals("TEST-1234"));
@@ -75,7 +79,7 @@ public final class Trace {
             Session.View complete = ready();
             if (!complete.loginHelp.isEmpty()) throw new AssertionError("stale issue after success");
             if (!complete.loggedIn || !complete.authUrl.isEmpty() || !complete.code.isEmpty()) throw new AssertionError("browser auth");
-            System.out.println("PASS: offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
+            System.out.println("PASS: screenshot policy transitions, offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
         }
     }
 }
