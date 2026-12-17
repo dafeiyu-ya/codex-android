@@ -1,5 +1,5 @@
 """Offline stdio event fixture. Not a CLI and not part of the app."""
-import sys,json,time
+import sys,json,time,base64,pathlib
 
 def emit(**v): print(json.dumps(v),flush=True)
 def note(method, **p): emit(method=method,params=p)
@@ -11,17 +11,26 @@ thread=0
 for line in sys.stdin:
     m=json.loads(line)
     p=m.get('params',{})
+    if 'result' in m and m['id']=='sample-tool':
+        assert m['result']=={'success':True,'contentItems':[{'type':'inputText','text':sample}]}
+        note('item/completed',threadId=tid,turnId='read-test',item={'id':'msg1','type':'agentMessage','text':sample})
+        note('turn/completed',threadId=tid,turn={'id':'read-test','status':'completed'})
+        continue
     if 'result' in m:
         assert m['id']=='reject-this' and m['result']=={'decision':'decline'}
         note('turn/completed',threadId=tid,turn={'id':'one','status':'completed'})
         continue
     method=m['method']
-    if method=='initialize': answer()
+    if method=='initialize':
+        assert p['capabilities']['experimentalApi'] is True
+        answer()
     elif method=='initialized': pass
     elif method=='command/exec': answer(exitCode=1, stderr='cannot establish app-server socket mount isolation')
     elif method=='account/read': answer(account={'type':'chatgpt'} if signed else None)
     elif method=='thread/start':
         assert p['config']['features']['shell_tool'] is False and p['sandbox']=='read-only'
+        assert [v['name'] for v in p['dynamicTools']]==['pocket_read_sample']
+        cwd=pathlib.Path(p['cwd'])
         thread+=1
         tid=str(thread)
         answer(thread={'id':tid,'ephemeral':True},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
@@ -55,9 +64,20 @@ for line in sys.stdin:
             note('account/login/completed',loginId=str(attempt),success=True)
     elif method=='account/login/cancel': answer(status='canceled')
     elif method=='thread/unsubscribe': answer(status='unsubscribed')
+    elif method=='fs/readFile':
+        path=pathlib.Path(p['path'])
+        assert path.parent.resolve()==cwd.resolve() and path.name.startswith('read-check-')
+        sample=path.read_text()
+        assert sample.startswith('POCKET-') and sample not in prompt
+        answer(dataBase64=base64.b64encode(sample.encode()).decode())
     elif method=='turn/start':
         assert p['threadId']==tid
-        if p['input'][0]['text']=='first PRIVATE':
+        prompt=p['input'][0]['text']
+        if 'pocket_read_sample' in prompt:
+            answer(turn={'id':'read-test'})
+            emit(id='sample-tool',method='item/tool/call',params={'threadId':tid,'turnId':'read-test',
+                 'callId':'sample-call','tool':'pocket_read_sample','arguments':{}})
+        elif prompt=='first PRIVATE':
             note('turn/started',threadId=tid,turn={'id':'one'})
             answer(turn={'id':'one'})
             for t,u,s in [('other','one','wrong'),(tid,'old','wrong'),(tid,'one','correct')]:

@@ -1,7 +1,12 @@
 package dev.pocket.cli;
 
 import java.io.File;
-import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.io.IOException;
 import java.net.Socket;
 import java.net.URI;
@@ -109,8 +114,61 @@ public final class Checks {
             socket.setSoTimeout(3000); socket.getOutputStream().write(LocalDnsTunnel.ascii(ok));
             check(new String(socket.getInputStream().readNBytes(12),StandardCharsets.US_ASCII).startsWith("HTTP/1.1 403"),"no token");
         }
+        check(Wire.category("bwrap: Can't read /proc/sys/kernel/overflowuid: Permission denied").contains("overflowuid"),"bwrap kernel reason");
+        check(Wire.category("bwrap: Can't read /proc/sys/kernel/overflowgid: Permission denied").contains("overflowgid"),"bwrap group reason");
+        testSample();
         if (args.length > 0) live(new File(args[0]), new File(args[1]));
         System.out.println("PASS: " + count + " checks");
+    }
+    private static JSONObject sampleParams() {
+        return obj("threadId","t","turnId","u","callId","c","tool",SampleRead.NAME,"arguments",obj());
+    }
+    private static void testSample() throws Exception {
+        Path dir = Files.createTempDirectory("sample-check");
+        Path file;
+        try (SampleRead read = new SampleRead(dir.toFile())) {
+            file = Path.of(read.readParams().getString("path"));
+            check(!read.accept(sampleParams(),"wrong","u"),"other thread");
+            check(!read.accept(sampleParams(),"t","stale"),"old turn");
+            check(!read.accept(sampleParams().put("arguments",obj("path","../other")),"t","u"),"no caller paths");
+            check(!read.accept(sampleParams().put("tool","other"),"t","u"),"no other tool");
+            check(!read.accept(sampleParams().put("namespace","other"),"t","u"),"no namespace");
+            check(read.accept(sampleParams(),"t","u"),"valid sample call");
+            check(!read.accept(sampleParams(),"t","u"),"one use only");
+            check(read.validate(obj("dataBase64","***"))==null,"bad encoding");
+            check(read.validate(obj("dataBase64","d3Jvbmc="))==null,"reject stale bytes");
+            String text = read.validate(obj("dataBase64",Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
+            check(text.equals(Files.readString(file)) && text.startsWith("POCKET-"),"test file read");
+            read.observe(obj("type","dynamicToolCall","text",text));
+            check(!read.outcome().contains("一致"),"tool output alone cannot be proof");
+            read.observe(obj("type","agentMessage","text",text));
+            check(read.outcome().contains("一致"),"independent message match");
+        }
+        check(!Files.exists(file),"remove sample");
+        Files.delete(dir);
+    }
+    private static JSONObject request(BufferedReader reader, PrintWriter writer, String method, int id, JSONObject params) throws Exception {
+        writer.println(obj("method",method,"id",id,"params",params));
+        for (String line; (line=reader.readLine()) != null;) {
+            JSONObject frame=new JSONObject(line);
+            if (!frame.has("method") && frame.optInt("id",-1)==id) return frame.getJSONObject("result");
+        }
+        throw new AssertionError("CLI closed before " + method);
+    }
+    private static void liveRead(RuntimeFiles files) throws Exception {
+        Process p=files.command("app-server","--stdio").redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try (SampleRead read = new SampleRead(files.cwd);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+             PrintWriter writer = new PrintWriter(p.getOutputStream(), true, StandardCharsets.UTF_8)) {
+            request(reader,writer,"initialize",1,Wire.init());
+            writer.println(obj("method","initialized","params",obj()));
+            String cwd=files.cwd.getCanonicalPath();
+            String thread=Wire.checkedThread(request(reader,writer,"thread/start",2,Wire.start(cwd,false)),cwd);
+            check(read.accept(sampleParams().put("threadId",thread),thread,"u"),"bind to original thread");
+            String value=read.validate(request(reader,writer,"fs/readFile",3,read.readParams()));
+            check(value!=null && value.startsWith("POCKET-"),"real App Server file read");
+            System.out.println("PASS: real CLI read-only thread/start with dynamicTools and fs/readFile on random fixture (no model request)");
+        } finally { if (!p.waitFor(3,TimeUnit.SECONDS)) p.destroyForcibly(); }
     }
     private static Session.View waitFor(BlockingQueue<Session.View> queue, Session.Phase phase) throws Exception {
         for (;;) {
@@ -135,5 +193,6 @@ public final class Checks {
             check(next.history.isEmpty(),"unsubscribe and recreate");
             s.disconnect(); check(waitFor(updates,Session.Phase.IDLE).code.isEmpty(),"disconnect");
         }
+        liveRead(files);
     }
 }

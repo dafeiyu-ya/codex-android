@@ -30,9 +30,6 @@ final class Session implements Closeable {
         final Phase phase;
         final String status, diagnostics, code, authUrl, history, model, loginHelp;
         final boolean loggedIn, shell;
-        boolean protectCapture() {
-            return phase == Phase.AUTH || !code.isEmpty() || !authUrl.isEmpty();
-        }
         View(Session s) {
             phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
             loggedIn = s.loggedIn; shell = s.shell; loginHelp = s.loginHelp;
@@ -60,6 +57,7 @@ final class Session implements Closeable {
     private boolean loggedIn, shell, dirty, stopPending;
     private int nextId, generation;
     private long turnSerial;
+    private SampleRead sample;
     private Process proc;
     private BufferedWriter input;
     private LocalDnsTunnel tunnel;
@@ -191,6 +189,10 @@ final class Session implements Closeable {
             return;
         }
         if (msg.has("id")) {
+            if ("item/tool/call".equals(method)) {
+                readSample(msg.get("id"), msg.optJSONObject("params"));
+                return;
+            }
             send(Wire.refuse(method, msg.get("id")));
             log("! 已拒绝额外授权或不支持的工具请求");
             JSONObject p = msg.optJSONObject("params");
@@ -229,10 +231,31 @@ final class Session implements Closeable {
             log("turn/completed · " + text); finish(text); return;
         }
         if (!turn.equals(params.optString("turnId"))) return;
+        if (sample != null && method.equals("item/completed")) sample.observe(params.optJSONObject("item"));
         if (method.equals("error")) {
             status = params.optBoolean("willRetry") ? "服务正在重试…" : "本轮发生错误";
         } else items.apply(method, params);
         changed();
+    }
+    private void readSample(Object id, JSONObject params) throws IOException {
+        SampleRead current = sample;
+        if (current == null || !loggedIn || phase != Phase.RUNNING || !current.accept(params, thread, turn)) {
+            send(SampleRead.response(id, null));
+            return;
+        }
+        rpc("fs/readFile", current.readParams(), (r, e) -> {
+            boolean active = current == sample && phase == Phase.RUNNING && loggedIn;
+            String read = active && e == null ? current.validate(r) : null;
+            send(SampleRead.response(id, read));
+            if (!active) return;
+            log(read != null ? "✓ pocket_read_sample · fs/readFile" : "! pocket_read_sample · 文件读取或校验失败");
+            items.put("local:sample", read != null ? "[本机文件] " + read + "\n" : "[本机文件读取失败]\n");
+            changed();
+        });
+    }
+    private void clearSample() {
+        if (sample != null) sample.close();
+        sample = null;
     }
     private void readAccount() throws IOException {
         rpc("account/read", obj("refreshToken", false), (r, e) -> {
@@ -326,6 +349,10 @@ final class Session implements Closeable {
     void sendText(String text) {
         action(() -> {
             if (phase != Phase.READY || !loggedIn || text.trim().isEmpty() || text.length() > 12000) return;
+            if (text.contains(SampleRead.NAME)) {
+                try { sample = new SampleRead(files.cwd); }
+                catch (IOException unavailable) { step(Phase.READY, "无法创建测试文件，未发送消息"); return; }
+            }
             items.clear(); history.append("你\n").append(text).append("\n\nCodex\n");
             turn = ""; stopPending = false; final long serial = ++turnSerial;
             step(Phase.SENDING, "正在发送…");
@@ -356,6 +383,14 @@ final class Session implements Closeable {
         loop.schedule(() -> { if (serial == turnSerial && phase == Phase.STOPPING) fail("中断超时，已关闭进程"); }, 12, TimeUnit.SECONDS);
     }
     private void finish(String state) {
+        if (sample != null) {
+            if ("已完成".equals(state)) {
+                String outcome = sample.outcome();
+                log("读文件验证 · " + outcome);
+                items.put("local:verification", "\n[验证] " + outcome);
+            }
+            clearSample();
+        }
         if (!turn.isEmpty()) finished.add(turn);
         if (finished.size() > 128) finished.remove(finished.iterator().next());
         history.append(items.render()).append("\n· ").append(state).append("\n\n");
@@ -368,7 +403,7 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
-        ++generation; ++turnSerial; clearLogin(); thread = turn = "";
+        ++generation; ++turnSerial; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);
         timers.clear(); pending.clear();
         Process p = proc; proc = null;

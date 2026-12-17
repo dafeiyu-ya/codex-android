@@ -10,7 +10,7 @@ src=android/java/dev/pocket/cli
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
 fi
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,SampleRead,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
 args=()
 if [[ ${1:-} == --live ]]; then
     [[ $(uname -m) == aarch64 ]] || { echo 'The live test requires Linux aarch64.' >&2; exit 1; }
@@ -20,5 +20,5 @@ if [[ ${1:-} == --live ]]; then
 fi
 java -cp "$d:$json" dev.pocket.cli.Checks "${args[@]}"
 mkdir -p "$d/trace"
-javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
-java -cp "$d/trace:$json" dev.pocket.cli.Trace
+javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
+java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" dev.pocket.cli.Trace

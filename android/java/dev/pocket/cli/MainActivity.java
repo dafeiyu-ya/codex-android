@@ -47,8 +47,6 @@ public final class MainActivity extends Activity {
         }
     }
     private Holder holder;
-    private boolean showingAuth;
-    private int captureEpoch;
     private LinearLayout intro, auth, composer;
     private ScrollView scroll;
     private TextView status, detail, chat, code, engine, authHeading, authHelp;
@@ -57,8 +55,6 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        // Hiding Recents thumbnails must not disable user-initiated chat screenshots.
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         holder = (Holder)getLastNonConfigurationInstance();
         if (holder == null) {
@@ -127,11 +123,6 @@ public final class MainActivity extends Activity {
         render(holder.current);
     }
     private void render(Session.View v) {
-        boolean protect = v.protectCapture();
-        if (protect && !showingAuth) {
-            ++captureEpoch;
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        }
         boolean idle = v.phase == Session.Phase.IDLE || v.phase == Session.Phase.FAILED;
         boolean ready = v.phase == Session.Phase.READY, login = v.phase == Session.Phase.AUTH;
         boolean busy = v.phase == Session.Phase.RUNNING || v.phase == Session.Phase.SENDING || v.phase == Session.Phase.STOPPING;
@@ -149,9 +140,9 @@ public final class MainActivity extends Activity {
         visible(code,login && !browser);
         code.setText(v.code);
         authHeading.setText(browser ? "使用这部手机的浏览器登录 ChatGPT" : "仅在自己的浏览器输入此授权码");
-        authHelp.setText("授权期间，本应用暂时禁止截图。\n" + (browser
+        authHelp.setText(browser
                 ? "无需设备码。完成后浏览器会访问本机 127.0.0.1，由 Codex 接收回调。请在 10 分钟内完成，保持应用运行，再切回这里。不要分享授权或回调链接。"
-                : "请勿分享设备码。浏览器授权后回到这里，等待 CLI 确认。"));
+                : "请勿分享设备码。浏览器授权后回到这里，等待 CLI 确认。");
         start.setText(idle ? "启动并自检" : "断开");
         start.setBackground(tile(idle ? MINT : PANEL,12,0)); start.setTextColor(idle ? BG : MUTED);
         account.setText(login ? "取消授权" : v.loggedIn ? "退出账号" : "浏览器登录");
@@ -161,7 +152,7 @@ public final class MainActivity extends Activity {
         send.setBackground(tile(busy ? WARN : MINT,12,0));
         String text = v.history;
         if (text.isEmpty() && !idle && !login) {
-            if (ready && v.loggedIn) text = "工作区  /  demo\n\n试着发送「只回复 OK，不要调用工具」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
+            if (ready && v.loggedIn) text = "工作区  /  demo\n\n测试本机文件读取：发送「调用 pocket_read_sample，只原样回复文件内容」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
             else if (ready && !v.loginHelp.isEmpty()) text = "登录未完成\n\n" + v.loginHelp
                     + "\n\n点击右上角「诊断」查看失败阶段。只分享脱敏诊断，不要分享浏览器页面或地址。";
             else if (ready) text = "登录 ChatGPT\n\n优先使用「浏览器登录」，由原版 Codex 创建本机回调。只在官方登录页输入账号信息。\n\n如果设备码申请返回 403，无需反复申请。浏览器登录不依赖设备码。";
@@ -172,29 +163,6 @@ public final class MainActivity extends Activity {
             chat.setText(text);
             if (ready && !v.loggedIn) scroll.post(() -> scroll.scrollTo(0,0));
             else if (follow) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-        }
-        if (showingAuth && !protect) releaseAfterRedraw();
-        showingAuth = protect;
-    }
-    @Override protected void onResume() {
-        super.onResume();
-        // OAuth can finish while an external browser covers this activity.
-        if (!holder.current.protectCapture() && (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
-            releaseAfterRedraw();
-    }
-    private void releaseAfterRedraw() {
-        // The last displayed frame can still hold a device code. Wait for its replacement.
-        final int epoch = captureEpoch;
-        View decor = getWindow().getDecorView();
-        Runnable release = () -> {
-            if (!isDestroyed() && epoch == captureEpoch && !holder.current.protectCapture())
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        };
-        if (Build.VERSION.SDK_INT >= 29 && decor.isHardwareAccelerated()) {
-            decor.getViewTreeObserver().registerFrameCommitCallback(release);
-            decor.invalidate();
-        } else {
-            decor.postOnAnimation(() -> decor.postOnAnimation(release));
         }
     }
     private void connect() {
@@ -219,7 +187,7 @@ public final class MainActivity extends Activity {
         String url = holder.current.authUrl.isEmpty() ? URL : holder.current.authUrl;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException | SecurityException e) {
             toast("无法打开系统浏览器，请检查默认浏览器设置");
         }

@@ -21,7 +21,7 @@ final class Wire {
     }
 
     static JSONObject init() {
-        return obj("clientInfo", obj("name", "pocket_cli_android", "title", "Pocket CLI", "version", Pins.APP_VERSION));
+        return obj("capabilities", obj("experimentalApi", true), "clientInfo", obj("name", "pocket_cli_android", "title", "Pocket CLI", "version", Pins.APP_VERSION));
     }
 
     static JSONObject probe(RuntimeFiles files) {
@@ -40,7 +40,8 @@ final class Wire {
     }
 
     static JSONObject start(String cwd, boolean shellTested) {
-        return obj("cwd", cwd, "ephemeral", true, "sandbox", "read-only", "approvalPolicy", "on-request",
+        return obj("dynamicTools", new JSONArray().put(SampleRead.spec()),
+                "cwd", cwd, "ephemeral", true, "sandbox", "read-only", "approvalPolicy", "on-request",
                 "approvalsReviewer", "user", "config", obj("features", obj("shell_tool", shellTested,
                 "unified_exec", shellTested)));
     }
@@ -125,6 +126,8 @@ final class Wire {
         if (s.contains("--version 超时")) return "--version 超时";
         if (s.contains("failed to start login server") || s.contains("address already in use")) return "本机登录回调无法启动";
         if (s.contains("device code login is not enabled")) return "设备码登录未启用";
+        if (s.contains("can't read /proc/sys/kernel/overflowuid")) return "bwrap 读取 overflowuid 失败";
+        if (s.contains("can't read /proc/sys/kernel/overflowgid")) return "bwrap 读取 overflowgid 失败";
         if (s.contains("network namespace") || s.contains("net namespace")) return "网络命名空间不可用";
         if (s.contains("user namespace") || s.contains("unprivileged userns")) return "用户命名空间不可用";
         if (s.contains("creating new namespace") || s.contains("create new namespace")) return "创建沙箱命名空间失败";

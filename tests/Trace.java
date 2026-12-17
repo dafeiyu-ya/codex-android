@@ -7,7 +7,7 @@ import java.util.function.Predicate;
 
 // Compiled in a separate test classpath. No real binary, user profile, network or credentials.
 final class RuntimeFiles {
-    final File cwd = new File("/tmp/pocket-test");
+    final File cwd = new File(System.getProperty("java.io.tmpdir"));
     final String shell = "/bin/sh";
     void prepare() { /* fixture */ }
     void version() { /* fixture */ }
@@ -26,16 +26,12 @@ public final class Trace {
             // Synthetic chat messages deliberately contain PRIVATE; they belong in history, never in login UI.
             if ((v.loginHelp + v.status).contains("PRIVATE") || (!v.loggedIn && v.history.contains("PRIVATE")))
                 throw new AssertionError("sensitive login UI");
-            // Check all emitted states, not just the final one: chat, streaming and errors should be capturable.
-            if (v.protectCapture() != (v.phase == Session.Phase.AUTH)) throw new AssertionError("unexpected screenshot policy " + v.phase);
-            if ((!v.code.isEmpty() || !v.authUrl.isEmpty()) && !v.protectCapture()) throw new AssertionError("unprotected login");
             if (condition.test(v)) return v;
         }
     }
     static Session.View ready() throws Exception { return until(v -> v.phase == Session.Phase.READY); }
     public static void main(String[] args) throws Exception {
         try (Session s = new Session(new RuntimeFiles(), false, updates::add)) {
-            if (new Session.View(s).protectCapture()) throw new AssertionError("idle screenshot blocked");
             s.start(false);
             if (ready().loggedIn) throw new AssertionError();
             s.login(Session.LoginMethod.DEVICE); until(v -> v.code.equals("TEST-1234"));
@@ -46,6 +42,11 @@ public final class Trace {
             s.sendText("first PRIVATE");
             Session.View done = ready();
             if (!done.history.contains("correct!") || done.history.contains("wrong") || done.history.contains("correctcorrect")) throw new AssertionError(done.history);
+            s.sendText("请调用 pocket_read_sample，只原样回复文件内容");
+            Session.View result = ready();
+            if (!result.history.contains("本机文件与模型回复一致") || !result.history.contains("[本机文件] POCKET-")
+                    || result.diagnostics.contains("POCKET-") || !result.diagnostics.contains("✓ pocket_read_sample · fs/readFile"))
+                throw new AssertionError("missing file tool result or sensitive logging");
             s.sendText("second"); until(v -> v.phase == Session.Phase.SENDING); s.stop();
             Session.View stopped = ready();
             if (!stopped.status.equals("已停止")) throw new AssertionError(stopped.status);
@@ -79,7 +80,7 @@ public final class Trace {
             Session.View complete = ready();
             if (!complete.loginHelp.isEmpty()) throw new AssertionError("stale issue after success");
             if (!complete.loggedIn || !complete.authUrl.isEmpty() || !complete.code.isEmpty()) throw new AssertionError("browser auth");
-            System.out.println("PASS: screenshot policy transitions, offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
+            System.out.println("PASS: synthetic file-tool exchange, offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
         }
     }
 }

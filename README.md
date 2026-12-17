@@ -1,12 +1,21 @@
-# Pocket CLI · Android 0.1.3
+# Pocket CLI · Android 0.1.4
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
 
-## 0.1.3 · 普通页面可截图
+## 0.1.4 · 首个本机只读工具
 
-- 移除整个窗口常驻的 `FLAG_SECURE`。普通聊天、流式输出和脱敏诊断允许系统截图。设备码或等待浏览器授权时，本应用窗口仍受保护。外部浏览器的截屏策略由浏览器及系统决定。
-- 授权成功、失败或取消后，先清除授权内容并重绘，再恢复截屏。Android 13 及以上单独禁止最近任务缩略图抓取。截屏前请确认对话和命令结果中没有私人信息。
-- 保持原包名、签名策略和 CLI 不变。直接覆盖安装，不要卸载；更新将结束旧进程，临时对话如需保存，请先长按复制。测试时打开一条不含个人数据的普通回复和「诊断」分别截屏，无需退出账号。实际截屏行为需在设备上确认。
+- 删除宿主的防截屏标志、状态切换、最近任务截图和浏览器排除标志，包括授权期间。使用系统默认行为。之前的授权流程、包名、签名和 Codex 二进制保持不变。
+- 真机 0.1.2 已有浏览器授权和文本对话成功的反馈；不代表 Linux 沙箱可用。当前开发主机（Android 内核上的 proot）中普通 Shell 可运行，单独运行固定版本 bwrap 时读取 `/proc/sys/kernel/overflowuid` 返回权限拒绝；Codex 中的 `command/exec` 在 app-server socket mount isolation 检查处失败。**这是两个不同的测试**，不能将其中任一结果当成独立 APK 里的确切失败点。新版从 bwrap 的标准错误中单独识别两种 overflow ID 读取失败，其他错误不会被自动归为此原因。
+- 使用官方 App Server 的实验性 `dynamicTools` / `item/tool/call` 和文件接口 `fs/readFile`，不依赖 Shell，不把客户机文件权限泛化为模型的文件权限。只注册无参的 `pocket_read_sample`。不接收路径、命令或写入请求，不调整沙箱策略。
+
+### 验证模型能否实际读取本机测试文件
+
+在已登录的测试会话中发送一次：**调用 pocket_read_sample，只原样回复文件内容**。
+
+1. 仅当本轮消息明确包含工具名时，宿主在私有 demo 目录创建一份一次性随机文本。随机值不拼进提示词，也不写入诊断。
+2. 收到同一线程和轮次内的有效工具调用后才通过原版 CLI 读取该文件。校验读回内容与本轮随机值相同后，将实际读回的文字作为工具结果返回给 Codex；模型服务因此可见这段测试文本。无模型调用不读取，失败不返回预期值。结束、断开时尝试删除临时文件。
+3. 只有 CLI 实际读回且模型最终文字逐字匹配（忽略首尾空白）才显示 **[验证] 本机文件与模型回复一致**。仅有 `turn/completed` 或模型声称已调用均不计通过。没有调用、文件读取失败、模型改写内容分别标记。这个结果不能证明任意项目文件访问、写入、编译或 Shell 可用。
+4. `bash scripts/test.sh --live` 在隔离 HOME 中用原版 CLI 验证只读线程注册、`fs/readFile` 和随机文本读取；工具请求和模型回复在本地测试中由协议夹具回放。真实在线端到端由用户在 App 中发起，更新后旧的临时对话不会保留。
 
 ## 0.1.2 · 区分登录失败阶段
 
@@ -36,7 +45,7 @@ git clone --single-branch -b codex-dev https://github.com/dafeiyu-ya/codex-andro
 cd codex-android
 export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 bash scripts/build.sh
-# out/pocket-cli-0.1.3-arm64.apk
+# out/pocket-cli-0.1.4-arm64.apk
 ```
 
 可选 `ANDROID_JAR`、`BUILD_TOOLS` 指定工具。ARM64 Linux 主机还需 PATH 中可直接执行的 `aapt2`、`zipalign`、`apksigner`，D8 用 SDK 中的 Java 版。若旧版 aapt2 不认识 SDK 35+ 资源表，可安装系统的 `android-framework-res` 或把 `ANDROID_RES` 指向兼容的 `framework-res.apk`；Java 编译仍使用新 SDK。当前测试构建使用 JDK 21、Android 37.2 的 android.jar、Build Tools 37 的 D8、Ubuntu ARM64 的资源链接及签名工具。
@@ -44,8 +53,8 @@ bash scripts/build.sh
 脚本在 `$HOME/.local/share/pocket-cli-test/` 首次生成**新的本地测试签名**，后续重用。不要上传该目录，勿复用其它应用的私钥。不同构建机的 APK 若签名不同，不能相互覆盖。自行卸载重装会清除此应用的本地数据。安装前可独立检查：
 
 ```bash
-apksigner verify --verbose --print-certs out/pocket-cli-0.1.3-arm64.apk
-python3 scripts/runtime.py verify out/pocket-cli-0.1.3-arm64.apk
+apksigner verify --verbose --print-certs out/pocket-cli-0.1.4-arm64.apk
+python3 scripts/runtime.py verify out/pocket-cli-0.1.4-arm64.apk
 ```
 
 ## 手机测试单
