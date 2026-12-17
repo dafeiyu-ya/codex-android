@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
         boolean ready = v.phase == Session.Phase.READY, login = v.phase == Session.Phase.AUTH;
         boolean busy = v.phase == Session.Phase.RUNNING || v.phase == Session.Phase.SENDING || v.phase == Session.Phase.STOPPING;
         engine.setText("CODEX  " + Pins.VERSION + (v.model.isEmpty() ? "   /   ARM64" : "   /   " + v.model));
-        status.setText(v.status); status.setTextColor(v.phase == Session.Phase.FAILED ? WARN : INK);
+        status.setText(v.status); status.setTextColor(v.phase == Session.Phase.FAILED || !v.loginHelp.isEmpty() ? WARN : INK);
         String hint = idle ? "第三方测试版  ·  仅支持 ARM64" : v.shell ? "只读探针通过  ·  不授予额外权限" : "只读 · Shell 未通过验证";
         if (!idle && v.diagnostics.contains("探针未通过")) hint = "沙箱探针失败 · 已请求禁用 Shell · 查看诊断";
         detail.setText(hint); detail.setTextColor(hint.contains("失败") ? WARN : MUTED);
@@ -154,13 +154,16 @@ public final class MainActivity extends Activity {
         String text = v.history;
         if (text.isEmpty() && !idle && !login) {
             if (ready && v.loggedIn) text = "工作区  /  demo\n\n试着发送「只回复 OK，不要调用工具」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
+            else if (ready && !v.loginHelp.isEmpty()) text = "登录未完成\n\n" + v.loginHelp
+                    + "\n\n点击右上角「诊断」查看失败阶段。只分享脱敏诊断，不要分享浏览器页面或地址。";
             else if (ready) text = "登录 ChatGPT\n\n优先使用「浏览器登录」，由原版 Codex 创建本机回调。只在官方登录页输入账号信息。\n\n如果设备码申请返回 403，无需反复申请。浏览器登录不依赖设备码。";
             else text = v.diagnostics;
         }
         if (!text.contentEquals(chat.getText())) {
             boolean follow = !scroll.canScrollVertically(1) || chat.getText().length() == 0;
             chat.setText(text);
-            if (follow) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            if (ready && !v.loggedIn) scroll.post(() -> scroll.scrollTo(0,0));
+            else if (follow) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         }
     }
     private void connect() {

@@ -63,6 +63,28 @@ public final class Checks {
         check(Wire.category("failed to request device code: device code request failed with status 403 Forbidden").contains("申请设备码"), "device stage");
         check(Wire.category("failed to start login server: address already in use").contains("回调"), "callback bind");
         check(Wire.category("bwrap: Creating new namespace failed: Operation not permitted").contains("命名空间"), "namespace failure");
+        String rejected = "Login server error: Token exchange failed: token endpoint returned status 403 Forbidden: ";
+        LoginFailure plain = LoginFailure.analyze(rejected + "unknown error (request id: PRIVATE)", true, false);
+        check(plain.summary().contains("授权码换令牌 · HTTP 403") && plain.reason.contains("未提供"), "unattributed token HTTP error");
+        check(!plain.summary().contains("PRIVATE"), "discard request id");
+        check(LoginFailure.analyze(rejected + "Country, region or territory not supported",true,false).reason.contains("地区"), "explicit region");
+        check(LoginFailure.analyze(rejected + "<html><title>Just a moment...</title>",true,false).reason.contains("验证提示"), "HTML challenge");
+        check(LoginFailure.analyze(rejected + "<!DOCTYPE html><html>Unexpected content",true,false).reason.contains("HTML"), "unexplained HTML");
+        check(LoginFailure.analyze("Login server error: Sign-in failed: 403 Forbidden",true,false).stage.equals("授权页回调拒绝"), "authorization page vs exchange");
+        check(LoginFailure.analyze("Login server error: Login is restricted to workspace id(s) PRIVATE.",true,false).stage.equals("工作区检查"), "workspace policy");
+        check(LoginFailure.analyze("Login server error: Codex is not enabled for your workspace.",true,false).stage.equals("工作区权限"), "entitlement");
+        check(LoginFailure.analyze("Login server error: Sign-in completed but credentials could not be saved locally.",true,false).stage.equals("本机保存"), "credential storage");
+        check(LoginFailure.analyze("Login server error: Missing authorization code. Sign-in could not be completed.",true,false).stage.equals("授权页回调"), "missing code");
+        check(LoginFailure.analyze("device auth failed with status 403 Forbidden",false,false).stage.equals("设备码轮询"), "device polling");
+        check(LoginFailure.analyze("failed to request device code: device code request failed with status 403 Forbidden",false,true).summary().contains("设备码申请 · HTTP 403"), "device sign in start");
+        check(!LoginFailure.analyze("Login server error: Sign-in failed: id=1403499 PRIVATE",true,false).reason.contains("403"), "no spurious HTTP code");
+        check(!LoginFailure.analyze("Login server error: 403 Forbidden",true,false).stage.contains("令牌"), "don't infer missing stage");
+        check(LoginFailure.analyze("Token exchange failed: token endpoint returned status 400 Bad Request: invalid_grant",true,false).reason.contains("过期"), "invalid grant");
+        for (String secret : new String[]{"https://internal.invalid/?state=PRIVATE&code=PRIVATE", "access_token=PRIVATE", "<html>PRIVATE</html>","test@PRIVATE", "PRIVATE\n✓ 伪造诊断"}) {
+            LoginFailure sanitized = LoginFailure.analyze(rejected + secret,true,false);
+            String visible = sanitized.summary() + sanitized.help;
+            check(!visible.contains("PRIVATE") && !visible.contains("伪造诊断"),"fixed strings only");
+        }
         for (String type : new String[]{"fileChange","commandExecution"}) {
             JSONObject deny = Wire.refuse("item/" + type + "/requestApproval", "server-id");
             check(deny.getString("id").equals("server-id") && deny.getJSONObject("result").getString("decision").equals("decline"),"approval");

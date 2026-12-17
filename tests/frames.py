@@ -35,8 +35,13 @@ for line in sys.stdin:
             note('account/login/completed',loginId='4',success=True)
             note('account/login/completed',loginId='5',success=False,error='Login timed out PRIVATE')
         elif attempt==6:
+            note('account/login/completed',loginId='6',success=False,
+                 error='Login server error: Token exchange failed: token endpoint returned status 403 Forbidden: unknown error (request id: PRIVATE)')
+        elif attempt==7:
+            note('account/login/completed',loginId='7',success=False,error='Login server error: Sign-in failed: 403 Forbidden PRIVATE')
+        elif attempt==8:
             signed=True
-            note('account/login/completed',loginId='6',success=True)
+            note('account/login/completed',loginId='8',success=True)
     elif method=='account/login/start':
         assert p=={'type':'chatgptDeviceCode'}
         attempt+=1

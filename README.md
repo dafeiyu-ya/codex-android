@@ -1,11 +1,18 @@
-# Pocket CLI · Android 0.1.1
+# Pocket CLI · Android 0.1.2
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.1.2 · 区分登录失败阶段
+
+- 这是诊断更新，不是绕过或消除 HTTP 403 的补丁。保留两种官方登录方式和原有沙箱。`account/login/start` 成功仅表示该流程启动，`account/login/completed` 仍有成功和失败两种结果；不能只凭 completed 判断已经登录。
+- 旧版会把不同来源的错误折叠成同一行 403。新版只在当前内存中匹配固定版本 CLI 的错误格式，区分设备码申请、设备码轮询、授权页回调、授权码换令牌、工作区权限、凭据保存与登录后跳转。只有明确的错误文本才提示对应类别；无法确定时显示未识别。诊断只输出预定义文案、分类状态码和失败时间（UTC），不回显响应正文、请求 ID、授权链接、state、验证码或凭据。
+- 如原浏览器错误页仍在，先看错误类型，无需重新登录。`token_exchange_failed` 对应授权码换令牌失败，不说明服务器拒绝的具体原因。不要重放旧回调、重复索取设备码或发送完整错误页面。需要复测时仅操作一次，查看诊断里 `account/login` 的最后一行。无后台重试，不自动切换登录方式或代理。
+- 本版使用模拟事件分别覆盖设备码、授权页及令牌端点 403、异常页面、超时、敏感数据隐藏、状态恢复等。真实账号与网络仍需在用户主动发起的登录中验证。
 
 ## 0.1.1 · 浏览器登录测试
 
 - `0.1.0` 真机反馈：Android API 37 / ARM64 已通过原版摘要、版本、握手、账号读取、临时只读线程；沙箱探针 rc=1，设备码在 `account/login/start` 收到 403 / RPC -32603，没有获得设备码。不能据此确定账号、网络或组织策略，也不能据此断言账号被封。两项失败分开诊断。
-- 本版把官方 `chatgpt` 浏览器流程放在主入口，`chatgptDeviceCode` 独立保留。显式选择，不自动发起、切换或重复申请。浏览器方式不依赖设备码签发，但不能保证网络、服务或账号一定可用。
+- 该版把官方 `chatgpt` 浏览器流程放在主入口，`chatgptDeviceCode` 独立保留。显式选择，不自动发起、切换或重复申请。浏览器方式不依赖设备码签发，但不能保证网络、服务或账号一定可用。
 - 诊断区分设备码申请、回调启动、授权完成和只读探针的常见错误。认证链接、state、设备码和授权回调参数不写入诊断。Codex CLI 与 bwrap 仍为同一版本的原始文件。
 
 ## 不可变原则
@@ -23,7 +30,7 @@ git clone --single-branch -b codex-dev https://github.com/dafeiyu-ya/codex-andro
 cd codex-android
 export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 bash scripts/build.sh
-# out/pocket-cli-0.1.1-arm64.apk
+# out/pocket-cli-0.1.2-arm64.apk
 ```
 
 可选 `ANDROID_JAR`、`BUILD_TOOLS` 指定工具。ARM64 Linux 主机还需 PATH 中可直接执行的 `aapt2`、`zipalign`、`apksigner`，D8 用 SDK 中的 Java 版。若旧版 aapt2 不认识 SDK 35+ 资源表，可安装系统的 `android-framework-res` 或把 `ANDROID_RES` 指向兼容的 `framework-res.apk`；Java 编译仍使用新 SDK。当前测试构建使用 JDK 21、Android 37.2 的 android.jar、Build Tools 37 的 D8、Ubuntu ARM64 的资源链接及签名工具。
@@ -31,8 +38,8 @@ bash scripts/build.sh
 脚本在 `$HOME/.local/share/pocket-cli-test/` 首次生成**新的本地测试签名**，后续重用。不要上传该目录，勿复用其它应用的私钥。不同构建机的 APK 若签名不同，不能相互覆盖。自行卸载重装会清除此应用的本地数据。安装前可独立检查：
 
 ```bash
-apksigner verify --verbose --print-certs out/pocket-cli-0.1.1-arm64.apk
-python3 scripts/runtime.py verify out/pocket-cli-0.1.1-arm64.apk
+apksigner verify --verbose --print-certs out/pocket-cli-0.1.2-arm64.apk
+python3 scripts/runtime.py verify out/pocket-cli-0.1.2-arm64.apk
 ```
 
 ## 手机测试单

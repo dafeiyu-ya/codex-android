@@ -28,11 +28,11 @@ final class Session implements Closeable {
     }
     static final class View {
         final Phase phase;
-        final String status, diagnostics, code, authUrl, history, model;
+        final String status, diagnostics, code, authUrl, history, model, loginHelp;
         final boolean loggedIn, shell;
         View(Session s) {
             phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
-            loggedIn = s.loggedIn; shell = s.shell;
+            loggedIn = s.loggedIn; shell = s.shell; loginHelp = s.loginHelp;
             diagnostics = s.diag.toString(); history = s.history.toString() + s.items.render();
         }
     }
@@ -50,7 +50,9 @@ final class Session implements Closeable {
     private Phase phase = Phase.IDLE;
     private String status = "尚未启动", code = "", login = "", thread = "", turn = "", model = "";
     // An authorization link lives only until the matching login completes or is cancelled.
-    private String authUrl = "";
+    private String authUrl = "", loginHelp = "";
+    private int loginStartId = -1;
+    private LoginMethod loginMode;
     private ScheduledFuture<?> authTimer;
     private boolean loggedIn, shell, dirty, stopPending;
     private int nextId, generation;
@@ -157,13 +159,14 @@ final class Session implements Closeable {
     private void send(JSONObject frame) throws IOException {
         input.write(frame.toString()); input.write('\n'); input.flush();
     }
-    private void rpc(String method, JSONObject params, Reply reply) throws IOException {
+    private int rpc(String method, JSONObject params, Reply reply) throws IOException {
         final int id = ++nextId;
         pending.put(id, reply);
         timers.put(id, loop.schedule(() -> {
             if (pending.containsKey(id)) fail(method + " · 等待超时");
         }, 45, TimeUnit.SECONDS));
         send(obj("method", method, "params", params, "id", id));
+        return id;
     }
     private void receive(JSONObject msg) throws Exception {
         String method = msg.optString("method");
@@ -173,6 +176,13 @@ final class Session implements Closeable {
             if (callback == null) return;
             timers.remove(id).cancel(false);
             JSONObject err = msg.optJSONObject("error");
+            if (id == loginStartId) {
+                loginStartId = -1;
+                if (err != null) {
+                    loginFailed(err.optString("message"), true, " / RPC " + err.optInt("code"));
+                    return;
+                }
+            }
             if (err == null) callback.take(msg.getJSONObject("result"), null);
             else callback.take(null, Wire.category(err.optString("message")) + " / RPC " + err.optInt("code"));
             return;
@@ -189,14 +199,11 @@ final class Session implements Closeable {
         if (params == null) return;
         if (method.equals("account/login/completed")) {
             if (login.isEmpty() || !login.equals(params.optString("loginId"))) return;
-            String mode = authUrl.isEmpty() ? "设备码" : "浏览器";
-            clearLogin();
             if (!params.optBoolean("success")) {
-                String reason = Wire.category(params.optString("error"));
-                log("! " + mode + " · account/login/completed · " + reason);
-                step(Phase.READY, mode + "授权未完成 · " + reason);
+                loginFailed(params.optString("error"), false, "");
             } else {
-                log("✓ " + mode + " · account/login/completed");
+                log("✓ " + loginMode.label + " · account/login/completed");
+                clearLogin();
                 step(Phase.STARTING, "更新账号状态…"); readAccount();
             }
             return;
@@ -254,17 +261,22 @@ final class Session implements Closeable {
         });
     }
     void newThread() { action(() -> { if (phase == Phase.READY) resetThread(); }); }
+    private void loginFailed(String raw, boolean starting, String rpcCode) {
+        LoginFailure failure = LoginFailure.analyze(raw, loginMode == LoginMethod.BROWSER, starting);
+        log("! " + loginMode.label + " · account/login/" + (starting ? "start" : "completed")
+                + " · " + failure.summary() + rpcCode);
+        log("诊断时间 · " + java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+        clearLogin();
+        loginHelp = failure.help;
+        step(Phase.READY, failure.summary());
+    }
     void login(LoginMethod mode) {
         action(() -> {
             if (phase != Phase.READY || loggedIn) return;
+            loginHelp = ""; loginMode = mode;
             boolean browser = mode == LoginMethod.BROWSER;
             step(Phase.STARTING, browser ? "准备本机浏览器登录…" : "申请设备授权码…");
-            rpc("account/login/start", obj("type", mode.type), (r, e) -> {
-                if (e != null) {
-                    log("! " + mode.label + " · account/login/start · " + e);
-                    step(Phase.READY, !browser && e.contains("403") ? "设备码申请被拒绝 (403)，请改用浏览器登录" : mode.label + "登录启动失败 · " + e);
-                    return;
-                }
+            loginStartId = rpc("account/login/start", obj("type", mode.type), (r, e) -> {
                 if (!(browser ? Wire.validBrowserLogin(r) : Wire.validLogin(r))) {
                     fail(mode.label + "登录响应不符合安全要求，已终止"); return;
                 }
@@ -282,7 +294,8 @@ final class Session implements Closeable {
     private void clearLogin() {
         if (authTimer != null) authTimer.cancel(false);
         authTimer = null;
-        login = code = authUrl = "";
+        loginMode = null; loginStartId = -1;
+        login = code = authUrl = loginHelp = "";
     }
     void cancelLogin() {
         action(() -> {

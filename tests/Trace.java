@@ -23,6 +23,9 @@ public final class Trace {
             if (v == null) throw new AssertionError("no transition");
             if (v.phase == Session.Phase.FAILED) throw new AssertionError(v.diagnostics);
             if (v.diagnostics.contains("TEST-1234") || v.diagnostics.contains("PRIVATE") || v.diagnostics.contains("authUrl") || v.diagnostics.contains("authorize?")) throw new AssertionError("sensitive diagnostic");
+            // Synthetic chat messages deliberately contain PRIVATE; they belong in history, never in login UI.
+            if ((v.loginHelp + v.status).contains("PRIVATE") || (!v.loggedIn && v.history.contains("PRIVATE")))
+                throw new AssertionError("sensitive login UI");
             if (condition.test(v)) return v;
         }
     }
@@ -59,9 +62,20 @@ public final class Trace {
             if (!expired.status.contains("超时") || !expired.authUrl.isEmpty()) throw new AssertionError("failed callback cleanup");
             s.login(Session.LoginMethod.BROWSER);
             until(v -> v.phase == Session.Phase.AUTH);
+            Session.View tokenFailure = ready();
+            if (!tokenFailure.status.contains("授权码换令牌 · HTTP 403") || tokenFailure.loginHelp.isEmpty()
+                    || !tokenFailure.authUrl.isEmpty() || tokenFailure.loggedIn) throw new AssertionError("token refusal");
+            s.login(Session.LoginMethod.BROWSER);
+            until(v -> v.phase == Session.Phase.AUTH && v.loginHelp.isEmpty());
+            Session.View providerRefusal = ready();
+            if (!providerRefusal.status.contains("授权页回调拒绝 · HTTP 403") || providerRefusal.loggedIn)
+                throw new AssertionError("provider refusal");
+            s.login(Session.LoginMethod.BROWSER);
+            until(v -> v.phase == Session.Phase.AUTH);
             Session.View complete = ready();
+            if (!complete.loginHelp.isEmpty()) throw new AssertionError("stale issue after success");
             if (!complete.loggedIn || !complete.authUrl.isEmpty() || !complete.code.isEmpty()) throw new AssertionError("browser auth");
-            System.out.println("PASS: offline login flows including 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
+            System.out.println("PASS: offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
         }
     }
 }
