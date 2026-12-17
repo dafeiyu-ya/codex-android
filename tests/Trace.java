@@ -10,6 +10,7 @@ final class RuntimeFiles {
     final File cwd = new File(System.getProperty("java.io.tmpdir"));
     final String shell = "/bin/sh";
     void prepare() { /* fixture */ }
+    String hostCheck() { return null; }
     void version() { /* fixture */ }
     int androidRoots() { throw new AssertionError(); }
     ProcessBuilder command(String... ignored) { return new ProcessBuilder("python3", "-u", "tests/frames.py").redirectError(ProcessBuilder.Redirect.INHERIT); }
@@ -42,9 +43,13 @@ public final class Trace {
             s.sendText("first PRIVATE");
             Session.View done = ready();
             if (!done.history.contains("correct!") || done.history.contains("wrong") || done.history.contains("correctcorrect")) throw new AssertionError(done.history);
+            s.sendText("missing-host pocket_read_sample");
+            Session.View failed = ready();
+            if (!failed.status.equals("读文件验证未通过") || !failed.history.contains("未收到有效的工具调用"))
+                throw new AssertionError("a completed turn is not a successful tool invocation");
             s.sendText("请调用 pocket_read_sample，只原样回复文件内容");
             Session.View result = ready();
-            if (!result.history.contains("本机文件与模型回复一致") || !result.history.contains("[本机文件] POCKET-")
+            if (!result.status.equals("读文件验证通过") || !result.history.contains("本机文件与模型回复一致") || !result.history.contains("[本机文件] POCKET-")
                     || result.diagnostics.contains("POCKET-") || !result.diagnostics.contains("✓ pocket_read_sample · fs/readFile"))
                 throw new AssertionError("missing file tool result or sensitive logging");
             s.sendText("second"); until(v -> v.phase == Session.Phase.SENDING); s.stop();

@@ -10,6 +10,8 @@ CACHE = Path(os.getenv('CODEX_CACHE', 'cache'))
 FILES = {
     'codex': ('bb12c2b70cfbdddf9a3026799980a02657e91bf295a94a1490b54f760b869dea',
               'fc56ff3620a5b77ec2514f989311e9fcfd5ecef297d2bd8586fa88fa39ee3511'),
+    'codex-code-mode-host': ('44d094d45a2d73605ff7fce26c67b6b38499194a7585e3eebadc2f2fd26e1518',
+                             '0773310dbad6a13077377004ce94bef1d9861ea27b4bb4b94cd9bb9c0fed6fa8'),
     'bwrap': ('c35accde7d695b72e8f6c6770887e3947299eba17d8c6218ad2028dc38aff5f0',
               '0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378'),
 }
@@ -53,10 +55,14 @@ def prepare(out):
         print(f'    static final String APP_VERSION = "{app}";', file=j)
         print(f'    static final String VERSION = "{VERSION}";', file=j)
         for tool, (_, raw) in FILES.items():
-            print(f'    static final String {tool.upper()} = "{raw}";', file=j)
+            constant = tool.upper().replace('-', '_')
+            print(f'    static final String {constant} = "{raw}";', file=j)
         print('}', file=j)
 
-def lib(tool): return f'lib/arm64-v8a/lib{tool}.so'
+def lib(tool):
+    # Codex looks next to current_exe(), NOT on PATH. Keep this basename intact.
+    name = tool if tool == 'codex-code-mode-host' else f'lib{tool}.so'
+    return f'lib/arm64-v8a/{name}'
 
 def pack(out):
     with zipfile.ZipFile(out / 'base.apk', 'a', zipfile.ZIP_DEFLATED, compresslevel=3) as z:

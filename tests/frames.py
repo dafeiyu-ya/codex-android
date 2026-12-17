@@ -73,7 +73,12 @@ for line in sys.stdin:
     elif method=='turn/start':
         assert p['threadId']==tid
         prompt=p['input'][0]['text']
-        if 'pocket_read_sample' in prompt:
+        if prompt.startswith('missing-host'):
+            answer(turn={'id':'no-tool'})
+            note('item/completed',threadId=tid,turnId='no-tool',item={'id':'bad','type':'agentMessage',
+                 'text':'failed to spawn code-mode host: host executable was not found'})
+            note('turn/completed',threadId=tid,turn={'id':'no-tool','status':'completed'})
+        elif 'pocket_read_sample' in prompt:
             answer(turn={'id':'read-test'})
             emit(id='sample-tool',method='item/tool/call',params={'threadId':tid,'turnId':'read-test',
                  'callId':'sample-call','tool':'pocket_read_sample','arguments':{}})

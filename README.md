@@ -1,6 +1,13 @@
-# Pocket CLI · Android 0.1.4
+# Pocket CLI · Android 0.1.5
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.1.5 · 补齐原版 Code Mode Host
+
+- 上版能建立线程和调用客户端文件接口，但 APK 漏了 `codex-code-mode-host`。当模型通过 Code Mode 请求动态工具时，CLI 会在工具回调发出之前失败，外层回合仍然可能显示 `completed`。本版的测试请求只有在**收到正确的工具调用、文件回读成功、最终文本匹配**时才标记「读文件验证通过」。
+- 将 `rust-v0.178.0` 的 Linux ARM64 musl 官方 Host 原样打包为 `lib/arm64-v8a/codex-code-mode-host`。该名称是 CLI 查找的精确文件名，不能只加 PATH 或改名为 `lib*.so`。保持 `extractNativeLibs=true`，不打开 debuggable，不复制可执行文件到可写目录，不另开 Host 网络端口。
+- 设备自检应出现 `✓ Code Mode Host · SHA-256 匹配 · stdio 就绪`。自检只启动一次本地 gRPC stdio 检查初始 HTTP/2 SETTINGS，随即结束。真正的工具运行仍由 Codex 自行创建和管理 Host。若安装器未提取该文件或不允许执行，显示原因，不会向模型发送这项测试请求；摘要异常则停止。不同系统及 ROM 的安装器行为仍需验证。
+- 验收：直接覆盖安装，启动自检，在新对话中发送「调用 pocket_read_sample，只原样回复文件内容」。看最后的 `[验证]` 行。仅看到 Host 自检成功不代表完整工具调用通过；Shell 探针和此项测试互相独立。
 
 ## 0.1.4 · 首个本机只读工具
 
@@ -38,14 +45,14 @@
 
 ## 在另一台机器构建
 
-Linux，JDK 17/21、Python 3、Bash、curl、Android SDK platform 36 或更高与 Build Tools 36 或更高。无需 Gradle、Node、NDK 或 GitHub 登录。首次构建需访问 GitHub Release，或预先将两个未改名的官方 `.tar.gz` 放入 `cache/`（可设 `CODEX_CACHE`）。建议留出 2 GB 空间。
+Linux，JDK 17/21、Python 3、Bash、curl、Android SDK platform 36 或更高与 Build Tools 36 或更高。无需 Gradle、Node、NDK 或 GitHub 登录。首次构建需访问 GitHub Release，或预先将三个未改名的官方（codex、codex-code-mode-host、bwrap） `.tar.gz` 放入 `cache/`（可设 `CODEX_CACHE`）。建议留出 2 GB 空间。
 
 ```bash
 git clone --single-branch -b codex-dev https://github.com/dafeiyu-ya/codex-android.git
 cd codex-android
 export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 bash scripts/build.sh
-# out/pocket-cli-0.1.4-arm64.apk
+# out/pocket-cli-0.1.5-arm64.apk
 ```
 
 可选 `ANDROID_JAR`、`BUILD_TOOLS` 指定工具。ARM64 Linux 主机还需 PATH 中可直接执行的 `aapt2`、`zipalign`、`apksigner`，D8 用 SDK 中的 Java 版。若旧版 aapt2 不认识 SDK 35+ 资源表，可安装系统的 `android-framework-res` 或把 `ANDROID_RES` 指向兼容的 `framework-res.apk`；Java 编译仍使用新 SDK。当前测试构建使用 JDK 21、Android 37.2 的 android.jar、Build Tools 37 的 D8、Ubuntu ARM64 的资源链接及签名工具。
@@ -53,15 +60,15 @@ bash scripts/build.sh
 脚本在 `$HOME/.local/share/pocket-cli-test/` 首次生成**新的本地测试签名**，后续重用。不要上传该目录，勿复用其它应用的私钥。不同构建机的 APK 若签名不同，不能相互覆盖。自行卸载重装会清除此应用的本地数据。安装前可独立检查：
 
 ```bash
-apksigner verify --verbose --print-certs out/pocket-cli-0.1.4-arm64.apk
-python3 scripts/runtime.py verify out/pocket-cli-0.1.4-arm64.apk
+apksigner verify --verbose --print-certs out/pocket-cli-0.1.5-arm64.apk
+python3 scripts/runtime.py verify out/pocket-cli-0.1.5-arm64.apk
 ```
 
 ## 手机测试单
 
-1. 仅支持 `arm64-v8a`。`minSdk 28` / `targetSdk 36` 是打包参数，并非各系统已验证。安装后打开 **Pocket CLI → 启动并自检**。首次运行需读取约 300 MB 文件做摘要检查。CLI 可能自行联网；自检不主动发送模型消息。
-2. 打开 **诊断**，先看摘要、`--version`、`initialize`、`command/exec` 探针结果、`account/read` 和 `thread/start`。探针在应用私有 `demo` 目录尝试读取样例、创建随机空目录（意外成功则移除并判失败）。这只是小范围检测，不能证明完整沙箱有效。
-3. 探针失败时只进行**文本连通性测试**：线程请求 `read-only`、`shell_tool=false` 和 `unified_exec=false`；不解除沙箱。所有申请扩大权限的请求均拒绝，路径、审批主体、只读策略或服务商回传异常时关闭连接。**不承诺设备可执行 Linux 命令**。
+1. 仅支持 `arm64-v8a`。`minSdk 28` / `targetSdk 36` 是打包参数，并非各系统已验证。安装后打开 **Pocket CLI → 启动并自检**。首次运行需读取约 365 MB 文件做摘要检查。CLI 可能自行联网；自检不主动发送模型消息。
+2. 打开 **诊断**，先看摘要、`--version`、Code Mode Host、`initialize`、`command/exec` 探针结果、`account/read` 和 `thread/start`。探针在应用私有 `demo` 目录尝试读取样例、创建随机空目录（意外成功则移除并判失败）。这只是小范围检测，不能证明完整沙箱有效。
+3. Shell 探针失败时可进行**文本对话和独立只读文件工具测试**：线程请求 `read-only`、`shell_tool=false` 和 `unified_exec=false`；不解除沙箱。所有申请扩大权限的请求均拒绝，路径、审批主体、只读策略或服务商回传异常时关闭连接。**不承诺设备可执行 Linux 命令**。
 4. 点 **浏览器登录 → 打开 auth.openai.com**，用安装本应用的同一部手机、同一系统环境下的浏览器完成授权，不需要设备码。保持应用运行，10 分钟内完成。浏览器最终访问 `127.0.0.1` 是官方 CLI 的本机回调，完成后切回应用，以 `account/read · 已授权` 为准。若回调打不开，告知停在授权页还是回环页，不要复制网址。也可以另选 **改用设备码登录**；设备码启动返回 403 时不要反复尝试。登录与计费取决于所用账号和服务。点 **退出账号** 调用 `account/logout`，**断开**只关闭本地会话，不会登出。
 5. 先问「只回复 OK，不要调用工具」，再试连续追问、点停止、新建对话。仅探针通过时才尝试「只读 sample.txt，告诉我第二行」。默认模型由 Codex 自己选择。当前不提供项目导入、写入、手动提权、完整开发工具链、持久历史或后台保活。
 6. 失败时使用 **诊断 → 复制诊断**。仅复制阶段、返回码和归类结果；不要附授权页截图。请一并告诉维护者最后一次操作和设备 Android 版本。
@@ -77,14 +84,18 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 ```bash
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
-bash scripts/test.sh --live   # 仅限 Linux ARM64，额外启动固定 CLI，独立空 HOME，无真实登录
+bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
+bash scripts/test.sh --live out/pocket-cli-0.1.5-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。
 
-0.1.x 只带主程序与官方 bwrap。没有冒充同目录 `codex-code-mode-host`，需要该单独辅助文件的能力不在此版支持范围。没有替代解释器、补丁版兜底或危险权限模式。工具链和可写项目必须等真机验证再评估。
+`tests/host_roundtrip.py` 仅用于 Linux ARM64 工程测试：临时目录、无账号的本机回环 SSE 测试服务、独立配置，指定一次 Code Mode 调用。测试检查原版 CLI 能实际启动同目录的 Host，本地 JavaScript 调用 `tools.pocket_read_sample({})` 后产生 `item/tool/call`，再通过 `fs/readFile` 读回随机值，并校验工具输出确实到达测试服务。应用 Java 的状态机与界面结果另用事件回放测试。模拟服务不在 APK 中，不读取登录信息，不代替真实 Android 安装和在线模型验收。
 
 ## 原始发布物与参考
+
+- [固定版 Host 定位逻辑](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/install-context/src/lib.rs) · [官方 stdio 启动](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/src/code_mode_host.rs) · [上游 Code Mode 动态工具测试](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/tests/suite/code_mode_dynamic_tools_tests.rs)
+- [Android 17 原生文件名规则](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/libs/androidfw/ApkParsing.cpp) · [Android 17 安装提取](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/jni/com_android_internal_content_NativeLibraryHelper.cpp)
 
 - [官方登录说明](https://developers.openai.com/codex/auth/) · [固定版登录流程](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server/src/request_processors/account_processor.rs) · [官方回调实现](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/login/src/server.rs) · [设备码实现](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/login/src/device_code_auth.rs)
 

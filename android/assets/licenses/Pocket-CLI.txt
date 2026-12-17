@@ -1,5 +1,5 @@
 Pocket CLI is an independent experimental client. Not affiliated with or endorsed by OpenAI.
 Native text clipping adapted from hachimia, dev baseline 17df072:
 Copyright 2026 Buddy-Further / greyoak111 and contributors. Apache-2.0.
-OpenAI Codex 0.178.0 and the companion bwrap are unmodified external executables.
+OpenAI Codex 0.178.0 and its codex-code-mode-host and bwrap companions are unmodified external executables.
 See android/assets/licenses for bundled notices. No upstream APK keys or private data are included.

@@ -29,10 +29,10 @@ final class Session implements Closeable {
     static final class View {
         final Phase phase;
         final String status, diagnostics, code, authUrl, history, model, loginHelp;
-        final boolean loggedIn, shell;
+        final boolean loggedIn, shell, hostReady;
         View(Session s) {
             phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
-            loggedIn = s.loggedIn; shell = s.shell; loginHelp = s.loginHelp;
+            loggedIn = s.loggedIn; shell = s.shell; hostReady = s.hostReady; loginHelp = s.loginHelp;
             diagnostics = s.diag.toString(); history = s.history.toString() + s.items.render();
         }
     }
@@ -54,7 +54,7 @@ final class Session implements Closeable {
     private int loginStartId = -1;
     private LoginMethod loginMode;
     private ScheduledFuture<?> authTimer;
-    private boolean loggedIn, shell, dirty, stopPending;
+    private boolean loggedIn, shell, hostReady, dirty, stopPending;
     private int nextId, generation;
     private long turnSerial;
     private SampleRead sample;
@@ -90,7 +90,7 @@ final class Session implements Closeable {
         action(() -> {
             if (proc != null) return;
             diag.setLength(0); history.setLength(0); items.clear();
-            loggedIn = shell = false; code = login = thread = turn = model = "";
+            loggedIn = shell = hostReady = false; code = login = thread = turn = model = "";
             log("Pocket CLI " + Pins.APP_VERSION + "    /    ARM64");
             step(Phase.STARTING, "检查官方程序的 SHA-256…");
             files.prepare();
@@ -98,6 +98,10 @@ final class Session implements Closeable {
             step(Phase.STARTING, "检测原版可执行文件…");
             files.version();
             log("✓ codex-cli " + Pins.VERSION);
+            step(Phase.STARTING, "检查 Code Mode Host…");
+            String hostError = files.hostCheck();
+            hostReady = hostError == null;
+            log(hostReady ? "✓ Code Mode Host · SHA-256 匹配 · stdio 就绪" : "! Code Mode Host · " + hostError);
             if (android) {
                 step(Phase.STARTING, "读取 Android 系统根证书…");
                 log("✓ Android 系统根证书 · " + files.androidRoots());
@@ -228,6 +232,8 @@ final class Session implements Closeable {
             String text = "completed".equals(state) ? "已完成" : "interrupted".equals(state) ? "已停止" : "本轮失败";
             JSONObject err = result.optJSONObject("error");
             if (err != null) text += " · " + Wire.category(err.optString("message"));
+            if (sample != null && "completed".equals(state))
+                text = sample.verified() ? "读文件验证通过" : "读文件验证未通过";
             log("turn/completed · " + text); finish(text); return;
         }
         if (!turn.equals(params.optString("turnId"))) return;
@@ -277,7 +283,9 @@ final class Session implements Closeable {
     }
     private void createThread() throws IOException {
         String cwd = files.cwd.getCanonicalPath();
-        rpc("thread/start", Wire.start(cwd, shell), (r, e) -> {
+        JSONObject params = Wire.start(cwd, shell);
+        if (!hostReady) params.remove("dynamicTools");
+        rpc("thread/start", params, (r, e) -> {
             if (e != null) { fail("thread/start · " + e); return; }
             try { thread = Wire.checkedThread(r, cwd); }
             catch (Exception ex) { fail("线程目录、权限或服务提供方检查失败"); return; }
@@ -350,6 +358,9 @@ final class Session implements Closeable {
         action(() -> {
             if (phase != Phase.READY || !loggedIn || text.trim().isEmpty() || text.length() > 12000) return;
             if (text.contains(SampleRead.NAME)) {
+                if (!hostReady) {
+                    step(Phase.READY, "Code Mode Host 不可用，未发送测试请求"); return;
+                }
                 try { sample = new SampleRead(files.cwd); }
                 catch (IOException unavailable) { step(Phase.READY, "无法创建测试文件，未发送消息"); return; }
             }
@@ -384,7 +395,7 @@ final class Session implements Closeable {
     }
     private void finish(String state) {
         if (sample != null) {
-            if ("已完成".equals(state)) {
+            if (state.startsWith("读文件验证")) {
                 String outcome = sample.outcome();
                 log("读文件验证 · " + outcome);
                 items.put("local:verification", "\n[验证] " + outcome);
@@ -403,7 +414,7 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
-        ++generation; ++turnSerial; clearLogin(); clearSample(); thread = turn = "";
+        ++generation; ++turnSerial; hostReady = false; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);
         timers.clear(); pending.clear();
         Process p = proc; proc = null;

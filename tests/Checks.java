@@ -140,9 +140,9 @@ public final class Checks {
             String text = read.validate(obj("dataBase64",Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
             check(text.equals(Files.readString(file)) && text.startsWith("POCKET-"),"test file read");
             read.observe(obj("type","dynamicToolCall","text",text));
-            check(!read.outcome().contains("一致"),"tool output alone cannot be proof");
+            check(!read.verified() && !read.outcome().contains("一致"),"tool output alone cannot be proof");
             read.observe(obj("type","agentMessage","text",text));
-            check(read.outcome().contains("一致"),"independent message match");
+            check(read.verified() && read.outcome().contains("一致"),"independent message match");
         }
         check(!Files.exists(file),"remove sample");
         Files.delete(dir);
@@ -181,11 +181,17 @@ public final class Checks {
         RuntimeFiles files = new RuntimeFiles(nativeDir,home,"/bin/sh","/usr/bin:/bin");
         try { RuntimeFiles.verify(files.bwrap, Pins.CODEX); throw new AssertionError("wrong binary passed"); }
         catch (IOException expected) { count++; }
+        check(files.host.getName().equals("codex-code-mode-host") && files.host.getParentFile().equals(files.binary.getParentFile()),"sibling path");
+        RuntimeFiles missing = new RuntimeFiles(home,home,"/bin/sh","/usr/bin:/bin");
+        check(missing.hostCheck()!=null,"missing host detected");
+        try { RuntimeFiles.verify(files.host, Pins.CODEX); throw new AssertionError("host hash mismatch allowed"); }
+        catch (IOException expected) { count++; }
         BlockingQueue<Session.View> updates = new LinkedBlockingQueue<>();
         try (Session s = new Session(files,false,updates::add)) {
             s.start(false);
             Session.View first = waitFor(updates,Session.Phase.READY);
             System.out.print(first.diagnostics);
+            check(first.hostReady,"host gRPC stdio unavailable");
             check(!first.loggedIn && !first.model.isEmpty(),"clean CLI profile");
             check(first.diagnostics.contains("thread/start"),"handshake");
             s.newThread(); waitFor(updates, Session.Phase.STARTING);

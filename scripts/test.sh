@@ -15,10 +15,34 @@ args=()
 if [[ ${1:-} == --live ]]; then
     [[ $(uname -m) == aarch64 ]] || { echo 'The live test requires Linux aarch64.' >&2; exit 1; }
     # Only run the pinned CLI, never use the caller's config, login or project.
-    for name in codex bwrap; do ln -s "$PWD/out/work/$name" "$d/lib$name.so"; done
-    args=("$d" "$d/profile")
+    mkdir -p "$d/lib"
+    if [[ -n ${2:-} ]]; then
+        # Verify before extraction. Do not use symlinks: Codex resolves current_exe().
+        python3 - "$2" "$d/lib" <<'PYAPK'
+from scripts import runtime
+from pathlib import Path
+import sys, zipfile, shutil
+runtime.verify(sys.argv[1])
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for tool in runtime.FILES:
+        entry=runtime.lib(tool)
+        target=Path(sys.argv[2])/Path(entry).name
+        with z.open(entry) as src, target.open('xb') as out:
+            shutil.copyfileobj(src,out,1024*1024)
+        target.chmod(0o755)
+PYAPK
+    else
+        cp out/work/codex "$d/lib/libcodex.so"
+        cp out/work/bwrap "$d/lib/libbwrap.so"
+        cp out/work/codex-code-mode-host "$d/lib/codex-code-mode-host"
+    fi
+    args=("$d/lib" "$d/profile")
 fi
 java -cp "$d:$json" dev.pocket.cli.Checks "${args[@]}"
 mkdir -p "$d/trace"
 javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
 java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" dev.pocket.cli.Trace
+
+if [[ ${1:-} == --live ]]; then
+    timeout 60 python3 tests/host_roundtrip.py "$d/lib/libcodex.so"
+fi

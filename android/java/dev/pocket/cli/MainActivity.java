@@ -127,10 +127,11 @@ public final class MainActivity extends Activity {
         boolean ready = v.phase == Session.Phase.READY, login = v.phase == Session.Phase.AUTH;
         boolean busy = v.phase == Session.Phase.RUNNING || v.phase == Session.Phase.SENDING || v.phase == Session.Phase.STOPPING;
         engine.setText("CODEX  " + Pins.VERSION + (v.model.isEmpty() ? "   /   ARM64" : "   /   " + v.model));
-        status.setText(v.status); status.setTextColor(v.phase == Session.Phase.FAILED || !v.loginHelp.isEmpty() ? WARN : INK);
+        status.setText(v.status); status.setTextColor(v.phase == Session.Phase.FAILED || !v.loginHelp.isEmpty() || v.status.contains("未通过") ? WARN : INK);
         String hint = idle ? "第三方测试版  ·  仅支持 ARM64" : v.shell ? "只读探针通过  ·  不授予额外权限" : "只读 · Shell 未通过验证";
         if (!idle && v.diagnostics.contains("探针未通过")) hint = "沙箱探针失败 · 已请求禁用 Shell · 查看诊断";
-        detail.setText(hint); detail.setTextColor(hint.contains("失败") ? WARN : MUTED);
+        if (ready && !v.hostReady) hint = "Code Mode Host 未就绪 · 文件测试不可用 · 查看诊断";
+        detail.setText(hint); detail.setTextColor(hint.contains("失败") || hint.contains("未就绪") ? WARN : MUTED);
         visible(intro,idle); visible(auth,login); visible(fresh,ready && v.loggedIn);
         if (!v.loggedIn && input.length() != 0) { input.setText(""); holder.draft = ""; }
         visible(composer,(ready && v.loggedIn) || busy); visible(account,ready || login);
@@ -152,7 +153,8 @@ public final class MainActivity extends Activity {
         send.setBackground(tile(busy ? WARN : MINT,12,0));
         String text = v.history;
         if (text.isEmpty() && !idle && !login) {
-            if (ready && v.loggedIn) text = "工作区  /  demo\n\n测试本机文件读取：发送「调用 pocket_read_sample，只原样回复文件内容」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
+            if (ready && v.loggedIn && !v.hostReady) text = "Code Mode Host 未就绪。可以继续文本对话，请查看诊断。";
+            else if (ready && v.loggedIn) text = "工作区  /  demo\n\n测试本机文件读取：发送「调用 pocket_read_sample，只原样回复文件内容」。\n\n这是临时会话，断开后不保留聊天视图。长按对话可选中文字。";
             else if (ready && !v.loginHelp.isEmpty()) text = "登录未完成\n\n" + v.loginHelp
                     + "\n\n点击右上角「诊断」查看失败阶段。只分享脱敏诊断，不要分享浏览器页面或地址。";
             else if (ready) text = "登录 ChatGPT\n\n优先使用「浏览器登录」，由原版 Codex 创建本机回调。只在官方登录页输入账号信息。\n\n如果设备码申请返回 403，无需反复申请。浏览器登录不依赖设备码。";

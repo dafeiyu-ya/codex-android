@@ -69,6 +69,8 @@ final class SampleRead implements AutoCloseable {
             matched = expected.equals(item.optString("text").trim());
     }
 
+    boolean verified() { return requested && delivered && matched; }
+
     String outcome() {
         if (!requested) return "未收到有效的工具调用";
         if (!delivered) return "文件读取未成功";
