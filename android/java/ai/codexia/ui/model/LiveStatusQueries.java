@@ -138,7 +138,7 @@ public final class LiveStatusQueries {
     }
 
     public static String permissionModeLabel(String mode) {
-        if(mode!=null&&(DocumentModes.ALL.contains(mode)||mode.equals("follow")))return DocumentModes.title(mode);
+        if(mode!=null&&(DocumentModes.ALL.contains(mode)||mode.equals("workcopy")||mode.equals("follow")))return DocumentModes.title(mode);
         return switch (UiBlock.safe(mode)) {
             case "acceptEdits" -> "自动接受编辑";
             case "plan" -> "只做计划";

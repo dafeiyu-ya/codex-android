@@ -15,6 +15,7 @@ import { RUNS, identity, getSession, listSessions, persist, setScope } from './r
 import { publish,dropAccountReplay } from './bus.mjs';
 import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
+const guestMode=mode=>mode==='linux'||mode==='workcopy';
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
 function steer(r,text,key){
   const ticket=crypto.randomUUID();
@@ -56,11 +57,14 @@ function begin(){
   if(!identity.ready||!identity.loggedIn)return;
   while(RUNS.size<parallelLimit()){
     const active=[...RUNS.values()];
-    if(active.some(r=>r.taskId||r.permMode==='linux'))return;
-    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&currentMode(getSession(q.sessionId))!=='linux'))&&!active.some(r=>r.sessionId===q.sessionId));
+    if(active.some(r=>r.taskId||guestMode(r.permMode)))return;
+    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!guestMode(currentMode(getSession(q.sessionId)))))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
+    if(!r.taskId && r.isolated!==(currentMode(s)==='workcopy')){
+      r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
+    }
     Object.assign(r,{permMode:r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
     RUNS.set(r.id,r);
     if(!checkpoint(pending)){
@@ -68,7 +72,7 @@ function begin(){
     }
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
-    command({op:'turn',id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+    command({op:'turn',id:r.id,mode:r.permMode,devThread:!!s.devThread,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
       cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
@@ -123,6 +127,7 @@ export function onHost(m){
   const s=getSession(r.sessionId);
   if(m.op==='thread') {
     if(!s || !m.thread || (s.threadId && s.threadId!==m.thread))return;
+    if(r.permMode==='workcopy')s.devThread=true;
     s.threadId=m.thread;s.model=m.model||s.model;
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
@@ -161,10 +166,10 @@ export function onHost(m){
       timeline(r,{kind:'tool',key,name,input});
     }else{
       const row=r.timeline.find(t=>t.kind==='tool'&&t.key===key);
-      if(row)Object.assign(row,{ok:!m.failed,text});
+      if(row)Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
       else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
     }
-    const shell=r.permMode==='linux'&&name==='Bash';
+    const shell=guestMode(r.permMode)&&name==='Bash';
     const preview=shell&&m.display?text+'\n'+String(m.display).slice(0,1400):text;
     const detail=shell?{command:String(m.input?.command||'').slice(0,600)}:input;
     flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:preview,ok:!m.failed}
@@ -232,6 +237,10 @@ export async function routeQueue(req,res,u,p){
   const project=b.projectId&&projectById(b.projectId);
   if(b.projectId&&!project)return sendJson(res,404,{error:'项目不存在'});
   const cwd=s?.cwd||project?.path||CFG.workspace;
+  const requestedMode=s?currentMode(s):b.pin?.perm;
+  if((b.pin?.perm==='workcopy'||s?.devThread||requestedMode==='workcopy')&&(SETTINGS.safeMode||cwd===CFG.workspace))return sendJson(res,409,{error:'请先关闭安全模式并从独立项目开启隔离开发'});
+  if(s?.threadId&&(requestedMode==='workcopy'&&!s.devThread||s.devThread&&!guestMode(requestedMode)))return sendJson(res,409,{error:'请为隔离开发新建独立会话'});
+  if(requestedMode==='workcopy'&&attachments.length)return sendJson(res,400,{error:'请先将附件存入目标项目，隔离开发只接收项目快照'});
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
   if(text.startsWith('/')&&!SETTINGS.safeMode){
     try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
@@ -255,10 +264,10 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,attachments,isolated:currentMode(s)==='workcopy',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||currentMode(s)!=='linux')&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||r.permMode==='linux'),injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!guestMode(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||guestMode(r.permMode)),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }
@@ -271,7 +280,7 @@ export function launchScheduled(task) {
   const cwd=proj?.path || CFG.workspace;
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return null;
   let s=task.session==='same'&&task.lastSid?getSession(task.lastSid):null;
-  if(task.session==='same'&&task.lastSid && (!s||s.deleted||s.cwd!==cwd))return null;
+  if(task.session==='same'&&task.lastSid && (!s||s.deleted||s.devThread||s.cwd!==cwd))return null;
   if(!s){
     s={id:crypto.randomUUID(),title:task.name,mtime:Date.now(),pinned:0,cwd,turns:[],model:task.model||'',effort:task.effort||''};
     if(!persist(s))return null;

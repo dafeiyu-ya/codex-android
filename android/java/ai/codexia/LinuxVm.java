@@ -35,12 +35,37 @@ final class LinuxVm implements Closeable {
         This turn's sole command environment is an offline Linux VM running the official Codex executor.
         /workspace is a read-only, filtered snapshot of the user's selected project taken before this turn. Use relative paths there. Shell, Bash, rg, Git and Python 3 are available; no network, no .git directory, no Android paths and no elevated permissions. Some files and build artifacts are excluded. Use Python -B for tests, and do not assume the entire developer toolchain is present. Report actual command results. Never ask to bypass isolation. Project changes still require the Android document tools and the user's explicit approval. A saved change won't appear in this snapshot: request a new Linux turn to test changes.
         """;
+    static final String WORK_GUIDE="""
+        Isolated development: use only the selected pocket-linux command environment. /workspace is a fresh, filtered and disposable writable copy of the approved Android project. It is NOT the user's original. Work only there, using relative paths. No Android shell, network, elevation, other environments, or persistent caches. Bash, rg, Git and Python 3 are available, but no .git history or installed project dependencies. Files can be missing from the snapshot. Never try to recover excluded credentials.
+        Reproduce the failure, make focused changes in this copy, run real tests, correct the problem and rerun the tests within this same turn. Use python3 -B. Do not remove or weaken existing tests. Limit retries to three; stop if the same error repeats without changes. Do not rewrite the project for an advice-only task. Only regular UTF-8 source changes and additions are exportable. Do not delete or rename, change modes, create links or export build outputs. Keep the diff within 12 files and 3 MiB, with at most 64 KiB per new file. Finish all commands and stop background work before replying.
+        Summarize observed results and outstanding risks. Never claim changes are saved on the phone. The client will freeze the copy, independently check supported Python tests, and offer the final diff for the user's approval after this turn.
+        """;
     private final Assets assets;
     private final File nativeDir,storage;
     private final AtomicBoolean closed=new AtomicBoolean();
     private final String token;
     private volatile Process process;
     private volatile GuestChannel channel;
+    private volatile GuestSeal seal;
+    private boolean editable;
+    void enableWorkCopy(){editable=true;}
+    String isolatedCwd()throws IOException{
+        Path cwd=storage.toPath().resolve("control");Files.createDirectories(cwd);
+        if(Files.isSymbolicLink(cwd)||!Files.isDirectory(cwd,LinkOption.NOFOLLOW_LINKS))throw new IOException("控制目录不可用");
+        return cwd.toRealPath().toString();
+    }
+    interface Frozen {void done(WorkCandidate candidate,String error);}
+    void finish(String context,Frozen callback){
+        new Thread(()->{
+            WorkCandidate result=null;String error="";
+            try{
+                if(!editable||!alive()||seal==null)throw new IOException("执行器断开，已丢弃候选");
+                channel.freeze();result=seal.seal(context);
+            }catch(Exception e){error=e instanceof IOException&&e.getMessage()!=null&&!(e instanceof java.nio.file.FileSystemException)?Wire.clip(e.getMessage(),128):"候选导出中断，未写回";}
+            finally{close();}
+            callback.done(result,error);
+        },"freeze-work-copy").start();
+    }
     private volatile Path job;
     private volatile String failure="沙箱启动失败";
     private volatile GuestSnapshot.Summary summary;
@@ -129,9 +154,11 @@ final class LinuxVm implements Closeable {
         prepare(base,libs);
         byte[] boot=asset("linuxvm/base.cpio",4*1024*1024);
         failure="项目快照失败，限 3000 个文本文件、总计 24 MiB";
-        summary=GuestSnapshot.write(project,job.resolve("job.cpio"),boot,hex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII))),closed::get);
+        if(editable)seal=new GuestSeal(project);
+        summary=GuestSnapshot.write(project,job.resolve("job.cpio"),boot,hex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII))),closed::get,seal);
         checkOpen();failure="本机 Linux 模拟器无法启动";
         ArrayList<String> cmd=new ArrayList<>();cmd.add(new File(nativeDir,"libpocketvm.so").getPath());cmd.addAll(arguments(base,job));
+        if(editable)cmd.addAll(List.of("-chardev","socket,id=seal,host=127.0.0.1,port="+seal.port()+",server=off","-device","virtserialport,chardev=seal,nr=2,name=freeze"));
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(job.toFile());
         Map<String,String> env=pb.environment();env.clear();env.put("LD_LIBRARY_PATH",libs.toString());env.put("HOME",job.toString());env.put("TMPDIR",job.toString());env.put("PATH","/system/bin");env.put("LANG","C");
         process=pb.start();Process vm=process;checkOpen();
@@ -161,6 +188,10 @@ final class LinuxVm implements Closeable {
                 if(Files.size(log)>131072)throw new IOException("console limit");
                 String text=new String(Files.readAllBytes(log),StandardCharsets.UTF_8);
                 if(text.contains("CODEX_PROBE_PASS")&&text.contains("POCKET_VM_READY")){
+                    if(editable){
+                        if(!text.contains("CODEX_ISOLATED_PASS"))throw new IOException("no workcopy gate");
+                        failure="无法确认副本导出通道";seal.connect();
+                    }
                     Files.deleteIfExists(job.resolve("job.cpio"));
                     channel=new GuestChannel(vm,token);checkOpen();return;
                 }
@@ -170,7 +201,7 @@ final class LinuxVm implements Closeable {
         failure="本机 Linux 启动超时";throw new IOException("timeout");
     }
     boolean alive(){return !closed.get()&&channel!=null&&channel.alive();}
-    String summary(){return "只读 Linux 已连接 · "+summary.files()+" 个文件 · "+summary.skipped()+" 项未纳入 · 网络已禁用";}
+    String summary(){return (editable?"隔离副本已连接 · ":"只读 Linux 已连接 · ")+summary.files()+" 个文件 · "+summary.skipped()+" 项未纳入 · 网络已禁用";}
     JSONObject registration(){return obj("environmentId",ENV,"execServerUrl","ws://127.0.0.1:"+channel.port(),"authBearerToken",token,"connectTimeoutMs",12000);}
     static JSONArray selection(){return new JSONArray().put(obj("environmentId",ENV,"cwd","/workspace"));}
     private static void remove(File f){
@@ -180,6 +211,7 @@ final class LinuxVm implements Closeable {
     private void clearJob(){if(job!=null)remove(job.toFile());}
     public void close(){
         boolean first=closed.compareAndSet(false,true);
+        if(seal!=null)seal.close();
         if(channel!=null)channel.close();if(process!=null&&process.isAlive())process.destroyForcibly();
         if(first)new Thread(this::clearJob,"linux-cleanup").start();
     }

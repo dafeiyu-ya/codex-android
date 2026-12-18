@@ -20,7 +20,9 @@ final class ProjectReview {
         void ask(String title,String detail,Consumer<Boolean> decision);
         default void askScope(String title,String detail,boolean session,Consumer<Boolean> yes){ask(title,detail,yes);}
         void cancel();
+        default boolean committing(){return false;}
         void preview(List<Change> changes);
+        default void reviewCandidate(WorkCandidate candidate,String scope,Consumer<String> done){done.accept("declined");}
         default Ui scope(String sid,String run,String cwd){return this;}
         default void review(List<Change> changes,Consumer<String> done){done.accept("deferred");}
         default void load(java.util.concurrent.Callable<Read> job,Consumer<Read> done){

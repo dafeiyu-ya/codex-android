@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
         if (p0Shell != null) p0Shell.onHostResume();
     }
     @Override protected void onStop() { resumed=false; WorkspaceGateway.foreground(this,false);if(p0Shell!=null) p0Shell.onHostStop(); super.onStop(); }
+    boolean hasDirtyViewer(){return p0Shell==null||p0Shell.hasDirtyViewer();}
     void refreshDocuments(){if(p0Shell!=null)p0Shell.refreshDocuments();}
     void refreshAccount() {
         if (p0Shell == null || isDestroyed()) return;

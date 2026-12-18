@@ -28,10 +28,10 @@ final class Session implements Closeable {
     }
     static final class View {
         final Phase phase;
-        final String status, diagnostics, code, authUrl, history, model, loginHelp;
+        final String status, diagnostics, code, authUrl, history, model, loginHelp, scope;
         final boolean loggedIn, shell, hostReady;
         View(Session s) {
-            phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
+            scope=s.accountScope;phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
             loggedIn = s.loggedIn; shell = s.shell; hostReady = s.hostReady; loginHelp = s.loginHelp;
             diagnostics = s.diag.toString(); history = s.history.toString() + s.items.render();
         }
@@ -432,14 +432,21 @@ final class Session implements Closeable {
     void revokeReads(String sid){
         action(()->{
             if(sid.isEmpty())projectGrants.clear();else projectGrants.remove(sid);
-            for(Lane lane:running.values())if((sid.isEmpty()||lane.run.session.equals(sid))&&lane.review!=null)lane.review.revoke();
+            for(Lane lane:java.util.List.copyOf(running.values()))if(sid.isEmpty()||lane.run.session.equals(sid)){
+                if(lane.review!=null)lane.review.revoke();
+                if(lane.run.development)lane.stopRun();
+            }
         });
     }
     private final Map<String,Lane> running=new HashMap<>(),subscribed=new HashMap<>();
     private final class Lane {
         final CodexTurn run;
         String tid="",turnId="";
-        boolean ending,interruptSent;
+        boolean ending,interruptSent,finalizing;
+        int toolBudget=60;
+        String control;
+        ProjectReview.Ui finalReview;
+        ScheduledFuture<?> watchdog;
         ProjectReview review;
         SampleRead check;
         final Map<String,TurnQuestion> questions=new HashMap<>();
@@ -448,18 +455,26 @@ final class Session implements Closeable {
         ProjectReview.Ui guestConsent;
         Lane(CodexTurn run){this.run=run;}
         void prepare()throws Exception{
-            if(!run.mode.equals("linux")){open();return;}
+            if((run.devThread&&!run.vmMode())||(run.development&&!run.thread.isEmpty()&&!run.devThread)){
+                end("隔离开发与普通会话分开，请从项目新建对话",false);return;
+            }
+            if(!run.vmMode()){open();return;}
             if(run.scheduled||!run.projectScope||vmFactory==null||reviewFactory==null||!hostReady){
                 end("Linux 沙箱需要在独立项目内手动发起，请在项目页打开会话",false);return;
             }
             guestConsent=reviewFactory.create(run.session,run.id,run.cwd);
             String detail="项目："+run.cwd+"\n\n本轮将复制该目录下符合规则的源码和文本到手机内的临时 Linux，允许 Codex 在只读快照内运行命令。文件和输出可能发送给模型；源码中可能含有密钥，只允许可信项目。\n\n不复制隐藏目录、链接、常见凭据或二进制。单文件最多 1 MiB，共 24 MiB / 3000 个文件。无外网，不挂载手机目录。\n\n临时内存约 448 MiB，首次准备需约 500 MiB 存储。保存修改后需下一轮再验证。";
-            guestConsent.ask("启动本机 Linux 沙箱？",detail,allowed->action(()->{
+            if(run.development)detail="项目："+run.cwd+"\n\n仅本轮：将过滤后的项目文本复制到离线 Linux，允许 Codex 在临时副本中编辑、运行代码和测试。文件及命令输出可能发送给模型，源码也可能含密钥，请只选可信项目。\n\n结束后冻结副本，并在只读沙箱中自动运行最多 12 个 test_*.py 检查。仅支持新增和修改，不支持删除或重命名。\n\n真实项目不会直接挂载。必须等你审核差异并点确认保存后才写回。最多 3000 个文本文件、24 MiB，单文件 1 MiB。";
+            guestConsent.ask(run.development?"允许本轮隔离开发？":"启动本机 Linux 沙箱？",detail,allowed->action(()->{
                 if(!live()||run.cancelled)return;
                 guestConsent=null;
                 if(!allowed){end("未授权项目快照，本轮没有发送给模型",true);return;}
-                run.notice("正在准备项目只读快照，启动本机 Linux 并验证官方沙箱…");
+                run.notice(run.development?"正在创建临时开发副本并检查写入边界…":"正在准备项目只读快照，启动本机 Linux 并验证官方沙箱…");
                 guest=vmFactory.create();
+                if(run.development){
+                    guest.enableWorkCopy();
+                    watchdog=loop.schedule(()->action(()->{if(live()){run.notice("达到隔离开发时间上限，未写回");stopRun();}}),20,TimeUnit.MINUTES);
+                }
                 guest.start(java.nio.file.Paths.get(run.cwd),error->action(()->{
                     if(!live()||run.cancelled)return;
                     if(!error.isEmpty()||!guest.alive()){end(error.isEmpty()?"Linux 执行器连接失败":error,false);return;}
@@ -486,12 +501,13 @@ final class Session implements Closeable {
                             ||!"/bin/bash".equals(info.getJSONObject("shell").optString("path"))||!guest.alive()){
                         end("Linux 执行器目录或 Shell 不匹配",false);return;
                     }
-                    log("✓ Linux 执行器 · 官方只读 / 写入拒绝 / 联网拒绝 / 普通用户");
+                    log(run.development?"✓ 隔离开发 · 副本可写 / 外部拒写 / 禁网 / 普通用户":"✓ Linux 执行器 · 官方只读 / 写入拒绝 / 联网拒绝 / 普通用户");
                     run.notice(guest.summary());open();
                 });
             });
         }
         void disposeGuest(){
+            if(watchdog!=null)watchdog.cancel(false);
             if(guestConsent!=null){guestConsent.cancel();guestConsent=null;}
             if(guest!=null)guest.close();
         }
@@ -507,7 +523,9 @@ final class Session implements Closeable {
             // A schema never grants access: accepts() and the document reviewer enforce the mode on every call.
             boolean register=!run.scheduled&&hostReady&&reviewFactory!=null;
             boolean interactive=register&&!silent;
-            JSONObject params=Wire.start(run.cwd,(guest!=null||shell)&&!run.scheduled&&!planning&&!silent);
+            boolean dedicated=run.development||run.devThread;
+            control=dedicated?guest.isolatedCwd():run.cwd;
+            JSONObject params=Wire.start(control,(guest!=null||shell)&&!run.scheduled&&!planning&&!silent);
             if(registeredVm&&!resume)params.put("environments",localOnly());
             if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)
                 params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
@@ -529,17 +547,25 @@ final class Session implements Closeable {
                 else if(silent)params.put("developerInstructions","Reply from the conversation and explicitly provided context only. Do not request project access, interactive questions or tool approvals. Never claim changes or execution.");
                 else if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE+(guest==null?"":LinuxVm.GUIDE));
             }
+            if(run.development){
+                params=Wire.workThread(control,run.thread);
+                if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
+            }else if(run.devThread){
+                params.put("developerInstructions","Use only a read-only filtered Linux /workspace snapshot. No writes, network or access to the Android project. Do not claim edits.");
+            }
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
                 if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
-                String actual=Wire.checkedThread(r,run.cwd,false);
+                String actual;
+                try{actual=run.development?Wire.checkedWorkThread(r,control,run.thread):Wire.checkedThread(r,control,false);}
+                catch(Exception mismatch){fail("官方线程权限、目录或环境核对不通过，未提交任务");return;}
                 if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)){
                     fail("线程返回了错误的会话标识");return;
                 }
                 tid=actual;subscribed.put(tid,this);
                 run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model);
                 if(run.cancelled){end("",true);return;}
-                if(interactive){
+                if(interactive&&!dedicated){
                     ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
                     review=new ProjectReview(run.cwd,ui,job->action(job::run),this::documentReply);
                     if(projectGrants.size()>=128&&!projectGrants.containsKey(run.session))projectGrants.remove(projectGrants.keySet().iterator().next());
@@ -549,7 +575,8 @@ final class Session implements Closeable {
                 JSONObject prompt=run.prompt(tid);
                 if(guest!=null){
                     if(!guest.alive()){end("Linux 已退出，未提交本轮请求",false);return;}
-                    prompt.put("environments",LinuxVm.selection());
+                    prompt.put("environments",Wire.workEnvironment());
+                    if(run.development)prompt.put("sandboxPolicy",Wire.workPolicy());
                 }else if(registeredVm)prompt.put("environments",localOnly());
                 rpc("turn/start",prompt,(reply,error)->{
                     if(!live())return;
@@ -614,6 +641,12 @@ final class Session implements Closeable {
         }
         void event(String method,JSONObject p)throws Exception{
             if(!live())return;
+            if(run.development&&method.equals("item/started")&&turnId.equals(p.optString("turnId"))&&p.optJSONObject("item")!=null){
+                String kind=p.getJSONObject("item").optString("type");
+                if((kind.equals("commandExecution")||kind.equals("fileChange")||kind.equals("dynamicToolCall"))&&--toolBudget<0){
+                    run.notice("工具调用超过 60 次，已停止，未写回");stopRun();return;
+                }
+            }
             if(method.equals("turn/started")){adoptTurn(p.getJSONObject("turn").getString("id"));return;}
             if(method.equals("thread/closed")){end("线程已关闭",true);return;}
             if(turnId.isEmpty())return;
@@ -630,6 +663,12 @@ final class Session implements Closeable {
             }
         }
         void stopRun()throws Exception{
+            if(finalizing){
+                if(finalReview!=null&&finalReview.committing()){run.notice("已收到保存确认，等待本组写入核对完成");return;}
+                run.cancelled=true;
+                if(finalReview!=null)finalReview.cancel();
+                finishCandidate("","已取消副本审核",true);return;
+            }
             if(!live()||run.cancelled)return;
             run.cancelled=true;
             if(!opening){end("",true);return;}
@@ -646,13 +685,44 @@ final class Session implements Closeable {
         }
         void end(String error,boolean stopped)throws Exception{
             if(!live())return;
-            cancelQuestions();ending=true;disposeGuest();
+            cancelQuestions();ending=true;
+            if(run.development&&!stopped&&error.isEmpty()&&!turnId.isEmpty()&&guest!=null){
+                finalizing=true;
+                step(Phase.RUNNING,"冻结副本并只读复测…");run.notice("命令阶段结束，正在冻结最终版本并独立复测。手机项目尚未改动。");
+                if(watchdog!=null)watchdog.cancel(false);
+                watchdog=loop.schedule(()->action(()->{if(finalizing&&finalReview==null)finishCandidate("副本回收超时，未写回","",false);}),105,TimeUnit.SECONDS);
+                String user=accountScope;
+                guest.finish(user+":"+run.session+":"+run.id+":"+tid+":"+turnId,(candidate,why)->action(()->{
+                    if(!finalizing||running.get(run.id)!=this)return;
+                    if(!loggedIn||!accountScope.equals(user)||run.cancelled){finishCandidate("","用户或会话已更换，未写回",true);return;}
+                    if(candidate==null){finishCandidate("隔离副本未写回："+why,"",false);return;}
+                    run.notice(candidate.evidence());
+                    if(candidate.changes.isEmpty()){finishCandidate("","没有待保存变更",false);return;}
+                    step(Phase.RUNNING,"等待审核隔离副本");
+                    finalReview=reviewFactory.create(run.session,run.id,run.cwd);
+                    run.notice("已关闭 Linux，等待审核 "+candidate.changes.size()+" 个文件。尚未写入手机。");
+                    finalReview.reviewCandidate(candidate,user,status->action(()->{
+                        if(!finalizing||running.get(run.id)!=this)return;
+                        if(status.equals("saved"))finishCandidate("","已确认保存 "+candidate.changes.size()+" 个文件 · "+candidate.revision.substring(0,12)+" · /undo 可撤销",false);
+                        else if(status.equals("declined"))finishCandidate("","已丢弃副本，手机项目未更改",false);
+                        else finishCandidate("未完成保存："+Wire.clip(status,160),"",false);
+                    }));
+                }));return;
+            }
+            disposeGuest();
             if(review!=null)review.close(!stopped&&error.isEmpty(),false);
             String note=check==null?"":"[验证] "+check.outcome();
             if(check!=null)check.close();
             if(!turnId.isEmpty()){
                 finished.add(tid+":"+turnId);if(finished.size()>128)finished.remove(finished.iterator().next());
             }
+            releaseThread(error,note,stopped);
+        }
+        void finishCandidate(String error,String note,boolean stopped)throws IOException{
+            if(!finalizing)return;
+            finalizing=false;disposeGuest();releaseThread(error,note,stopped);
+        }
+        void releaseThread(String error,String note,boolean stopped)throws IOException{
             if(tid.isEmpty()){release(error,note,stopped);return;}
             rpc("thread/unsubscribe",obj("threadId",tid),(r,e)->{
                 if(e!=null)log("! 官方线程取消订阅失败");
@@ -666,7 +736,7 @@ final class Session implements Closeable {
             else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
         }
         void shutdownLane(){
-            disposeGuest();ending=true;if(review!=null)review.close(false,false);if(check!=null)check.close();questions.clear();
+            if(finalReview!=null)finalReview.cancel();finalizing=false;disposeGuest();ending=true;if(review!=null)review.close(false,false);if(check!=null)check.close();questions.clear();
             run.disconnected();
         }
     }
@@ -677,7 +747,7 @@ final class Session implements Closeable {
                  ||next.text.isBlank()||next.text.length()>12000||!next.scope.isEmpty()&&!accountScope.equals(next.scope)){
                 next.complete("Codex 当前不可用，请检查登录和运行状态","",false);return;
             }
-            for(Lane old:running.values())if(next.scheduled||old.run.scheduled||next.mode.equals("linux")||old.run.mode.equals("linux")||old.run.session.equals(next.session)
+            for(Lane old:running.values())if(next.scheduled||old.run.scheduled||next.vmMode()||old.run.vmMode()||old.run.session.equals(next.session)
                  ||!next.thread.isEmpty()&&(next.thread.equals(old.run.thread)||next.thread.equals(old.tid))){
                 next.complete("该线程正在运行","",false);return;
             }
@@ -689,10 +759,11 @@ final class Session implements Closeable {
                     next.complete("会话目录或线程标识无效","",false);return;
                 }
                 next.projectScope=!base.equals(cwd);
+                if(next.development&&next.hasAttachments()){next.complete("隔离开发不接受独立附件，请从项目目录选择文件","",false);return;}
                 next.prepareAttachments(root.getCanonicalFile().toPath());
             }catch(Exception bad){next.complete("无法读取工作区文件或附件，请检查路径、大小与类型","",false);return;}
             Lane lane=new Lane(next);running.put(next.id,lane);
-            step(Phase.SENDING,next.mode.equals("linux")?"等待授权本机 Linux…":"正在发送…");lane.prepare();
+            step(Phase.SENDING,next.vmMode()?"等待授权本机 Linux…":"正在发送…");lane.prepare();
         });
     }
     void workspaceSteer(JSONObject m){

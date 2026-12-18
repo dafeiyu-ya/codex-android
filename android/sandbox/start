@@ -23,8 +23,24 @@ ln -s usr/lib /lib
 ln -s /usr/bin/bash /bin/bash
 ln -s /usr/bin/python3.12 /bin/python3
 ln -s /usr/bin/python3.12 /bin/python
-mount --bind /workspace /workspace
-mount -o remount,bind,ro /workspace
+if [ -f /root/seal-ticket ]; then
+ # The baseline is root-only, separate from the disposable, size-limited work tree.
+ chmod 600 /dev/vport0p2
+ mv /workspace /baseline
+ mkdir /workspace
+ mount -t tmpfs -o size=72m,nr_inodes=12000,nodev,nosuid tmpfs /workspace
+ cp -a /baseline/. /workspace/
+ chmod 700 /baseline
+ chown -R 1000:1000 /workspace
+ chmod -R u+rwX /workspace
+ mkdir -p /home/user/inside /home/verify/.codex
+ chown -R 1000:1000 /home/user/inside
+ chown -R 1001:1001 /home/verify
+ touch /run/isolated
+else
+ mount --bind /workspace /workspace
+ mount -o remount,bind,ro /workspace
+fi
 # The VM has no virtual network card. Only a guest-private loopback for the two processes below.
 ifconfig lo up
 cd /home/user/probe
@@ -34,7 +50,14 @@ for i in $(seq 1 240); do
  if wget -T 1 -q -O /dev/null http://127.0.0.1:18100/readyz 2>/dev/null; then
   echo POCKET_VM_READY
   exec 3<>/dev/vport0p1
-  nc 127.0.0.1 18100 <&3 >&3 3>&- || true
+  if [ -f /run/isolated ]; then
+   nc 127.0.0.1 18100 <&3 >&3 3>&- &
+   exec 3>&-
+   cd /
+   /usr/bin/python3.12 -I -B -S /root/seal.py || true
+  else
+   nc 127.0.0.1 18100 <&3 >&3 3>&- || true
+  fi
   break
  fi
  kill -0 "$p" 2>/dev/null || break

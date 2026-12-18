@@ -99,7 +99,7 @@ final class NativeRightToolAdapters {
             @Override public boolean back() { return panel.onBackPressed(); }
             @Override public void destroy() { panel.destroy(); }
             @Override public void focusHeader() { panel.requestFocus(); }
-            @Override public boolean isViewerDirty() { return panel.isDirty(); }
+            @Override public boolean isViewerDirty() { return panel.isBusyEditing(); }
             @Override public void confirmViewerDiscard(Runnable onDiscard) { panel.confirmClose(onDiscard); }
             @Override public boolean openInViewer(String path, int line) {
                 panel.openFile(path, line);

@@ -15,7 +15,10 @@ final class CodexTurn {
     private boolean ended, first = true;
     final boolean scheduled;
     final String mode;
+    final boolean development,devThread;
     boolean projectScope;
+    boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
+    boolean vmMode(){return development||mode.equals("linux");}
     final int autoCompactWindow;
     private final org.json.JSONArray attachments;
     private final org.json.JSONArray prepared=new org.json.JSONArray();
@@ -24,9 +27,10 @@ final class CodexTurn {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
-            case "turnRead","sessionRead","plan","dontAsk","linux" -> m.optString("mode");
+            case "turnRead","sessionRead","plan","dontAsk","linux","workcopy" -> m.optString("mode");
             default -> "default";
         };
+        development=mode.equals("workcopy");devThread=m.optBoolean("devThread");
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
@@ -117,12 +121,14 @@ final class CodexTurn {
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution")&&!kind.equals("fileChange"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):kind.equals("fileChange")?"Edit":"Bash";
         String state=i.optString("status");
-        if(kind.equals("commandExecution")&&mode.equals("linux")){
+        if(kind.equals("commandExecution")&&vmMode()){
             int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
             String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),1400):"";
-            out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,
+            boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);
+            String label=empty?"Linux · 未找到匹配 · exit 1":state.equals("declined")?"Linux · 已拒绝":exit<0?state:"Linux · exit "+exit;
+            out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,"rawStatus",state,"exitCode",exit,
                 "input",obj("command",Wire.clip(i.optString("command"),600)),"display",detail,
-                "text",exit<0?state:"Linux · exit "+exit,"failed",done&&(exit>0||state.equals("failed")||state.equals("declined"))));
+                "text",label,"failed",done&&!empty&&(exit>0||state.equals("failed")||state.equals("declined"))));
             return;
         }
         out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",state,

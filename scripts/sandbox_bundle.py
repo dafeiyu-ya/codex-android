@@ -35,7 +35,8 @@ def prepare(out):
     for name in ['bin','dev','proc','sys','tmp','usr','home','home/user','workspace','opt','opt/codex','run','etc','newroot','root']:
         cpio(boot,name,stat.S_IFDIR|0o755)
     for name in ['init','start','launch']:cpio(boot,name,stat.S_IFREG|0o755,(ROOT/'android/sandbox'/name).read_bytes())
-    cpio(boot,'etc/passwd',stat.S_IFREG|0o644,b'root:x:0:0:root:/root:/bin/sh\nuser:x:1000:1000:User:/home/user:/bin/bash\n')
+    for name in ['seal.py','verify.py']:cpio(boot,('root/' if name=='seal.py' else '')+name,stat.S_IFREG|0o644,(ROOT/'android/sandbox'/name).read_bytes())
+    cpio(boot,'etc/passwd',stat.S_IFREG|0o644,b'root:x:0:0:root:/root:/bin/sh\nuser:x:1000:1000:User:/home/user:/bin/bash\nverify:x:1001:1001:Verify:/home/verify:/bin/sh\n')
     cpio(boot,'etc/group',stat.S_IFREG|0o644,b'root:x:0:\nuser:x:1000:\n')
     for pkg,m in PIN['packages'].items():
         path=get(pkg,m);label=pkg.split('_')[0].removesuffix('.deb')

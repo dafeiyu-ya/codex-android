@@ -190,6 +190,22 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='end',id=vmrun));assert recv()['id']==wait['id'];write(dict(op='end',id=wait['id']));time.sleep(.07)
         text=str(api('/api/native/session/'+sid));assert 'Linux · exit 0' in text and 'private output' not in text and 'do-not-record' not in text
         assert api('/api/perm/mode',dict(sessionId=sid,mode='default'))['ok']
+        api('/api/perm/mode',dict(mode='workcopy'),expect=400)
+        api('/api/perm/mode',dict(sessionId=sid,mode='workcopy'),expect=400)
+        api('/api/chat',dict(message='missing project',pin={'perm':'workcopy'}),expect=409)
+        api('/api/safe-mode',dict(on=True))
+        api('/api/chat',dict(message='safe',projectId=project['id'],pin={'perm':'workcopy'}),expect=409)
+        api('/api/safe-mode',dict(on=False))
+        task=api('/api/chat',dict(message='fix tests',projectId=project['id'],pin={'perm':'workcopy'}))
+        cmd=recv();assert cmd['mode']=='workcopy' and not cmd['devThread']
+        write(dict(op='thread',id=task['id'],thread='new-isolated',model='test'));time.sleep(.05)
+        w=api('/api/chat',dict(message='must wait',sessionId=sid));assert not w['started']
+        write(dict(op='end',id=cmd['id']));assert recv()['id']==w['id'];write(dict(op='end',id=w['id']));time.sleep(.06)
+        again=api('/api/chat',dict(message='next',sessionId=cmd['sid']));more=recv();assert more['devThread'] and more['mode']=='workcopy'
+        write(dict(op='end',id=again['id']));time.sleep(.06)
+        api('/api/perm/mode',dict(sessionId=cmd['sid'],mode='default'),expect=400)
+        assert api('/api/perm/mode',dict(sessionId=cmd['sid'],mode='linux'))['ok']
+        print('PASS dedicated workcopy thread, explicit project, safe-mode exclusion and scoped queue')
         print('PASS sandbox exclusivity and history minimisation')
         print('PASS signed interleaving, question card, cross-run denial, acknowledged steer, queued follow-up and history with tools')
         interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted

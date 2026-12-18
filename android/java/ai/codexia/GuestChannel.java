@@ -21,6 +21,11 @@ final class GuestChannel implements Closeable {
     private final String token;
     private final AtomicBoolean closed=new AtomicBoolean();
     private volatile Socket connection;
+    private volatile boolean freezing;
+    synchronized void freeze()throws IOException{
+        if(!alive()||connection==null)throw new IOException("执行器提前断开");
+        freezing=true;
+    }
     GuestChannel(Process vm,String token)throws IOException{
         this.vm=vm;this.token=token;
         listener.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}),0),2);
@@ -70,10 +75,10 @@ final class GuestChannel implements Closeable {
         byte[] buf=new byte[32768];int n;
         while((n=in.read(buf))!=-1){out.write(buf,0,n);out.flush();}
     }
-    public void close(){
+    public synchronized void close(){
         if(!closed.compareAndSet(false,true))return;
         try{listener.close();}catch(IOException ignored){}
         try{if(connection!=null)connection.close();}catch(IOException ignored){}
-        if(vm.isAlive())vm.destroyForcibly();
+        if(!freezing&&vm.isAlive())vm.destroyForcibly();
     }
 }

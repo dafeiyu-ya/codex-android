@@ -25,16 +25,21 @@ final class GuestSnapshot extends SimpleFileVisitor<Path> {
     private final Path root;
     private final OutputStream dest;
     private final BooleanSupplier stopped;
+    private WorkCandidate.Base baseline;
     private int count,bytes,visited,skipped,ino=10000000;
     private static final byte[] ZERO=new byte[512];
     record Summary(int files,int skipped,int bytes){}
     private GuestSnapshot(Path root,OutputStream dest,BooleanSupplier stopped){this.root=root;this.dest=dest;this.stopped=stopped;}
     static Summary write(Path root,Path archive,byte[] boot,String hash,BooleanSupplier stopped)throws IOException{
+        return write(root,archive,boot,hash,stopped,null);
+    }
+    static Summary write(Path root,Path archive,byte[] boot,String hash,BooleanSupplier stopped,GuestSeal seal)throws IOException{
         if(!root.isAbsolute()||!root.toRealPath().equals(root)||!Files.isDirectory(root,WorkspaceFiles.NO)
                 ||!hash.matches("[a-f0-9]{64}")||boot.length%4!=0)throw new IOException("无效的沙箱输入");
         try(OutputStream out=new BufferedOutputStream(Files.newOutputStream(archive,StandardOpenOption.CREATE_NEW),131072)){
             out.write(boot);
             GuestSnapshot job=new GuestSnapshot(root,out,stopped);
+            if(seal!=null){job.baseline=seal.base;job.entry("root/seal-ticket",0100400,seal.ticket);}
             job.entry("keyhash",0100444,hash.getBytes(StandardCharsets.US_ASCII));
             Files.walkFileTree(root,EnumSet.noneOf(java.nio.file.FileVisitOption.class),24,job);
             job.entry("TRAILER!!!",0,new byte[0]);out.write(ZERO);
@@ -47,6 +52,16 @@ final class GuestSnapshot extends SimpleFileVisitor<Path> {
         if(h.length()!=110)throw new IOException("归档头异常");
         dest.write(h.getBytes(StandardCharsets.US_ASCII));dest.write(name);dest.write(0);dest.write(ZERO,0,(-(111+name.length))&3);
         dest.write(data);dest.write(ZERO,0,(-data.length)&3);
+    }
+    static boolean allowed(String rel){
+        if(rel.isEmpty()||rel.startsWith("/")||rel.getBytes(StandardCharsets.UTF_8).length>600)return false;
+        String[] parts=rel.split("/",-1);if(parts.length>24)return false;
+        for(int i=0;i<parts.length;i++){
+            String part=parts[i],key=part.toLowerCase(Locale.ROOT);
+            if(WorkspaceFiles.denied(part)||!part.equals(part.trim())||part.length()>240||SECRET.matcher(key).matches())return false;
+            if(i+1<parts.length?SKIP.contains(key):!SOURCE.matcher(key).matches())return false;
+        }
+        return true;
     }
     private String safe(Path file,boolean directory)throws IOException{
         if(stopped.getAsBoolean()||Thread.currentThread().isInterrupted())throw new IOException("沙箱启动已取消");
@@ -71,6 +86,7 @@ final class GuestSnapshot extends SimpleFileVisitor<Path> {
         try{b=WorkspaceFiles.bytes(p,WorkspaceFiles.SOURCE_MAX);WorkspaceFiles.text(b);}
         catch(IOException bad){skipped++;return FileVisitResult.CONTINUE;}
         if(++count>MAX_FILES||(bytes+=b.length)>MAX_BYTES)throw new IOException("超出快照限制，请选择更小的项目");
+        if(baseline!=null)baseline.include(n.substring("workspace/".length()),b);
         entry(n,0100444,b);return FileVisitResult.CONTINUE;
     }
     public FileVisitResult visitFileFailed(Path p,IOException ex){skipped++;return FileVisitResult.CONTINUE;}

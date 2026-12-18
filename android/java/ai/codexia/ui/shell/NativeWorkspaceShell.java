@@ -288,6 +288,7 @@ public final class NativeWorkspaceShell extends FrameLayout {
         hostResumed = false;
         if (!destroyed) { syncToolHostActive(); surfaces.notifyStop(); }
     }
+    public boolean hasDirtyViewer(){return tools.hasDirtyViewer();}
     public void refreshDocuments(){files.reloadTreeAfterSave();}
     public void onHostResume() {
         hostResumed = true;

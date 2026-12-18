@@ -99,6 +99,7 @@ public final class NativeWorkspaceTools {
 
     void setPickSystemFileAction(Runnable action) { pickSystemFileAction = action; }
     void setSaveAsHandler(BiPredicate<String, String> handler) { saveAsHandler = handler; }
+    boolean hasDirtyViewer(){return current!=null&&current.isViewerDirty();}
     View current() { return current == null ? null : current.view(); }
     void focusCurrentHeader() { if (current != null) current.focusHeader(); }
     void applyTheme(NativeTheme next) { theme = next; if (current != null) current.applyTheme(next); }

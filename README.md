@@ -1,8 +1,14 @@
-# Pocket CLI · Android 0.6.0
+# Pocket CLI · Android 0.7.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
 
-**开发计划（草案）：** [版本路线图](docs/roadmap.zh-CN.md) · [0.7.0 实施与验收计划](docs/plan-0.7.0.zh-CN.md)。下阶段的目标是在隔离副本里完成修改和复测，通过审核后再写回手机项目；当前 0.6.0 仍使用只读快照。
+**版本路线：** [开发计划](docs/roadmap.zh-CN.md) · [0.7 验收条件](docs/plan-0.7.0.zh-CN.md) · [隔离开发的操作与边界](docs/isolated-development.zh-CN.md)
+
+## 0.7.0 · 在隔离副本内修改、测试、纠错，审核后写回
+
+同签名覆盖 0.6.0。打开一个独立项目，新建对话，在输入框旁选择 **隔离开发**，发送任务并逐轮确认范围。只有临时副本可以被 Codex 修改。正常结束后冻结副本，支持的 Python 测试将独立复测，逐项预览差异后由你确认保存或丢弃。原 Linux 沙箱仍只读。开发线程不能直接接管原有普通会话。
+
+无外网、无宿主目录挂载。首版只写回新增与修改的文本文件，不支持删除或重命名。并非完整 SDK；未验证的结果不能当作测试通过。完整命令和说明见 [使用指南](docs/isolated-development.zh-CN.md)。本版离线夹具通过与真机验收分开记录。
 
 ## 0.6.0 · 官方 Shell 在手机本地独立 Linux 内核运行
 
@@ -139,7 +145,7 @@ export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 export ANDROID_JAR=$(ls "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)
 bash scripts/build.sh
 # JVM 测试依赖 libandroid-json-java；可设置 ANDROID_JSON_JAR
-bash scripts/test.sh --live out/pocket-cli-0.6.0-arm64.apk
+bash scripts/test.sh --live out/pocket-cli-0.7.0-arm64.apk
 ```
 
 `--live` 限 ARM64 Linux，使用隔离临时 HOME、原版程序和本机模拟模型，额外验证已签名 APK 的网关启动、请求签名、会话重放、书签、文件冲突、跨账号隔离、原生块解码。网关测试由构建机 Node 运行 APK 中的资源，不能替代 Android 内嵌 Node 真机测试。
@@ -160,7 +166,7 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
-bash scripts/test.sh --live out/pocket-cli-0.6.0-arm64.apk  # 从最终 APK 提取并测试
+bash scripts/test.sh --live out/pocket-cli-0.7.0-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。

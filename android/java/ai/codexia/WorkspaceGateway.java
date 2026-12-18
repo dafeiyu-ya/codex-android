@@ -102,6 +102,7 @@ final class WorkspaceGateway {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
         RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
         actions=new WorkbenchActions(app,env);
+        reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
         session=new Session(runtime,true,this::update);
         session.vmFactory(()->new LinuxVm(name->app.getAssets().open(name),new File(env.nativeLib),new File(app.getNoBackupFilesDir(),"guest-linux")));
@@ -112,10 +113,11 @@ final class WorkspaceGateway {
         if(data.phase==Session.Phase.READY||data.phase==Session.Phase.FAILED)connected.countDown();
         Consumer<String> progressAtUpdate=progress;
         if(progressAtUpdate!=null && (previous==null||!previous.status.equals(data.status)))progressAtUpdate.accept(data.status);
-        if(previous!=null && previous.phase==data.phase && previous.status.equals(data.status) && previous.loggedIn==data.loggedIn)return;
+        if(previous!=null && previous.scope.equals(data.scope) && previous.phase==data.phase && previous.status.equals(data.status) && previous.loggedIn==data.loggedIn)return;
         MAIN.post(()->{
             if(current!=this || closing)return;
-            if(previous!=null&&previous.loggedIn&&!data.loggedIn)reviews.clear();
+            if(previous!=null&&previous.loggedIn&&(!data.loggedIn||!previous.scope.equals(data.scope)))reviews.clear();
+            if(data.loggedIn&&data.phase==Session.Phase.READY)reviews.account(data.scope);
             if(panel!=null)panel.update(data);
             MainActivity owner=screen.get();
             if(previous!=null && previous.loggedIn!=data.loggedIn && owner!=null)owner.refreshAccount();

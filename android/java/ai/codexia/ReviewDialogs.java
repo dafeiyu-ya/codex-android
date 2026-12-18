@@ -25,6 +25,39 @@ final class ReviewDialogs {
     private final ArrayDeque<Request> pending=new ArrayDeque<>();
     private final ArrayDeque<Batch> undo=new ArrayDeque<>();
     private AlertDialog active;
+    private SaveJournal journal;
+    private volatile String account="";
+    void journal(SaveJournal j){journal=j;}
+    void account(String scope){
+        if(scope==null||scope.isEmpty()||account.equals(scope))return;
+        account=scope;recover(scope);
+    }
+    private void recover(String scope){
+        int at=epoch;
+        disk.execute(()->{
+            try{
+                SaveJournal.Recovery rec=journal.inspect(scope);if(rec==null)return;
+                main.post(()->{
+                    if(at!=epoch||!scope.equals(account))return;
+                    Request r=new Request();r.owner=new Scope("恢复","",rec.root().toString());r.recovery=rec;r.user=scope;
+                    pending.addFirst(r);dismiss();show();
+                });
+            }catch(Exception ex){main.post(()->{MainActivity a=WorkspaceGateway.visibleActivity();if(a!=null&&at==epoch)toast(a,"中断记录异常或目录已更换，未自动处理");});}
+        });
+    }
+    private void recoveryDialog(MainActivity a,Request r){
+        SaveJournal.Recovery info=r.recovery;
+        String message="项目："+info.root()+"\n与保存后相符："+info.rollback().size()+" · 原样："+info.untouched()+" · 冲突："+info.conflicts()+"\n\n没有自动写回或重发。保留现状只清除恢复记录；冲突文件不会被覆盖。";
+        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(info.committed()?"上次保存已完成":"上次保存中断").setMessage(message)
+            .setNegativeButton("稍后处理",(d,w)->resolve(r,"later")).setOnCancelListener(d->resolve(r,"later"))
+            .setNeutralButton("保留现状",(d,w)->{
+                disk.execute(()->{try{journal.dismiss(r.user,info.binding());}catch(Exception e){main.post(()->toast(a,"记录未清除"));}});resolve(r,"kept");
+            });
+        if(!info.rollback().isEmpty()&&!info.committed())b.setPositiveButton("审核可回退项",(d,w)->{
+            dismiss();r.batch=new Batch("",info.rollback());r.reverse=true;show();
+        });
+        active=b.show();
+    }
     private volatile boolean busy;
     private volatile int epoch;
     private record Batch(String session,List<Change> changes){}
@@ -33,7 +66,10 @@ final class ReviewDialogs {
         Scope owner;
         int index,seen,page;
         Batch batch;
-        boolean reverse;
+        boolean reverse,confirmUnverified;
+        WorkCandidate candidate;
+        SaveJournal.Recovery recovery;
+        String user;
         Consumer<String> callback;
         Runnable expire;
     }
@@ -41,7 +77,8 @@ final class ReviewDialogs {
     private final class Scope implements ProjectReview.Ui {
         final String session,tag;
         final int born=epoch;
-        volatile boolean cancelled;
+        volatile boolean cancelled,writing;
+        public boolean committing(){return writing;}
         Scope(String sid,String id,String cwd){
             session=sid;tag=new java.io.File(cwd).getName()+" · "+sid.substring(0,Math.min(8,sid.length()));
         }
@@ -53,6 +90,9 @@ final class ReviewDialogs {
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
             r.allow=persist?"允许本会话":"允许本轮";
             r.callback=status->yes.accept(status.equals("yes"));post(r);
+        }
+        public void reviewCandidate(WorkCandidate c,String scope,Consumer<String> cb){
+            Request r=new Request();r.owner=this;r.user=scope;r.candidate=c;r.batch=new Batch(session,c.changes);r.callback=cb;post(r);
         }
         public void preview(List<Change> changes){review(changes,null);}
         public void review(List<Change> changes,Consumer<String> cb){
@@ -87,7 +127,7 @@ final class ReviewDialogs {
     boolean saving(){return busy;}
     void detach(){dismiss();}
     private void removeExpiry(Request r){if(r.expire!=null){main.removeCallbacks(r.expire);r.expire=null;}}
-    void clear(){epoch++;dismiss();for(Request r:pending)removeExpiry(r);pending.clear();undo.clear();}
+    void clear(){account="";epoch++;dismiss();for(Request r:pending)removeExpiry(r);pending.clear();undo.clear();}
     void shutdown(){clear();disk.shutdown();}
     private void dismiss(){if(active!=null){active.dismiss();active=null;}}
     private void resolve(Request r,String status){
@@ -99,6 +139,7 @@ final class ReviewDialogs {
     void show(){
         MainActivity a=WorkspaceGateway.visibleActivity();Request r=pending.peek();
         if(a==null||busy||active!=null||r==null||r.owner.cancelled)return;
+        if(r.recovery!=null&&r.batch==null){recoveryDialog(a,r);return;}
         if(r.batch!=null){confirm(a,r);return;}
         active=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
             .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,"yes"))
@@ -118,6 +159,11 @@ final class ReviewDialogs {
         List<Change> edits=r.batch.changes;int size=edits.size();
         int pad=(int)(16*a.getResources().getDisplayMetrics().density);
         LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(pad,pad/2,pad,0);
+        if(r.candidate!=null){
+            TextView report=new TextView(a);report.setTextSize(14);report.setText(r.candidate.evidence()+"\n仅确认后写入手机 · 整组保存或丢弃");
+            boolean dark=ai.codexia.ui.theme.UiPaletteCompat.night(a);
+            report.setTextColor(r.candidate.verified()?(dark?0xff8bdba8:0xff096638):(dark?0xffffc78f:0xff945004));box.addView(report);
+        }
         TextView index=new TextView(a);index.setTextSize(13);box.addView(index);
         ScrollView scroll=new ScrollView(a);TextView preview=new TextView(a);preview.setTextSize(13);preview.setTypeface(Typeface.MONOSPACE);
         preview.setPadding(0,pad/2,0,pad);scroll.addView(preview);box.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(pad*25,a.getResources().getDisplayMetrics().heightPixels/2)));
@@ -162,10 +208,32 @@ final class ReviewDialogs {
         });draw.run();
     }
     private void save(MainActivity a,Request r){
-        busy=true;dismiss();pending.remove(r);removeExpiry(r);
+        if(r.owner.cancelled||r.owner.born!=epoch||WorkspaceGateway.visibleActivity()!=a)return;
+        if(a.hasDirtyViewer()){toast(a,"编辑器还有未保存的修改或正在保存，未覆盖。请先处理草稿。");resolve(r,"编辑器有未保存内容");return;}
+        if(r.candidate!=null&&!r.candidate.verified()&&!r.confirmUnverified){
+            dismiss();
+            active=new AlertDialog.Builder(a).setTitle("此版本未通过完整复测").setMessage(r.candidate.evidence()+"\n确认仍将审阅的这版写入手机？")
+                .setNegativeButton("丢弃",(d,w)->resolve(r,"declined")).setOnCancelListener(d->resolve(r,"declined"))
+                .setPositiveButton("仍然保存",(d,w)->{if(active==d&&pending.peek()==r&&!r.owner.cancelled){r.confirmUnverified=true;save(a,r);}}).show();
+            active.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);return;
+        }
+        r.owner.writing=true;busy=true;dismiss();pending.remove(r);removeExpiry(r);
         disk.execute(()->{
             String error="";
-            try{if(r.owner.born!=epoch)throw new java.io.IOException("账号已切换");WorkspaceFiles.saveAll(r.batch.changes);}
+            try{
+                if(r.owner.born!=epoch||r.owner.cancelled)throw new java.io.IOException("授权已失效");
+                for(Change c:r.batch.changes){
+                    String path=c.root.resolve(c.rel).toString();
+                    if(ai.codexia.ui.theme.UiPrefsStore.getDraft(a.getApplicationContext(),path)!=null)
+                        throw new java.io.IOException("文件具有未保存草稿："+c.rel);
+                }
+                if(r.candidate!=null){
+                    journal.commit(r.user,r.candidate,()->!r.owner.cancelled&&r.owner.born==epoch&&r.user.equals(account));
+                }else{
+                    WorkspaceFiles.saveAll(r.batch.changes);
+                    if(r.recovery!=null)journal.dismiss(r.user,r.recovery.binding());
+                }
+            }
             catch(Exception e){error=e instanceof java.io.IOException&&e.getMessage()!=null?Wire.clip(e.getMessage(),150):"存储不可用";}
             String why=error;
             main.post(()->{
@@ -181,7 +249,8 @@ final class ReviewDialogs {
                     MainActivity current=WorkspaceGateway.visibleActivity();if(current!=null)current.refreshDocuments();
                 }
                 toast(a,ok?(r.reverse?"已撤销本组修改":"已保存 "+r.batch.changes.size()+" 个文件，可用 /undo 撤销"):"未完成："+why);
-                if(r.callback!=null&&!r.owner.cancelled)r.callback.accept(ok?"saved":"conflict");
+                if(r.callback!=null&&!r.owner.cancelled)r.callback.accept(ok?"saved":r.candidate==null?"conflict":"文件冲突、未处理恢复记录或存储错误");
+                if(!ok&&r.candidate!=null&&r.user.equals(account))recover(r.user);
                 show();
             });
         });

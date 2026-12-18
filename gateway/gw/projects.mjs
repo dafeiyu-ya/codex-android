@@ -166,7 +166,7 @@ export async function routeProjects(req, res, u, p) {
     if (!b) return;
     const before = { name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
     if('provider' in b&&!['','follow','codex'].includes(b.provider))return sendJson(res,400,{error:'仅支持 Codex'});
-    if('perm' in b&&!['','follow',...modes].includes(b.perm))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
+    if('perm' in b&&(b.perm==='workcopy'||!['','follow',...modes].includes(b.perm)))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
     const model='model' in b?(SAME.includes(b.model)?'':b.model):proj.model;
     const entry=identity.models.find(m=>m.id===(model||identity.model));
     if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});

@@ -319,6 +319,9 @@ final class NativeWorkspaceComposerRouter {
     void onChangePermMode(String mode) {
         String sid=host.currentSessionId();
         if(sid.isEmpty()){
+            if("workcopy".equals(mode)&&metaSync.pendingProjectIdForSend(sid)==null){
+                host.toast("请从项目页新建对话，再选隔离开发");return;
+            }
             metaSync.setDraftMode(mode);host.syncStripsAndDrawer();
             host.toast("新会话："+LiveStatusModels.permissionModeLabel(mode));return;
         }
@@ -326,7 +329,9 @@ final class NativeWorkspaceComposerRouter {
             NativeActionClient.PermModeResult result=NativeActionClient.setPermMode(act,mode,sid);
             ui.post(()->{
                 if(host.isDestroyed()||!sid.equals(host.currentSessionId()))return;
-                if(!result.ok()){host.toast("切换失败："+result.error());return;}
+                if(!result.ok()){
+                    host.toast("workcopy".equals(mode)?"隔离开发须从项目页新建专用对话，不会替换原线程":"切换失败："+result.error());return;
+                }
                 metaSync.refreshSessionModel(true);
                 host.toast("本会话："+LiveStatusModels.permissionModeLabel(result.mode())+(host.activeRunForCurrent()!=null?" · 下轮生效":""));
             });

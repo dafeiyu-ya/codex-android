@@ -142,6 +142,7 @@ public final class WorkspaceViewerPanel extends FrameLayout {
     public void openArchivePreview(String tempPath, String archivePath, String entryName) { if (!destroyed && tempPath != null && !tempPath.isEmpty()) { final String arc = archivePath == null ? "" : archivePath, entry = entryName == null ? "" : entryName; confirmDiscardIfDirty(() -> startLoad(tempPath, 0, arc, entry, false, false)); } }
     public void reloadCurrentFile() { if (!destroyed && !currentPath.isEmpty()) startLoad(currentPath, 0, archiveBackPath, archiveEntryName, true, mdPreviewActive); }
     public String currentPath() { return currentPath; }
+    public boolean isBusyEditing(){return isDirty()||(!destroyed&&hasTextDoc&&editorPane.isSaving());}
     public boolean isDirty() { return !destroyed && hasTextDoc && editorPane.isDirty(); }
     public void setInsets(int l, int t, int r, int b) { if (getPaddingLeft() != l || getPaddingTop() != t || getPaddingRight() != r || getPaddingBottom() != b) setPadding(l, t, r, b); }
     public boolean onBackPressed() {

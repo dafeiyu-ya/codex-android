@@ -10,5 +10,6 @@ test -x "$VMHOST/usr/bin/qemu-system-aarch64"
 python3 scripts/runtime.py verify "$apk"
 d=$(mktemp -d);trap 'rm -rf "$d"' EXIT
 cp="$d:out/work/classes:$json"
-javac --release 17 -encoding UTF-8 -cp "$cp" -d "$d" tests/VmFixture.java
+javac --release 17 -encoding UTF-8 -cp "$cp" -d "$d" tests/VmFixture.java tests/WorkCopyFixture.java
 timeout 245 python3 -u tests/sandbox_roundtrip.py "$apk" "$cp"
+timeout 420 python3 -u tests/workcopy_roundtrip.py "$apk" "$cp"

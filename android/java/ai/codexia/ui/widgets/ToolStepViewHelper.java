@@ -454,14 +454,15 @@ public final class ToolStepViewHelper {
                 rv.jumpBtn.setOnClickListener(null);
             }
 
-            String stRaw = ToolStepContentFormatter.statusLabel(entry.status());
+            boolean empty=entry.isDone()&&entry.outputPreview().startsWith("Linux · 未找到匹配 · exit 1");
+            String stRaw = empty?"无匹配":ToolStepContentFormatter.statusLabel(entry.status());
             boolean stSpin = "running".equals(entry.status()) || "background".equals(entry.status());
             boolean stepMusic = stSpin && StepMusicBarsDrawable.isBgmPlaying();
             String stStr = stSpin && stRaw.startsWith("○ ") ? stRaw.substring(2) : stRaw;
-            String exitNote = entry.isDone()
+            String exitNote = !empty&&entry.isDone()
                 ? ToolStepRichBodyHelper.shellExitNote(entry.name(), entry.inputPreview(), entry.outputPreview()) : "";
             String stKey = (stSpin ? (stepMusic ? "2|" : "1|") : "0|") + (exitNote.isEmpty() ? stStr : (exitNote + "|" + stStr));
-            int stColor = ToolStepContentFormatter.statusColor(entry.status(), theme);
+            int stColor = empty?theme.fgMuted:ToolStepContentFormatter.statusColor(entry.status(), theme);
             rv.bg.setWaveState(stepMusic, stColor);
             boolean hasStatus = !stStr.isEmpty() || !exitNote.isEmpty();
             if (!hasStatus) {
