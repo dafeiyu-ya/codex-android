@@ -56,8 +56,8 @@ function begin(){
   if(!identity.ready||!identity.loggedIn)return;
   while(RUNS.size<parallelLimit()){
     const active=[...RUNS.values()];
-    if(active.some(r=>r.taskId))return;
-    const idx=pending.findIndex(q=>!q.held&&(!q.taskId||!active.length)&&!active.some(r=>r.sessionId===q.sessionId));
+    if(active.some(r=>r.taskId||r.permMode==='linux'))return;
+    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&currentMode(getSession(q.sessionId))!=='linux'))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
@@ -164,8 +164,11 @@ export function onHost(m){
       if(row)Object.assign(row,{ok:!m.failed,text});
       else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
     }
-    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text,ok:!m.failed}
-        :{type:'tool_use',id:key,name,input});return;
+    const shell=r.permMode==='linux'&&name==='Bash';
+    const preview=shell&&m.display?text+'\n'+String(m.display).slice(0,1400):text;
+    const detail=shell?{command:String(m.input?.command||'').slice(0,600)}:input;
+    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:preview,ok:!m.failed}
+        :{type:'tool_use',id:key,name,input:detail});return;
   }
   if(m.op==='end')end(r,m);
 }
@@ -255,7 +258,7 @@ export async function routeQueue(req,res,u,p){
   pending.push({id,sessionId:sid,attachments,idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId),injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||currentMode(s)!=='linux')&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||r.permMode==='linux'),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }

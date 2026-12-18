@@ -1,0 +1,43 @@
+#!/bin/busybox sh
+# This is the isolated guest's PID 1, never a program invoked by Android's shell.
+set -eu
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+(sleep 1800; poweroff -f) &
+mkdir -p /dev/pts /dev/shm /home/user/.codex /home/user/probe
+mount -t devpts devpts /dev/pts
+chmod 1777 /tmp /dev/shm
+chown -R 1000:1000 /home/user
+mount -t squashfs -o ro /dev/vda /opt/codex
+if [ -x /opt/codex/codex ]; then
+ mount -t squashfs -o ro /dev/vdb /usr
+else
+ umount /opt/codex
+ mount -t squashfs -o ro /dev/vdb /opt/codex
+ mount -t squashfs -o ro /dev/vda /usr
+fi
+test -x /opt/codex/codex && test -x /usr/bin/bash || poweroff -f
+ln -s usr/lib /lib
+ln -s /usr/bin/bash /bin/bash
+ln -s /usr/bin/python3.12 /bin/python3
+ln -s /usr/bin/python3.12 /bin/python
+mount --bind /workspace /workspace
+mount -o remount,bind,ro /workspace
+# The VM has no virtual network card. Only a guest-private loopback for the two processes below.
+ifconfig lo up
+cd /home/user/probe
+su user -s /bin/sh -c 'exec /bin/sh /launch' &
+p=$!
+for i in $(seq 1 240); do
+ if wget -T 1 -q -O /dev/null http://127.0.0.1:18100/readyz 2>/dev/null; then
+  echo POCKET_VM_READY
+  exec 3<>/dev/vport0p1
+  nc 127.0.0.1 18100 <&3 >&3 3>&- || true
+  break
+ fi
+ kill -0 "$p" 2>/dev/null || break
+ sleep 0.15
+done
+poweroff -f

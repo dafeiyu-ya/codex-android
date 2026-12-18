@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  * - #model-pick 模型与思考强度选择面板（5 参兼容 + 6 参锚点重载，委托 ComposerModelSheet）
  */
 public final class ComposerPopups {
-    private static final String[] PERM_MODES={"default","turnRead","sessionRead","plan","dontAsk","follow"};
+    private static final String[] PERM_MODES={"default","turnRead","sessionRead","linux","plan","dontAsk","follow"};
 
     private ComposerPopups() {}
 

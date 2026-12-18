@@ -1,6 +1,12 @@
-# Pocket CLI · Android 0.5.1
+# Pocket CLI · Android 0.6.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.6.0 · 官方 Shell 在手机本地独立 Linux 内核运行
+
+可同签名覆盖 0.5.1。进入一个独立项目，从输入框权限菜单选 **Linux 沙箱**，发送任务后逐轮授权只读快照。将真实 Shell 放在本机运行的独立 Linux 执行环境内，调用方仍是官方 Codex App Server；不更改 CLI、Host 或 bwrap，不调用用户终端、不连接外部执行主机。直接在 Android 上运行的旧沙箱探针与独立 Linux 模式是两条不同的路径，不能把前者的失败提示当作后者结果。
+
+本轮 Shell 能运行 Bash、Python、rg、Git 等，不能写手机项目或联网。文件编辑仍须人工审核，新保存内容在下一轮快照生效。这不是完整 Termux/Android SDK 构建环境。详见 [架构、授权范围、依赖与运行限制](docs/linux-shell.zh-CN.md)。
 
 ## 0.5.1 · 项目交互模式
 
@@ -131,7 +137,7 @@ export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 export ANDROID_JAR=$(ls "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)
 bash scripts/build.sh
 # JVM 测试依赖 libandroid-json-java；可设置 ANDROID_JSON_JAR
-bash scripts/test.sh --live out/pocket-cli-0.5.1-arm64.apk
+bash scripts/test.sh --live out/pocket-cli-0.6.0-arm64.apk
 ```
 
 `--live` 限 ARM64 Linux，使用隔离临时 HOME、原版程序和本机模拟模型，额外验证已签名 APK 的网关启动、请求签名、会话重放、书签、文件冲突、跨账号隔离、原生块解码。网关测试由构建机 Node 运行 APK 中的资源，不能替代 Android 内嵌 Node 真机测试。
@@ -152,7 +158,7 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
-bash scripts/test.sh --live out/pocket-cli-0.5.1-arm64.apk  # 从最终 APK 提取并测试
+bash scripts/test.sh --live out/pocket-cli-0.6.0-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。

@@ -1,6 +1,8 @@
 """Upstream Android PTY/loader and a verbatim signed Devkit base cache. No CLI inputs."""
 import hashlib,json,shutil,subprocess,zipfile
 from pathlib import Path
+if __package__:from . import sandbox_bundle
+else:import sandbox_bundle
 NAMES={'libcc'+s+'.so' for s in ('ptyhost','execshim','execshimb','enosys','enosysrun','nodump','run','7zz')}|{'libldlinux.so'}
 def sha(b): return hashlib.sha256(b).hexdigest()
 def check(ok,msg):
@@ -23,8 +25,9 @@ def prepare(archive,out,pins,relocate):
     (out/'assets/native-devkit.json').write_text(json.dumps({n:pins[n] for n in NAMES},sort_keys=True))
     shutil.copytree('third_party/7zip',out/'assets/licenses/7zip',dirs_exist_ok=True)
     shutil.copyfile(archive,out/'base.cache')
+    sandbox_bundle.prepare(out)
 def pack(out,z):
-    for n in sorted(NAMES):z.write(out/'native-tools'/n,'lib/arm64-v8a/'+n)
+    for n in sorted(NAMES|set(sandbox_bundle.NAMES.values())):z.write(out/'native-tools'/n,'lib/arm64-v8a/'+n)
     z.write(out/'base.cache','assets/devkit-base.tar.gz',compress_type=zipfile.ZIP_STORED)
 def verify(z,gw):
     native=json.loads(z.read('assets/native-devkit.json'));root='lib/arm64-v8a/'
@@ -34,4 +37,5 @@ def verify(z,gw):
     check(sha(m)==pin['modules']['sha256'],'bad release')
     base=json.loads(m)['modules'][0]['gz']
     with z.open('assets/devkit-base.tar.gz') as s:check(hashlib.file_digest(s,'sha256').hexdigest()==base['sha256'],'base cache')
-    return [root+k for k in native]
+    sandbox_bundle.verify(z)
+    return [root+k for k in list(native)+list(sandbox_bundle.NAMES.values())]

@@ -4,11 +4,11 @@ import {saveState} from './statefile.mjs';
 import {getSession,persist,identity} from './runs.mjs';
 import {projectById,projectOfDir} from './projects.mjs';
 import {publish} from './bus.mjs';
-export const modes=['default','turnRead','sessionRead','plan','dontAsk'];
+export const modes=['default','turnRead','sessionRead','linux','plan','dontAsk'];
 export function currentMode(s,projectId){
   const project=s?projectOfDir(s.cwd):projectId?projectById(projectId):null;
   const selected=[s?.docMode,project?.perm,SETTINGS.permissionMode].find(v=>modes.includes(v))||'default';
-  return SETTINGS.safeMode&&['turnRead','sessionRead'].includes(selected)?'default':selected;
+  return SETTINGS.safeMode&&['turnRead','sessionRead','linux'].includes(selected)?'default':selected;
 }
 export function revoke(sid=''){
   if(process.env.POCKET_NATIVE)process.stdout.write('@pocket '+JSON.stringify({op:'revokeReads',sid})+'\n');

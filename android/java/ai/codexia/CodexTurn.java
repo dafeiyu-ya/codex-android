@@ -24,7 +24,7 @@ final class CodexTurn {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
-            case "turnRead","sessionRead","plan","dontAsk" -> m.optString("mode");
+            case "turnRead","sessionRead","plan","dontAsk","linux" -> m.optString("mode");
             default -> "default";
         };
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
@@ -117,6 +117,14 @@ final class CodexTurn {
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution")&&!kind.equals("fileChange"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):kind.equals("fileChange")?"Edit":"Bash";
         String state=i.optString("status");
+        if(kind.equals("commandExecution")&&mode.equals("linux")){
+            int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
+            String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),1400):"";
+            out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,
+                "input",obj("command",Wire.clip(i.optString("command"),600)),"display",detail,
+                "text",exit<0?state:"Linux · exit "+exit,"failed",done&&(exit>0||state.equals("failed")||state.equals("declined"))));
+            return;
+        }
         out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",state,
             "failed",state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true)));
     }

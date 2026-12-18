@@ -104,6 +104,7 @@ final class WorkspaceGateway {
         actions=new WorkbenchActions(app,env);
         WorkspaceFiles.platform=new AndroidFileOps();
         session=new Session(runtime,true,this::update);
+        session.vmFactory(()->new LinuxVm(name->app.getAssets().open(name),new File(env.nativeLib),new File(app.getNoBackupFilesDir(),"guest-linux")));
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {

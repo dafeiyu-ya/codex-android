@@ -49,7 +49,7 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/capabilities'){
     const tools=identity.documents?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines','pocket_propose_create','pocket_propose_edit','pocket_review','pocket_ask']:[];
     const mode=currentMode();
-    if(identity.shell&&!['plan','dontAsk'].includes(mode))tools.push('Bash');
+    if((identity.shell||mode==='linux')&&!['plan','dontAsk'].includes(mode))tools.push('Bash');
     const deny=mode==='dontAsk'?tools:mode==='plan'?tools.filter(n=>n.startsWith('pocket_propose')||n==='pocket_review'):[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));

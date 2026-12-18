@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+umask 077
+export PATH=/opt/codex:/usr/bin:/bin HOME=/home/user CODEX_HOME=/home/user/.codex SHELL=/bin/bash LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+# Positive control: uid 1000 must be able to write and reach a known local service outside Codex.
+cd /home/user/probe
+test "$(id -u)" = 1000
+echo CONTROL > sentinel.txt
+httpd -f -p 127.0.0.1:18311 -h /home/user/probe &
+ctrl=$!
+sleep 0.25
+wget -T 2 -q -O - http://127.0.0.1:18311/sentinel.txt | grep -qx CONTROL
+# Do not start the executor unless the *actual* bundled Codex shell passes all checks.
+codex sandbox -- /bin/sh -c '
+ set -eu
+ test "$(id -u)" != 0
+ grep -qx CONTROL sentinel.txt
+ if (echo bad >sentinel.txt) 2>/dev/null; then exit 31; fi
+ if mkdir .write-check 2>/dev/null; then exit 32; fi
+ if wget -T 2 -q -O /dev/null http://127.0.0.1:18311/sentinel.txt 2>/dev/null; then exit 33; fi
+ grep -Eq "^Seccomp:[[:space:]]+2$" /proc/self/status
+ test -x /bin/bash && test -x /usr/bin/rg && test -x /bin/python3
+ rg --version >/dev/null; git --version >/dev/null; python3 -c "import sys, json; assert sys.version_info.major == 3"
+'
+wget -T 2 -q -O - http://127.0.0.1:18311/sentinel.txt | grep -qx CONTROL
+kill "$ctrl"
+wait "$ctrl" 2>/dev/null || true
+echo CODEX_PROBE_PASS
+cd /workspace
+exec codex exec-server --listen ws://127.0.0.1:18100 --ws-auth capability-token --ws-token-sha256 "$(cat /keyhash)"

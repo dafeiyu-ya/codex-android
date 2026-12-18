@@ -1,0 +1,6 @@
+#!/bin/busybox sh
+export PATH=/bin:/usr/bin
+/bin/busybox --install -s /bin
+mount -t tmpfs -o mode=755 tmpfs /newroot || exit 1
+cp -a /bin /proc /sys /dev /tmp /usr /root /workspace /home /etc /run /opt /start /launch /keyhash /newroot/ || exit 1
+exec switch_root /newroot /start

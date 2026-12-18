@@ -182,6 +182,15 @@ with tempfile.TemporaryDirectory() as folder:
         view=str(api('/api/native/session/'+sidB)['blocks']);assert all(n in view for n in ('before','after','adjust','pocket_read','read OK')) and 'DO_NOT_KEEP' not in view,view[:900]
         write(dict(op='end',id=runA));assert recv()['id']==after['id']
         write(dict(op='end',id=after['id']));time.sleep(.05)
+        assert api('/api/perm/mode',dict(sessionId=sid,mode='linux'))['mode']=='linux'
+        vmrun=api('/api/chat',dict(message='offline guest',sessionId=sid))['id'];cmd=recv();assert cmd['id']==vmrun and cmd['mode']=='linux'
+        wait=api('/api/chat',dict(message='wait for guest',sessionId=sidB));assert not wait['started']
+        write(dict(op='tool',id=vmrun,name='Bash',key='vm',input={'command':'do-not-record'},done=False))
+        write(dict(op='tool',id=vmrun,name='Bash',key='vm',display='private output',text='Linux · exit 0',done=True))
+        write(dict(op='end',id=vmrun));assert recv()['id']==wait['id'];write(dict(op='end',id=wait['id']));time.sleep(.07)
+        text=str(api('/api/native/session/'+sid));assert 'Linux · exit 0' in text and 'private output' not in text and 'do-not-record' not in text
+        assert api('/api/perm/mode',dict(sessionId=sid,mode='default'))['ok']
+        print('PASS sandbox exclusivity and history minimisation')
         print('PASS signed interleaving, question card, cross-run denial, acknowledged steer, queued follow-up and history with tools')
         interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted
         write(dict(op='delta',id=interrupted,text='partial text'))

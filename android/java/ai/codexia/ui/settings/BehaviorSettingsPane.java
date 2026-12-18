@@ -177,7 +177,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         compactRow.setDescription(NativeTheme.t("传给 Codex 的上下文自动压缩阈值，打开新线程或恢复线程时生效。留空使用官方默认值。"));
         compactInput.setHint(NativeTheme.t("留空 = 交给 Codex 按窗口决定")); compactSaveBtn.setText(NativeTheme.t("保存"));
         idleRow.setVisibility(GONE); dirBlock.setVisibility(GONE);
-        setRow(safeRow, "安全模式", "暂停连读、常用指令和本地技能展开。继续保留只读沙箱。");
+        setRow(safeRow, "安全模式", "暂停连读、Linux 沙箱、常用指令和本地技能展开。继续保留只读沙箱。");
     }
     private static void setRow(FormControlsKit.SettingRow r, String tKey, String dKey) { r.setTitle(NativeTheme.t(tKey)); r.setDescription(NativeTheme.t(dKey)); }
 
@@ -386,7 +386,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private static String clampSafePerm(String mode, boolean safe) {
         String m = (mode == null || mode.isEmpty()) ? "default" : mode;
-        return safe && ("turnRead".equals(m)||"sessionRead".equals(m))?"default":m;
+        return safe && ("turnRead".equals(m)||"sessionRead".equals(m)||"linux".equals(m))?"default":m;
     }
     private static String permOptionLabel(String m){return permShortLabel(m)+"\n"+NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m));}
     private static String permShortLabel(String m){return NativeTheme.t(ai.codexia.ui.model.DocumentModes.title(m));}
