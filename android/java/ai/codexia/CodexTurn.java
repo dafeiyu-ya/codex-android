@@ -13,7 +13,8 @@ final class CodexTurn {
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
-    final boolean scheduled,planOnly;
+    final boolean scheduled,planOnly,fullOnce;
+    boolean workspaceShell;
     final String mode;
     final JSONObject mcp;
     final String serverNames,extraDirs,installedTools,serverKey;
@@ -32,6 +33,7 @@ final class CodexTurn {
             case "fullAccess","plan","dontAsk","strict" -> m.optString("mode");
             default -> "default";
         };
+        fullOnce=fullAccess()&&m.optBoolean("fullOnce");
         mcp=fullAccess()&&m.optJSONObject("mcp")!=null?m.optJSONObject("mcp"):new JSONObject();
         extraDirs=fullAccess()&&m.optJSONArray("dirs")!=null&&m.optJSONArray("dirs").length()>0?m.optJSONArray("dirs").toString():"";
         installedTools=fullAccess()&&m.optJSONArray("installedTools")!=null?m.optJSONArray("installedTools").toString():"[]";
@@ -45,7 +47,7 @@ final class CodexTurn {
         try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current)); }
+    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",fullOnce?"once":fullAccess()?"fullAccess":workspaceShell?"workspace":planOnly?"planOnce":mode)); }
     void disconnected(){
         if(ended)return;ended=true;
         out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
@@ -159,10 +161,10 @@ final class CodexTurn {
             String detail=kind.equals("mcpToolCall")?i.optString("server")+" · "+i.optString("tool"):i.optString("query","");
             out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"input",obj("description",Wire.clip(detail,300)),"text",detail+" · "+i.optString("status","已完成"),"failed",i.optString("status").equals("failed")));return;
         }
-        if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution")&&!kind.equals("fileChange"))return;
-        String name=kind.equals("dynamicToolCall")? i.optString("tool"):kind.equals("fileChange")?"Edit":"Bash";
+        if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution"))return;
+        String name=kind.equals("dynamicToolCall")? i.optString("tool"):"Bash";
         String state=i.optString("status");
-        if(kind.equals("commandExecution")&&fullAccess()){
+        if(kind.equals("commandExecution")&&(workspaceShell||fullAccess())){
             int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
             String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),4096):"";
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);

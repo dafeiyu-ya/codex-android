@@ -1,7 +1,7 @@
 import {ensureLoaderBin} from './terminal.mjs';
 import {toolInventory} from './tool-inventory.mjs';
 import {activeServers} from './codex-extensions.mjs';
-import {currentMode,modes} from './document-modes.mjs';
+import {currentMode,modes,permissionKey} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
 import { expandSkill } from './extensions.mjs';
@@ -19,6 +19,7 @@ import { publish,dropAccountReplay } from './bus.mjs';
 import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
 const exclusive=m=>m==='fullAccess';
+const queuedMode=q=>q.taskId?'dontAsk':q.planOnly?'plan':q.fullOnce?'fullAccess':currentMode(getSession(q.sessionId));
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
 function steer(r,text,key){
   const ticket=crypto.randomUUID();
@@ -61,14 +62,14 @@ function begin(){
   while(RUNS.size<parallelLimit()){
     const active=[...RUNS.values()];
     if(active.some(r=>r.taskId||exclusive(r.permMode)))return;
-    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!exclusive(currentMode(getSession(q.sessionId)))))&&!active.some(r=>r.sessionId===q.sessionId));
+    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!exclusive(queuedMode(q))))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
-    if(!r.taskId && (!!r.fullAccess!==(currentMode(s)==='fullAccess'))){
+    if(!r.taskId && (r.permissionKey!==permissionKey(s)||r.fullOnce&&SETTINGS.safeMode)){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
-    Object.assign(r,{permMode:r.planOnly?'plan':r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
+    Object.assign(r,{permMode:queuedMode(r),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
     RUNS.set(r.id,r);
     if(!checkpoint(pending)){
       RUNS.delete(r.id);r.held=true;r.startedAt=null;pending.unshift(r);state();return;
@@ -76,13 +77,13 @@ function begin(){
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
     let mcp={};
-    if(r.permMode==='fullAccess'){
-      try{ensureLoaderBin();mcp=activeServers()}catch{end(r,{error:'MCP 或工具配置不可用，请在扩展中检查'});return}
+    if(['fullAccess','default'].includes(r.permMode)&&!SETTINGS.safeMode){
+      try{ensureLoaderBin();if(r.permMode==='fullAccess')mcp=activeServers()}catch{end(r,{error:'MCP 或工具配置不可用，请在扩展中检查'});return}
     }
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
-    command({op:'turn',planOnly:!!r.planOnly,mcp,installedTools:r.permMode==='fullAccess'?toolInventory():[],dirs:r.permMode==='fullAccess'?(SETTINGS.addDirs||[]):[],id:r.id,mode:SETTINGS.safeMode&&r.permMode==='default'?'strict':r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
-      cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+    command({op:'turn',fullOnce:!!r.fullOnce,planOnly:!!r.planOnly,mcp,installedTools:r.permMode==='fullAccess'?toolInventory():[],dirs:r.permMode==='fullAccess'?(SETTINGS.addDirs||[]):[],id:r.id,mode:SETTINGS.safeMode&&r.permMode==='default'?'strict':r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+      cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.fullOnce?r.text.replace(/^\/full\s+/,''):r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
 function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
@@ -137,7 +138,7 @@ export function onHost(m){
   if(m.op==='thread') {
     if(!s || !m.thread || (!s.devThread && s.threadId && s.threadId!==m.thread))return;
     if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
-    s.threadId=m.thread;s.model=m.model||s.model;
+    r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;s.model=m.model||s.model;
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
   }
@@ -179,7 +180,7 @@ export function onHost(m){
   if(m.op==='tool'){
     const key=r.id+':'+String(m.key||'').slice(0,160);
     const name=String(m.name||'Tool').slice(0,100),summary=String(m.text||'').slice(0,300);
-    const keep=exclusive(r.permMode)&&['Bash','Edit'].includes(name)&&m.done&&m.display;
+    const keep=(exclusive(r.permMode)||r.permMode==='default')&&['Bash','Edit'].includes(name)&&m.done&&m.display;
     const preview=keep?summary+'\n'+String(m.display).slice(0,name==='Edit'?12000:4096):summary;
     const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
     const clean=redact(preview);
@@ -236,7 +237,9 @@ export async function routeQueue(req,res,u,p){
   if(p.startsWith('/api/queue/')){
     const i=pending.findIndex(q=>q.id===b.id);
     if(p.endsWith('/clear')){for(let k=pending.length-1;k>=0;k--)if(Array.isArray(b.ids)&&b.ids.includes(pending[k].id))pending.splice(k,1);}
-    else if(i>=0){const [q]=pending.splice(i,1);if(p.endsWith('/promote')){q.held=false;pending.unshift(q);}}
+    else if(i>=0){
+      if(p.endsWith('/promote')&&pending[i].permissionKey!==permissionKey(getSession(pending[i].sessionId)))return sendJson(res,409,{error:'权限已变更，请移除旧消息后重新发送'});
+      const [q]=pending.splice(i,1);if(p.endsWith('/promote')){q.held=false;pending.unshift(q);}}
     checkpoint(pending);state();begin();return sendJson(res,200,{ok:true});
   }
   let text=String(b.message||'').trim();
@@ -251,7 +254,9 @@ export async function routeQueue(req,res,u,p){
   if(sid&&(!s||s.deleted))return sendJson(res,404,{error:'会话不存在'});
   if(text==='/compact'&&(!s?.threadId||s.devThread||b.attachments?.length||b.mode==='inject'||b.mode==='interrupt'))return sendJson(res,409,{error:'请在已有会话中单独发送 /compact'});
   const planOnly=/^\/plan\s+\S/.test(text);
-  if(planOnly&&['inject','interrupt'].includes(b.mode))return sendJson(res,409,{error:'请作为新一轮发送计划请求'});
+  const fullOnce=/^\/full\s+\S/.test(text);
+  if(fullOnce&&SETTINGS.safeMode)return sendJson(res,409,{error:'安全模式禁止本轮完全访问'});
+  if((planOnly||fullOnce)&&['inject','interrupt'].includes(b.mode))return sendJson(res,409,{error:'权限指令请作为新一轮发送'});
   const attachments=[];
   if(b.attachments!==undefined) {
     if(!Array.isArray(b.attachments)||b.attachments.length>8)return sendJson(res,400,{error:'最多选择 8 个附件'});
@@ -267,14 +272,14 @@ export async function routeQueue(req,res,u,p){
   const cwd=s?.cwd||project?.path||CFG.workspace;
   if(SETTINGS.safeMode&&(b.pin?.perm==='fullAccess'||s?.docMode==='fullAccess'))return sendJson(res,409,{error:'安全模式下不能完全访问，请切换会话权限'});
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
-  if(text.startsWith('/')&&!planOnly&&!SETTINGS.safeMode){
+  if(text.startsWith('/')&&!planOnly&&!fullOnce&&!SETTINGS.safeMode){
     try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
     catch(e){return sendJson(res,400,{error:e.message});}
     if(!text||text.length>12000)return sendJson(res,400,{error:'指令展开后超出单条消息长度'});
   }
   if(['inject','interrupt'].includes(b.mode)){
     const active=[...RUNS.values()].find(r=>r.sessionId===sid);
-    if(!active||active.taskId||attachments.length||active.perms.length)return sendJson(res,409,{error:'当前轮不支持这条插话，请使用普通发送'});
+    if(!active||active.taskId||active.fullOnce||active.planOnly||active.permissionKey!==permissionKey(s)||attachments.length||active.perms.length)return sendJson(res,409,{error:'当前轮不支持这条插话，请使用普通发送'});
     const accepted=await steer(active,text,b.idem);
     if(!accepted)return sendJson(res,409,{error:'未获 Codex 插话确认，未自动重发'});
     return sendJson(res,200,{id:active.id,sessionId:sid,started:true,injected:true});
@@ -289,10 +294,10 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,planOnly,fullAccess:currentMode(s)==='fullAccess',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,attachments,planOnly,fullOnce,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!exclusive(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||exclusive(r.permMode)),injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!fullOnce&&!exclusive(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||exclusive(r.permMode)),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }

@@ -1346,6 +1346,9 @@ function isBgShellResult(name, input, text, ok) {
 
 function toolCategory(name, input) {
   var bn = baseNameOfTool(name, input).toLowerCase();
+  if (bn === "pocket_read" || bn === "pocket_read_lines") return "read";
+  if (bn === "pocket_propose_create" || bn === "pocket_propose_edit") return "edit";
+  if (bn === "pocket_list" || bn === "pocket_tree" || bn === "pocket_search") return "search";
   if (bn === "read_file" || bn === "view_file" || bn === "view_file_outline" || bn === "view_code_item" || bn === "read" || bn === "list_dir") return "read";
   if (bn === "edit_file" || bn === "write_file" || bn === "write_to_file" || bn === "replace_file_content" || bn === "multi_replace_file_content" || bn === "edit" || bn === "write" || bn === "multiedit" || bn === "notebookedit" || bn === "generate_image") return "edit";
   if (isShellToolName(name, input) || bn === "command_status" || bn === "send_command_input" || bn === "read_terminal") return "shell";
@@ -1364,6 +1367,7 @@ function stepSummary(cats) {
 }
 
 function summarizeToolInput(name, input, cwd) {
+  if ((name === "pocket_list" || name === "pocket_tree") && input && input.path === ".") return "项目根目录";
   if (!input || typeof input !== "object") return "";
   if (typeof input.toolSummary === "string" && input.toolSummary.trim()) return clipToolArg(input.toolSummary);
   var bn = baseNameOfTool(name, input).toLowerCase();
@@ -1458,6 +1462,7 @@ function summarizeToolInput(name, input, cwd) {
 }
 
 function previewToolInput(name, input) {
+  if (String(name).startsWith("pocket_") && (!input || !Object.keys(input).length)) return "";
   var bn = baseNameOfTool(name, input).toLowerCase();
   var rich = bn === "update_steps" || bn === "todowrite"
     || bn === "edit" || bn === "multiedit" || bn === "write"

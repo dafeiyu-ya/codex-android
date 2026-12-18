@@ -37,7 +37,7 @@ let maintenance=false;
 import {routeLibrary} from './gw/session-library.mjs';
 import {routePdfTools} from './gw/pdf-tools.mjs';
 import {routeToolInventory} from './gw/tool-inventory.mjs';
-const ROUTES=[routeToolInventory,routeLibrary,routePdfTools,routeWorkbench,routeReconcile,routeWorkIsland,routeExtensions,routeComponents,routeModules,commandRoutes(()=>['skill','login','new','clear','rename','undo','compact','tools','plan','default','full']),routePreview,routeOffice,routeStorage,routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
+const ROUTES=[routeToolInventory,routeLibrary,routePdfTools,routeWorkbench,routeReconcile,routeWorkIsland,routeExtensions,routeComponents,routeModules,commandRoutes(()=>['skill','login','new','clear','rename','undo','compact','tools','permissions','plan','default','full']),routePreview,routeOffice,routeStorage,routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
 const server = http.createServer(async (req, res) => {
   // 请求目标畸形（如 "//[" 或 "//host/path" 协议相对 URL）时直接拒绝 400（AccessAuth P3 / Z3 Q10）
   let u;

@@ -419,6 +419,7 @@ final class Session implements Closeable {
     private boolean inTurn() { return phase == Phase.SENDING || phase == Phase.RUNNING || phase == Phase.STOPPING; }
     /** The CLI process owns all threads. No mutable turn fields are shared between workspace lanes. */
     private final Map<String,ProjectReview.Grant> projectGrants=new java.util.LinkedHashMap<>();
+    private Boolean workspaceSupported;
     private record NativeGrant(String account,String path,Object directory,String thread,String servers){}
     private final Map<String,NativeGrant> nativeGrants=new java.util.LinkedHashMap<>();
     void revokeReads(String sid){
@@ -427,7 +428,7 @@ final class Session implements Closeable {
             if(sid.isEmpty())projectGrants.clear();else projectGrants.remove(sid);
             for(Lane lane:java.util.List.copyOf(running.values()))if(sid.isEmpty()||lane.run.session.equals(sid)){
                 if(lane.review!=null)lane.review.revoke();
-                if(lane.run.fullAccess())lane.stopRun();
+                if(!lane.run.scheduled)lane.stopRun();
             }
         });
     }
@@ -444,14 +445,41 @@ final class Session implements Closeable {
         ProjectReview.Ui nativeConsent;
         Lane(CodexTurn run){this.run=run;}
         NativeGrant nativeGrant;
+        private record PendingApproval(ProjectReview.Ui dialog,OfficialApproval.Prompt prompt,Object request){}
+        final Map<String,PendingApproval> approvals=new HashMap<>();
+        final Map<String,JSONObject> fileItems=new HashMap<>();
+        String approvalKey(Object id){return (id instanceof Number?"n:":"s:")+id;}
+        void discardApproval(Object id){
+            PendingApproval a=approvals.remove(approvalKey(id));if(a!=null)a.dialog.cancel();
+        }
+        void clearApprovals(boolean reply)throws IOException{
+            for(PendingApproval a:approvals.values()){a.dialog.cancel();if(reply)send(a.prompt.no());}
+            approvals.clear();fileItems.clear();
+        }
+        void requestApproval(String method,Object id,JSONObject p)throws Exception{
+            String key=approvalKey(id);
+            if(approvals.containsKey(key))return;
+            if(!run.workspaceShell||!nativeAllowed()||approvals.size()>=6||reviewFactory==null){send(Wire.refuse(method,id));return;}
+            OfficialApproval.Prompt prompt=OfficialApproval.parse(method,id,p,fileItems.get(p.optString("itemId")));
+            if(prompt==null){send(Wire.refuse(method,id));run.notice("授权范围不完整或不可展示，已拒绝此次请求");return;}
+            ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
+            PendingApproval token=new PendingApproval(ui,prompt,id);approvals.put(key,token);
+            Consumer<Boolean> choose=allowed->action(()->{
+                if(!approvals.remove(key,token))return;
+                send(allowed&&accepts(p)&&nativeAllowed()?prompt.yes():prompt.no());
+            });
+            if(method.equals(OfficialApproval.PERMS))ui.askScope(prompt.title(),prompt.detail(),false,choose);
+            else ui.ask(prompt.title(),prompt.detail(),choose);
+        }
         private Object directoryIdentity(){
             try{return WorkspaceFiles.platform.directory(java.nio.file.Paths.get(run.cwd));}
             catch(Exception missing){return null;}
         }
         boolean nativeAllowed(){
-            return nativeGrant!=null&&nativeGrant.equals(nativeGrants.get(run.session))&&loggedIn
+            return nativeGrant!=null&&(run.fullOnce?onceApproved:nativeGrant.equals(nativeGrants.get(run.session)))&&loggedIn
                 &&accountScope.equals(nativeGrant.account())&&nativeGrant.directory().equals(directoryIdentity());
         }
+        boolean onceApproved;
         void prepareNative()throws Exception{
             Object directory=directoryIdentity();
             if(directory==null||run.session.isEmpty()||reviewFactory==null||!accountScope.equals(run.scope)||accountScope.isEmpty()){
@@ -461,25 +489,39 @@ final class Session implements Closeable {
             if(bash==null||!new java.io.File(bash).isFile()){
                 end("开发工具加载器未就绪，请检查 Bash 组件",false);return;
             }
-            nativeGrant=new NativeGrant(accountScope,run.cwd,directory,run.thread,run.serverKey);
+            nativeGrant=new NativeGrant(accountScope,run.cwd,directory,run.thread,run.workspaceShell?"workspace":run.serverKey);
             if(nativeAllowed()){open();return;}
-            nativeGrants.remove(run.session);
+            if(!run.fullOnce)nativeGrants.remove(run.session);
             nativeConsent=reviewFactory.create(run.session,run.id,run.cwd);
-            step(Phase.SENDING,"等待本会话完全访问授权…");
-            nativeConsent.askScope("为本会话开启完全访问？",
-                "起始目录："+run.cwd+(run.serverNames.isEmpty()?"":"\n启用 MCP："+run.serverNames+"（可能运行外部程序或发送数据）")+"\n\n关闭 Codex 沙箱和逐项审批。可直接执行命令、联网、修改或删除文件，不限此目录。其他项目、应用私有文件及账号凭据也可能被读取或外传。直接改动不经预览，不能用 /undo 保证恢复。\n\n仅用于可信任务。切换权限、账号或重启工作台后需重新授权。",true,allowed->action(()->{
+            step(Phase.SENDING,"等待开发权限授权…");
+            String title=run.workspaceShell?"允许在此项目中开发？":run.fullOnce?"仅本轮使用完全访问？":"为本会话开启完全访问？";
+            String detail=run.workspaceShell?"项目："+run.cwd+"\n\n本会话使用官方工作区写入策略，可直接编辑项目和运行命令。联网或扩大权限需单独审批。原生写入不进入 /undo。":
+                "起始目录："+run.cwd+(run.serverNames.isEmpty()?"":"\n启用 MCP："+run.serverNames+"（可能运行外部程序或发送数据）")+"\n\n关闭 Codex 沙箱和逐项审批。可直接执行命令、联网、修改或删除文件，不限此目录。其他项目、应用私有文件及账号凭据也可能被读取或外传。直接改动不经预览，不能用 /undo 保证恢复。\n\n"+(run.fullOnce?"仅适用于以下任务，不更改后续消息权限：\n"+run.text:"仅用于可信任务。切换权限、账号或重启工作台后需重新授权。");
+            nativeConsent.askScope(title,detail,!run.fullOnce,allowed->action(()->{
                     if(!live()||run.cancelled)return;
                     nativeConsent=null;
-                    if(!allowed){end("未授权完全访问，未发送任务",true);return;}
+                    if(!allowed){end("未授权本机执行，未发送任务",true);return;}
                     if(!loggedIn||!nativeGrant.account().equals(accountScope)||!nativeGrant.directory().equals(directoryIdentity())){
                         end("账号或目录已改变，未发送任务",true);return;
                     }
+                    if(run.fullOnce){onceApproved=true;open();return;}
                     if(nativeGrants.size()>=64)nativeGrants.remove(nativeGrants.keySet().iterator().next());
                     nativeGrants.put(run.session,nativeGrant);open();
                 }));
         }
         void prepare()throws Exception{
-            if(run.fullAccess()){projectGrants.remove(run.session);prepareNative();return;}
+            if(run.fullAccess()){if(!run.fullOnce)projectGrants.remove(run.session);prepareNative();return;}
+            if(run.projectScope&&run.mode.equals("default")&&android&&reviewFactory!=null){
+                // No startup probes. Skip the unsupported path on Android kernels denying bwrap prerequisites.
+                if(workspaceSupported==null&&(!new java.io.File("/proc/sys/kernel/overflowuid").canRead()||!new java.io.File("/proc/sys/kernel/overflowgid").canRead()))workspaceSupported=false;
+                if(workspaceSupported==null){
+                    rpc("command/exec",Wire.workspaceCapability(files),(r,e)->{
+                        if(!live()||run.cancelled)return;
+                        workspaceSupported=e==null&&r!=null&&r.optInt("exitCode",-1)==0&&"POCKET_WORKSPACE".equals(r.optString("stdout"));prepare();
+                    });return;
+                }
+                if(workspaceSupported){run.workspaceShell=true;projectGrants.remove(run.session);prepareNative();return;}
+            }
             if(!run.planOnly)nativeGrants.remove(run.session);
             open();
         }
@@ -496,9 +538,9 @@ final class Session implements Closeable {
             // The server persists tools at thread creation. Keep schemas available when a later turn switches modes.
             // A schema never grants access: accepts() and the document reviewer enforce the mode on every call.
             boolean register=!run.scheduled&&hostReady&&reviewFactory!=null;
-            boolean interactive=register&&!silent&&!run.fullAccess();
+            boolean interactive=register&&!silent&&!run.fullAccess()&&!run.workspaceShell;
             control=run.cwd;
-            JSONObject params=Wire.start(control,run.fullAccess());
+            JSONObject params=Wire.start(control,run.fullAccess()||run.workspaceShell);
             if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)
                 params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
             if(resume){
@@ -518,7 +560,11 @@ final class Session implements Closeable {
                 if(run.planOnly)params.put("developerInstructions","Produce a concrete step-by-step plan for this request. Use only authorized read-only project tools. No shell, editing, submissions or implementation in this turn.");
                 else if(planning)params.put("developerInstructions","Answer the user using read-only analysis. A plan is optional unless requested. Use available read-only pocket tools after user consent. Do not run commands, stage, submit, or write changes.");
                 else if(silent)params.put("developerInstructions","Reply from the conversation and explicitly provided context only. Do not request project access, interactive questions or tool approvals. Never claim changes or execution.");
-                else if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE);
+                else if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE+" This turn uses Android document tools, not an executable shell. This does not mean Git or gh is uninstalled. If the user needs commands, explain that /full followed by a task requests full access for one turn only. Do not report a draft as a committed file.");
+            }
+            if(run.workspaceShell){
+                if(!nativeAllowed()){end("工作区授权已失效",true);return;}
+                Wire.workspaceThread(params,files.nativeTools);
             }
             if(run.fullAccess()){
                 if(!nativeAllowed()){end("完全访问授权失效",true);return;}
@@ -545,20 +591,20 @@ final class Session implements Closeable {
             }
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
-                if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
+                if(e!=null){if(run.workspaceShell)workspaceSupported=false;end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
                 String actual;
-                try{actual=run.fullAccess()?Wire.checkedNativeThread(r,control):Wire.checkedThread(r,control,false);}
-                catch(Exception mismatch){fail("官方线程权限、目录或环境核对不通过，未提交任务");return;}
+                try{actual=run.workspaceShell?Wire.checkedWorkspaceThread(r,control):run.fullAccess()?Wire.checkedNativeThread(r,control):Wire.checkedThread(r,control,false);}
+                catch(Exception mismatch){if(run.workspaceShell)workspaceSupported=false;fail("官方线程权限、目录或环境核对不通过，未提交任务");return;}
                 if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)){
                     fail("线程返回了错误的会话标识");return;
                 }
                 tid=actual;subscribed.put(tid,this);
                 run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model);
                 if(run.cancelled){end("",true);return;}
-                if(run.fullAccess()){
+                if(run.fullAccess()||run.workspaceShell){
                     if(!nativeAllowed()){end("完全访问授权已撤销，未发送任务",true);return;}
-                    nativeGrant=new NativeGrant(accountScope,run.cwd,nativeGrant.directory(),tid,run.serverKey);
-                    nativeGrants.put(run.session,nativeGrant);
+                    nativeGrant=new NativeGrant(accountScope,run.cwd,nativeGrant.directory(),tid,nativeGrant.servers());
+                    if(!run.fullOnce)nativeGrants.put(run.session,nativeGrant);
                 }
                 if(interactive){
                     ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
@@ -576,6 +622,7 @@ final class Session implements Closeable {
                     });return;
                 }
                 JSONObject prompt=run.prompt(tid);
+                if(run.workspaceShell)prompt.put("sandboxPolicy",Wire.workspacePolicy(run.cwd)).put("approvalPolicy","on-request");
                 if(run.fullAccess())prompt.put("sandboxPolicy",obj("type","dangerFullAccess")).put("approvalPolicy","never");
                 rpc("turn/start",prompt,(reply,error)->{
                     if(!live())return;
@@ -607,6 +654,7 @@ final class Session implements Closeable {
                 else send(tool?WorkspaceFiles.reply(id,false,"No matching interactive turn"):Wire.refuse(method,id));
                 return;
             }
+            if(OfficialApproval.handles(method)){requestApproval(method,id,p);return;}
             String name=p.optString("tool");
             if(ask||tool&&name.equals(TurnQuestion.ASK)){
                 try{
@@ -640,6 +688,7 @@ final class Session implements Closeable {
         }
         void event(String method,JSONObject p)throws Exception{
             if(!live())return;
+            if(method.equals("serverRequest/resolved")){discardApproval(p.opt("requestId"));return;}
             if(method.equals("turn/started")){adoptTurn(p.getJSONObject("turn").getString("id"));return;}
             if(method.equals("thread/closed")){end("线程已关闭",true);return;}
             if(turnId.isEmpty())return;
@@ -651,6 +700,12 @@ final class Session implements Closeable {
                 boolean stopped=state.equals("interrupted")||run.cancelled;
                 end(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
             }else if(turnId.equals(p.optString("turnId"))){
+                JSONObject item=p.optJSONObject("item");
+                if(run.workspaceShell&&item!=null&&"fileChange".equals(item.optString("type"))){
+                    String k=item.optString("id");
+                    if(method.equals("item/started")&&fileItems.size()<12&&item.toString().length()<=20000)fileItems.put(k,item);
+                    if(method.equals("item/completed"))fileItems.remove(k);
+                }
                 if(check!=null&&method.equals("item/completed"))check.observe(p.optJSONObject("item"));
                 run.event(method,p);
             }
@@ -659,6 +714,7 @@ final class Session implements Closeable {
             if(!live()||run.cancelled)return;
             run.cancelled=true;
             if(!opening){end("",true);return;}
+            clearApprovals(true);
             if(review!=null)review.close(false,true);
             cancelQuestions();
             if(!turnId.isEmpty())interruptTurn();
@@ -672,7 +728,7 @@ final class Session implements Closeable {
         }
         void end(String error,boolean stopped)throws Exception{
             if(!live())return;
-            cancelQuestions();ending=true;
+            clearApprovals(false);cancelQuestions();ending=true;
             cancelConsent();
             if(review!=null)review.close(!stopped&&error.isEmpty(),false);
             String note=check==null?"":"[验证] "+check.outcome();
@@ -691,12 +747,13 @@ final class Session implements Closeable {
         }
         void release(String error,String note,boolean stopped){
             subscribed.remove(tid,this);running.remove(run.id,this);
-            if(run.fullAccess()&&!turnId.isEmpty()&&relay!=null)relay.accept(obj("op","workspaceChanged","id",run.id));
+            if((run.fullAccess()||run.workspaceShell)&&!turnId.isEmpty()&&relay!=null)relay.accept(obj("op","workspaceChanged","id",run.id));
             run.complete(error,note,stopped);
             if(running.isEmpty())step(Phase.READY,stopped?"已停止":error.isEmpty()?"已完成":error);
             else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
         }
         void shutdownLane(){
+            for(PendingApproval a:approvals.values())a.dialog.cancel();approvals.clear();
             cancelConsent();ending=true;if(review!=null)review.close(false,false);if(check!=null)check.close();questions.clear();
             run.disconnected();
         }

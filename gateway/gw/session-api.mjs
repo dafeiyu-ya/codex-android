@@ -47,6 +47,17 @@ export async function routeSessionApi(req,res,u,p){
       providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
+  if(get&&p==='/api/cli/permissions'){
+    const sid=u.searchParams.get('id')||'',s=getSession(sid),project=u.searchParams.get('projectId')||'';
+    const draft=u.searchParams.get('draft');
+    const selected=!sid&&['plan','default','fullAccess'].includes(draft)?draft:currentMode(s,project);
+    const active=[...RUNS.values()].find(x=>x.sessionId===sid);
+    const labels={plan:'只读 · 项目文件工具',planOnce:'单轮计划 · 不执行命令',default:'默认 · Android 项目文件工具，无终端',strict:'安全模式 · 逐次确认',workspace:'默认 · 官方工作区执行，额外权限单独询问',fullAccess:'完全访问 · 本机执行，不限项目',once:'单轮完全访问 · 不更改后续模式',dontAsk:'仅对话'};
+    const preference={plan:'只读',default:'默认',fullAccess:'完全访问',dontAsk:'仅对话'};
+    const actual=active?(labels[active.execution]||'正在准备或等待授权'):(labels[s?.lastExecution]||'暂无记录');
+    const text=`会话设置：${preference[selected]||'默认'}${settings.safeMode?'（安全模式）':''}\n${active?'当前执行':'上次实际线程'}：${actual}\n\n/full 加任务：仅该轮申请完全访问\n/plan 加任务：仅该轮制定计划\n/full、/default、/plan 单独发送：切换会话设置\n\n完全访问可联网和修改其他项目；单轮结束后不会将该授权用于后续任务。`;
+    return ok({ok:true,text});
+  }
   if(get && p==='/api/capabilities'){
     const tools=identity.documents?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines','pocket_propose_create','pocket_propose_edit','pocket_review','pocket_ask']:[];
     const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
@@ -56,7 +67,7 @@ export async function routeSessionApi(req,res,u,p){
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
     return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:mode==='fullAccess'?tools:[],ask:mode==='fullAccess'?[]:tools.filter(n=>!deny.includes(n)),deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','plan','default','full'].map(name=>({name})),...custom]});
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','plan','default','full'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;

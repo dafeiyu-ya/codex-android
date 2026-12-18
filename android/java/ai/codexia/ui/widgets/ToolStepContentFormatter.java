@@ -405,6 +405,7 @@ public final class ToolStepContentFormatter {
         sb.setSpan(RichTextFormatter.typefaceSpan(theme.uiBoldTypeface), 0, verb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         String rawArg = !entry.summary().isEmpty() ? entry.summary() : firstLine(entry.inputPreview());
         rawArg = ToolStepRichBodyHelper.summarizeStepsFallback(entry.name(), rawArg, entry.inputPreview());
+        if("{}".equals(rawArg.trim())&&entry.name().startsWith("pocket_"))rawArg="";
         String arg = shortToolArg(rawArg, cwd);
         boolean pathLike = isPathLikeArg(entry);
         if (pathLike && arg.length() > 72) arg = middleTruncatePath(arg, 72);
@@ -467,6 +468,13 @@ public final class ToolStepContentFormatter {
         if (name == null || name.isEmpty()) return NativeTheme.t("执行");
         String n = normalizeToolKey(name);
         switch (n) {
+            case "pocket_propose_create": return NativeTheme.t("拟新建");
+            case "pocket_propose_edit": return NativeTheme.t("拟修改");
+            case "pocket_review": return NativeTheme.t("提交保存");
+            case "pocket_list": return NativeTheme.t("查看目录");
+            case "pocket_tree": return NativeTheme.t("查看目录树");
+            case "pocket_search": return NativeTheme.t("搜索项目");
+            case "pocket_read": case "pocket_read_lines":
             case "read_file": case "view_file": case "read": case "notebookread":
                 return NativeTheme.t("读取");
             case "write_file": case "write_to_file": case "write":

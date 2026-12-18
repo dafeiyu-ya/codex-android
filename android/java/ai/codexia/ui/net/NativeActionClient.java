@@ -272,6 +272,13 @@ public final class NativeActionClient {
         return ComposerModels.QuotaBrief.EMPTY;
     }
 
+    public static String permissionReport(Context ctx,String sid,String project,String draft){
+        String path="/api/cli/permissions?id="+Uri.encode(sid)+"&projectId="+Uri.encode(project==null?"":project)+"&draft="+Uri.encode(draft);
+        DevBridgeClient.FetchResult res=DevBridgeClient.getJsonWithAutoRefresh(ctx,path,8000);
+        if(!res.ok())return res.error();
+        try{return MiniJson.str(MiniJson.asObj(MiniJson.parse(res.body())),"text","无法读取当前权限");}
+        catch(Exception e){return "权限信息格式异常";}
+    }
     public static String localTools(Context ctx,String name){
         DevBridgeClient.FetchResult res=DevBridgeClient.postJsonWithAutoRefresh(ctx,"/api/cli/tools",Map.of("name",name),14000);
         if(!res.ok())return res.error();
