@@ -11,6 +11,13 @@ thread=0
 for line in sys.stdin:
     m=json.loads(line)
     p=m.get('params',{})
+    if 'result' in m and m['id']=='project-read':
+        assert m['result']['success'] and m['result']['contentItems'][0]['text']=='old input'
+        emit(id='proposal',method='item/tool/call',params={'threadId':tid,'turnId':'edit-turn','callId':'pc2','tool':'pocket_propose_edit','arguments':{'path':'trial.txt','oldText':'old','newText':'new'}})
+        continue
+    if 'result' in m and m['id']=='proposal':
+        assert m['result']['success'] and 'pending' in m['result']['contentItems'][0]['text']
+        note('turn/completed',threadId=tid,turn={'id':'edit-turn','status':'completed'});continue
     if 'result' in m and m['id']=='sample-tool':
         assert m['result']=={'success':True,'contentItems':[{'type':'inputText','text':sample}]}
         note('item/completed',threadId=tid,turnId='read-test',item={'id':'msg1','type':'agentMessage','text':sample})
@@ -35,7 +42,8 @@ for line in sys.stdin:
         answer(thread={'id':tid,'ephemeral':False},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
     elif method=='thread/start':
         assert p['config']['features']['shell_tool'] is False and p['sandbox']=='read-only'
-        assert [v['name'] for v in p['dynamicTools']]==['pocket_read_sample']
+        names=[v['name'] for v in p.get('dynamicTools',[])]
+        assert names in ([],['pocket_read_sample'],['pocket_read_sample','pocket_list','pocket_read','pocket_propose_edit','pocket_propose_create'])
         cwd=pathlib.Path(p['cwd'])
         thread+=1
         tid='session-'+str(thread)
@@ -79,7 +87,12 @@ for line in sys.stdin:
     elif method=='turn/start':
         assert p['threadId']==tid
         prompt=p['input'][0]['text']
-        if prompt.startswith('relay-check'):
+        if prompt=='document-fixture':
+            assert 'pocket_read' in names
+            answer(turn={'id':'edit-turn'})
+            emit(id='project-read',method='item/tool/call',params={'threadId':tid,'turnId':'edit-turn','callId':'pc1','tool':'pocket_read','arguments':{'path':'trial.txt'}})
+        elif prompt.startswith('relay-check'):
+            if prompt.endswith(':auto'):assert not names
             turn=prompt.split(':')[1]
             answer(turn={'id':turn})
             note('item/agentMessage/delta',threadId=tid,turnId=turn,itemId='row',delta='原生')

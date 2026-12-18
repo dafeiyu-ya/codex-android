@@ -358,7 +358,7 @@ public final class NativeWorkspaceShell extends FrameLayout {
 
     private void showTerminal(String cwd, String login) {
         if(login!=null && !login.isEmpty()) { ai.codexia.NativeHostBridge.openCodex(act); return; }
-        android.widget.Toast.makeText(act,"当前基础模块尚未包含终端",android.widget.Toast.LENGTH_SHORT).show();
+        mountToolchainTerminal(cwd, "");
     }
     private void mountToolchainTerminal(String cwd, String login) {
         boolean hasLogin = login != null && !login.isEmpty();

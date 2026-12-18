@@ -108,14 +108,8 @@ final class SchedTaskDialog {
             {"same", NativeTheme.t("接着同一个对话"), NativeTheme.t("带着上次的上下文（适合「和上次比有什么变化」）；越跑越长，会自动压缩")}
         }, sessionMode, v -> sessionMode = v));
         lbl(body, "权限", true);
-        toolsEt = edit(d0.tools(), "Bash(git *),WebFetch,Read", true, true); toolsEt.setVisibility("custom".equals(permMode) ? View.VISIBLE : View.GONE);
-        body.addView(radioGroup(new String[][]{
-            {"ro", NativeTheme.t("只读"), NativeTheme.t("能看文件、跑查询类命令，不改任何东西（先这样试几天）")},
-            {"proj", NativeTheme.t("可以改项目目录里的文件"), NativeTheme.t("目录外的写入、安装软件、删除等一律当作拒绝")},
-            {"custom", NativeTheme.t("自己挑允许的工具"), NativeTheme.t("比如只允许 Bash(git *) 和 WebFetch；其余一律拒绝")}
-        }, permMode, v -> { permMode = v; toolsEt.setVisibility("custom".equals(v) ? View.VISIBLE : View.GONE); }));
-        body.addView(toolsEt, SchedPageView.llp(MP, WC, 0, theme.dp(6), 0, 0));
-
+        permMode="ro";toolsEt=edit("","",true,true);
+        hint(body,"定时任务仅支持只读对话，不开放本机终端和文件修改。运行后会保存结果，可能消耗订阅额度。");
         // 折叠「更多设置」
         LinearLayout moreHead = SchedPageView.hBox(ctx); moreHead.setClickable(true); moreHead.setFocusable(true); moreHead.setPadding(0, theme.dp(10), 0, theme.dp(6));
         ImageView moreChev = SchedPageView.iv(ctx); ThemeIcons.applyTo(moreChev, "ic_chev_right", theme.fgSub);
@@ -134,56 +128,15 @@ final class SchedTaskDialog {
         effortBtn = SchedPageView.makePickerBtn(ctx, theme, effortVal.isEmpty() ? NativeTheme.t("跟随项目 / 全局") : effortVal, v -> showPick(v, effortOpts(), effortVal, id -> { effortVal = id; effortBtn.setText(id.isEmpty() ? NativeTheme.t("跟随项目 / 全局") : id); }));
         modelCard.addRow(compactRow("思考强度", null, effortBtn)); moreBody.addView(modelCard);
 
-        lbl(moreBody, "条件（不满足就跳过这次，记一笔）", true);
-        PageShellKit.CardList condCard = new PageShellKit.CardList(ctx, theme);
-        wifiSw = makeSw(d0.cond().wifi()); chgSw = makeSw(d0.cond().charging());
-        batBtn = SchedPageView.makePickerBtn(ctx, theme, condBattery == 0 ? NativeTheme.t("不管") : (condBattery + "%"),
-            v -> showPick(v, NativeSchedClient.batOpts(), String.valueOf(condBattery), s -> { condBattery = NativeSchedClient.parseIntOr(s, 0); batBtn.setText(condBattery == 0 ? NativeTheme.t("不管") : (condBattery + "%")); }));
-        condCard.addRow(new FormControlsKit.SettingRow(ctx, theme, NativeTheme.t("只在 Wi-Fi 下"), null, wifiSw));
-        condCard.addRow(new FormControlsKit.SettingRow(ctx, theme, NativeTheme.t("只在充电时"), null, chgSw));
-        condCard.addRow(compactRow("电量低于多少就跳过", null, batBtn)); moreBody.addView(condCard);
-
-        lbl(moreBody, "到点时有别的对话在跑", true);
-        moreBody.addView(makeSeg(new String[]{"queue", "skip", "run"}, new String[]{"排队等它跑完", "跳过这次", "照跑"}, busyMode, v -> busyMode = v));
-        hint(moreBody, "「照跑」占一个并行名额（设置 → 后台与并行）；排队最多等 30 分钟，等不到算跳过。");
-
-        lbl(moreBody, "限制", true);
-        PageShellKit.CardList limCard = new PageShellKit.CardList(ctx, theme);
-        costBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.costOptLbl(limitCost, fxRate),
-            v -> showPick(v, NativeSchedClient.costOpts(limitCost, fxRate), String.valueOf(limitCost), s -> { limitCost = NativeSchedClient.parseDblOr(s, 0.0); costBtn.setText(NativeSchedClient.costOptLbl(limitCost, fxRate)); }));
-        LinearLayout costBox = SchedPageView.vBox(ctx);
-        costBox.addView(compactRow("单次花费上限", "超了就停，记成失败；只对官方接口生效", costBtn));
-        costNoteTv = SchedPageView.tv(ctx, theme, 12f, false, theme.fgMuted, NativeTheme.t("当前使用第三方调用：不计入费用上限，仅受单次时长上限约束。")); costNoteTv.setVisibility(View.GONE);
-        subNoteTv = SchedPageView.tv(ctx, theme, 12f, false, theme.warnColor, NativeTheme.t("当前为个人订阅登录：高频定时运行易触发上游风控，建议改用 API Key。")); subNoteTv.setVisibility(View.GONE);
-        costBox.addView(costNoteTv, SchedPageView.llp(MP, WC, 0, 0, 0, theme.dp(6))); costBox.addView(subNoteTv, SchedPageView.llp(MP, WC, 0, 0, 0, theme.dp(6)));
-        limCard.addRow(costBox);
+        wifiSw=makeSw(false);chgSw=makeSw(false);saveSw=makeSw(true);carrySw=makeSw(false);
+        condBattery=retryCount=0;limitCost=0;missedMode="ask";notifyMode="none";
+        costNoteTv=new TextView(ctx);subNoteTv=new TextView(ctx);quietEt=edit("","",false,true);
+        if(!busyMode.equals("skip"))busyMode="queue";
+        lbl(moreBody,"运行限制",true);
+        moreBody.addView(makeSeg(new String[]{"queue","skip"},new String[]{"忙时等待","忙时跳过"},busyMode,v->busyMode=v));
         minBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.minLbl(limitMin),
-            v -> showPick(v, NativeSchedClient.minOpts(limitMin), String.valueOf(limitMin), s -> { limitMin = NativeSchedClient.parseIntOr(s, 15); minBtn.setText(NativeSchedClient.minLbl(limitMin)); }));
-        limCard.addRow(compactRow("单次时长上限", null, minBtn));
-        retryBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.retryLbl(retryCount),
-            v -> showPick(v, NativeSchedClient.retryOpts(retryCount), String.valueOf(retryCount), s -> { retryCount = NativeSchedClient.parseIntOr(s, 0); retryBtn.setText(NativeSchedClient.retryLbl(retryCount)); }));
-        limCard.addRow(compactRow("失败了", "网络断、接口报错、超上限", retryBtn));
-        missedBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.missedLbl(missedMode),
-            v -> showPick(v, List.of(new String[]{"ask", NativeSchedClient.missedLbl("ask")}, new String[]{"run", NativeSchedClient.missedLbl("run")}, new String[]{"skip", NativeSchedClient.missedLbl("skip")}),
-                missedMode, s -> { missedMode = s; missedBtn.setText(NativeSchedClient.missedLbl(s)); }));
-        limCard.addRow(compactRow("错过了", "关机、被系统冻结、没网", missedBtn)); moreBody.addView(limCard);
-
-        lbl(moreBody, "跑完", true);
-        PageShellKit.CardList doneCard = new PageShellKit.CardList(ctx, theme);
-        notifyBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.notifyLbl(notifyMode),
-            v -> showPick(v, List.of(new String[]{"all", NativeSchedClient.notifyLbl("all")}, new String[]{"fail", NativeSchedClient.notifyLbl("fail")}, new String[]{"found", NativeSchedClient.notifyLbl("found")}, new String[]{"none", NativeSchedClient.notifyLbl("none")}),
-                notifyMode, s -> { notifyMode = s; notifyBtn.setText(NativeSchedClient.notifyLbl(s)); quietRow.setVisibility("found".equals(s) ? View.VISIBLE : View.GONE); }));
-        doneCard.addRow(compactRow("通知", null, notifyBtn));
-        quietRow = SchedPageView.vBox(ctx); quietRow.setPadding(0, theme.dp(10), 0, theme.dp(10));
-        quietRow.addView(SchedPageView.tv(ctx, theme, 14f, true, theme.fg, NativeTheme.t("没发现时它回的那句话")));
-        quietRow.addView(SchedPageView.tv(ctx, theme, 12f, false, theme.fgMuted, NativeTheme.t("回复正好是这句就不通知")), SchedPageView.llp(MP, WC, 0, theme.dp(2), 0, theme.dp(6)));
-        quietEt = edit(d0.quiet(), NativeTheme.t("全绿"), false, true); quietRow.addView(quietEt);
-        quietRow.setVisibility("found".equals(notifyMode) ? View.VISIBLE : View.GONE); doneCard.addRow(quietRow);
-        saveSw = makeSw(d0.saveSession()); carrySw = makeSw(d0.carryLast());
-        doneCard.addRow(new FormControlsKit.SettingRow(ctx, theme, NativeTheme.t("结果存成对话"), NativeTheme.t("列表里带时钟标记；关掉就只记在运行记录里"), saveSw));
-        doneCard.addRow(new FormControlsKit.SettingRow(ctx, theme, NativeTheme.t("把上一次的结果带上"), NativeTheme.t("让它知道上次说了什么（只对「每次新开」有用）"), carrySw));
-        moreBody.addView(doneCard);
-
+            v -> showPick(v, NativeSchedClient.minOpts(limitMin), String.valueOf(limitMin), s -> { limitMin=NativeSchedClient.parseIntOr(s,15);minBtn.setText(NativeSchedClient.minLbl(limitMin)); }));
+        moreBody.addView(compactRow("单次时长上限",null,minBtn));
         lbl(moreBody, "有效期", true);
         untilDateBtn = SchedPageView.makePickerBtn(ctx, theme, untilDate.isEmpty() ? "—" : untilDate, v -> openDatePicker(untilDate, d -> { untilDate = d; untilDateBtn.setText(d); }));
         untilCountEt = edit(String.valueOf(d0.until().count() > 0 ? d0.until().count() : 10), "10", false, true); untilCountEt.setInputType(InputType.TYPE_CLASS_NUMBER);

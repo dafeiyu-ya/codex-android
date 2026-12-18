@@ -21,7 +21,7 @@ final class CodexAccount {
     private AlertDialog dialog;
     private Session.View view;
     private final TextView status,code,detail;
-    private final Button login,device,open,cancel,logout,network;
+    private final Button login,device,open,cancel,logout,network,keep;
     private final LinearLayout body;
     private boolean signingIn;
     CodexAccount(MainActivity a, Session s, Runnable onClose){
@@ -36,6 +36,10 @@ final class CodexAccount {
         logout=button("退出账号",()->new AlertDialog.Builder(act).setMessage("退出当前 Codex 账号？")
                 .setNegativeButton("取消",null).setPositiveButton("退出",(d,w)->s.logout()).show());
         network=button("网络设置",this::networkSettings);
+        keep=button(GatewayService.active?"停止后台常驻":"开启后台常驻",()->{
+            try {GatewayService.toggle(act);close();}
+            catch(RuntimeException denied){Toast.makeText(act,"无法启动后台工作台",Toast.LENGTH_LONG).show();}
+        });
         detail=label(13);button("复制诊断",()->{
             act.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Pocket CLI",report()));
             Toast.makeText(act,"已复制诊断",Toast.LENGTH_SHORT).show();});
@@ -58,7 +62,8 @@ final class CodexAccount {
         open.setVisibility(auth?View.VISIBLE:View.GONE);cancel.setVisibility(open.getVisibility());
         logout.setVisibility(ready&&state.loggedIn?View.VISIBLE:View.GONE);
         network.setVisibility(ready||state.phase==Session.Phase.FAILED?View.VISIBLE:View.GONE);
-        network.setText(act.getSharedPreferences("codex",0).getBoolean("dns",false)?"网络：本机 DNS 辅助":"网络：直连");
+        boolean dns=act.getSharedPreferences("codex",0).getBoolean("dns",false);
+        network.setText(freshNetworkLogin(state,dns)?(dns?"恢复直连并重新登录":"使用系统 DNS 登录"):(dns?"网络：系统 DNS · 切换":"网络：直连 · 切换"));
         detail.setText(report());
         if(signingIn && ready && state.loggedIn)close();
     }
@@ -68,10 +73,22 @@ final class CodexAccount {
         try{act.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}
         catch(RuntimeException ex){Toast.makeText(act,"无法打开浏览器",Toast.LENGTH_LONG).show();}
     }
+    private static boolean freshNetworkLogin(Session.View s,boolean dns) {
+        if(!dns && !s.loggedIn && s.phase==Session.Phase.READY && s.loginHelp.isEmpty())return true;
+        return !s.loggedIn && s.phase==Session.Phase.READY && !s.loginHelp.isEmpty() &&
+            (s.status.contains("请求发送失败") || s.status.contains("域名解析失败") || s.status.contains("连接超时"));
+    }
     private void networkSettings(){
         boolean dns=act.getSharedPreferences("codex",0).getBoolean("dns",false);
-        new AlertDialog.Builder(act).setMessage(dns?"恢复直连，下一次启动生效？":"仅用于 DNS 故障：启用本机随机口令保护的 CONNECT 端口，由系统解析指定的三个官方域名。不解密 TLS。下次启动生效？")
-            .setNegativeButton("取消",null).setPositiveButton("确定",(d,w)->{act.getSharedPreferences("codex",0).edit().putBoolean("dns",!dns).apply();update(view);}).show();
+        boolean fresh=freshNetworkLogin(view,dns);
+        String question=dns?"恢复直连。":"仅在本机开设带随机口令的 CONNECT 端口，由 Android 解析 auth.openai.com、chatgpt.com 和 api.openai.com，不解密 TLS。";
+        new AlertDialog.Builder(act).setMessage(question+"会立即重启 Codex，不删除凭据和会话。"+
+                (fresh?"重新申请登录后请打开新授权页，不会重放旧授权码。":""))
+            .setNegativeButton("取消",null).setPositiveButton(fresh?"切换并重新授权":"切换并重连",(d,w)->{
+                if(view.phase!=Session.Phase.READY && view.phase!=Session.Phase.FAILED)return;
+                act.getSharedPreferences("codex",0).edit().putBoolean("dns",!dns).apply();
+                signingIn=fresh;network.setVisibility(View.GONE);session.changeNetwork(!dns,fresh);
+            }).show();
     }
     void close(){if(dialog!=null)dialog.dismiss();}
 }

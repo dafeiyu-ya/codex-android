@@ -116,6 +116,16 @@ public final class Checks {
         }
         check(Wire.category("bwrap: Can't read /proc/sys/kernel/overflowuid: Permission denied").contains("overflowuid"),"bwrap kernel reason");
         check(Wire.category("bwrap: Can't read /proc/sys/kernel/overflowgid: Permission denied").contains("overflowgid"),"bwrap group reason");
+        LoginFailure lost = LoginFailure.analyze("Login server error: Token exchange failed: error sending request for url (https://auth.openai.com/oauth/token)",true,false);
+        check(lost.stage.equals("授权码换令牌") && lost.reason.contains("未获得 HTTP 状态") && !lost.summary().contains("403"),"transport not 403");
+        int[] attempts={0};
+        java.net.InetAddress v6=java.net.InetAddress.getByName("2606:4700:4700::1111"),v4=java.net.InetAddress.getByName("1.1.1.1");
+        try(Socket test=LocalDnsTunnel.connectPublic(new java.net.InetAddress[]{v6,java.net.InetAddress.getLoopbackAddress(),v4},(a,t)->{
+            attempts[0]++;if(a.equals(v6))throw new java.net.ConnectException();
+            if(!a.equals(v4))throw new AssertionError("non-public address");return new Socket();
+        })){check(attempts[0]==2,"dual stack fallback");}
+        try{LocalDnsTunnel.connectPublic(new java.net.InetAddress[]{java.net.InetAddress.getLoopbackAddress()},(a,t)->new Socket());throw new AssertionError();}
+        catch(java.net.UnknownHostException expected){count++;}
         testSample();
         if (args.length > 0) live(new File(args[0]), new File(args[1]));
         System.out.println("PASS: " + count + " checks");

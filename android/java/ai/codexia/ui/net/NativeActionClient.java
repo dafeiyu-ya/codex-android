@@ -65,7 +65,13 @@ public final class NativeActionClient {
         Context ctx, String message, String idem, String sessionId,
         String followRunId, Map<String, Object> pendingPin, String cid, String mode, String projectId
     ) {
+        return sendChat(ctx,message,idem,sessionId,followRunId,pendingPin,cid,mode,projectId,List.of());
+    }
+
+    public static SendResult sendChat(Context ctx, String message, String idem, String sessionId, String followRunId,
+        Map<String, Object> pendingPin, String cid, String mode, String projectId, List<String> attachments) {
         Map<String, Object> body = buildChatBody(message, idem, sessionId, followRunId, pendingPin, cid, mode, projectId);
+        if(!attachments.isEmpty())body.put("attachments",attachments);
 
         DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(ctx, "/api/chat", body, 20000);
         if (!res.ok()) {

@@ -32,7 +32,9 @@ class LocalModel(BaseHTTPRequestHandler):
             assert self.server.marker.encode() not in body
             # Codex must start its real JS host which must in turn delegate the named tool.
             item = dict(type='custom_tool_call', id='cell', call_id='local', name='exec',
-                        input='text(JSON.stringify(await tools.pocket_read_sample({})));', status='completed')
+                        input=('text(JSON.stringify(await tools.pocket_read_sample({})));'
+                               'text(JSON.stringify(await tools.pocket_read({path:"calc.py"})));'
+                               'text(JSON.stringify(await tools.pocket_propose_edit({path:"calc.py",oldText:"a-b",newText:"a+b"})));'), status='completed')
         else:
             output = frames[-1]
             assert output['type'] == 'custom_tool_call_output' and output['call_id'] == 'local'
@@ -41,7 +43,7 @@ class LocalModel(BaseHTTPRequestHandler):
                 self.server.problem = 'missing code-mode host'
             match = re.search(r'POCKET-[0-9a-f]{16}', result)
             value = match.group() if match else 'missing tool result'
-            self.server.returned = value == self.server.marker
+            self.server.returned = value == self.server.marker and 'pending-review' in result and 'return a-b' in result
             item = dict(type='message', id='reply', role='assistant', status='completed',
                         content=[dict(type='output_text', text=value)])
         response = dict(id='r' + str(self.server.calls), object='response')
@@ -64,6 +66,8 @@ def run(binary, home, server):
     path = work/'check.txt'
     server.marker = 'POCKET-' + secrets.token_hex(8)
     path.write_text(server.marker)
+    project_file=work/'calc.py'
+    project_file.write_text('def add(a,b): return a-b')
     server.route = '/' + secrets.token_hex(16)
     server.calls, server.returned, server.problem = 0, False, 'no verified tool response'
     # Only this isolated profile uses a local provider and requests a deterministic Code Mode turn.
@@ -106,24 +110,35 @@ enabled=false
         write(dict(method='initialized', params={}))
         spec = dict(type='function', name='pocket_read_sample', description='Read temporary local test file.',
                     deferLoading=False, inputSchema=dict(type='object', properties={}, required=[], additionalProperties=False))
+        def tool(name, fields):
+            return dict(type='function',name=name,description='Test document adapter.',deferLoading=False,
+                        inputSchema=dict(type='object',properties={key:dict(type='string') for key in fields},required=fields,additionalProperties=False))
+        docs=[tool('pocket_list',['path']),tool('pocket_read',['path']),tool('pocket_propose_edit',['path','oldText','newText']),tool('pocket_propose_create',['path','content'])]
         thread = rpc('thread/start', dict(cwd=str(work), ephemeral=False, sandbox='read-only',
-                     approvalsReviewer='user', approvalPolicy='on-request', dynamicTools=[spec],
+                     approvalsReviewer='user', approvalPolicy='on-request', dynamicTools=[spec,*docs],
                      config=dict(features=dict(shell_tool=False, unified_exec=False))), 2)
         assert thread['modelProvider'] == 'test'
         assert thread['sandbox']['type'] == 'readOnly' and not thread['sandbox']['networkAccess']
         tid = thread['thread']['id']
         turn = rpc('turn/start', dict(threadId=tid, input=[dict(type='text', text='Call pocket_read_sample.')]), 3)['turn']['id']
-        called = matched = completed = False
+        called=[];matched=completed=False
         for line in p.stdout:
             frame = json.loads(line)
             method, q = frame.get('method'), frame.get('params', {})
             if method == 'item/tool/call':
-                assert not called and q['threadId'] == tid and q['turnId'] == turn
-                assert q['tool'] == spec['name'] and not q.get('namespace') and q['arguments'] == {}
-                called = True
-                data = rpc('fs/readFile', dict(path=str(path)), 4)
-                read = base64.b64decode(data['dataBase64'], validate=True).decode()
-                assert read == server.marker
+                assert q['threadId']==tid and q['turnId']==turn and not q.get('namespace')
+                called.append(q['tool'])
+                if q['tool']=='pocket_read_sample':
+                    assert q['arguments']=={}
+                    data=rpc('fs/readFile',dict(path=str(path)),4)
+                    read=base64.b64decode(data['dataBase64'],validate=True).decode()
+                    assert read==server.marker
+                elif q['tool']=='pocket_read':
+                    assert q['arguments']==dict(path='calc.py')
+                    read=project_file.read_text()
+                else:
+                    assert q['tool']=='pocket_propose_edit' and q['arguments']==dict(path='calc.py',oldText='a-b',newText='a+b')
+                    read='pending-review'
                 write(dict(id=frame['id'], result=dict(success=True, contentItems=[dict(type='inputText', text=read)])))
             elif 'id' in frame:
                 raise AssertionError('unexpected server request')
@@ -132,7 +147,9 @@ enabled=false
             elif method == 'turn/completed':
                 completed = q['turn']['status'] == 'completed'
                 break
-        assert completed and called and server.returned and matched, server.problem
+        assert called==['pocket_read_sample','pocket_read','pocket_propose_edit'] and completed and server.returned and matched,server.problem
+        assert project_file.read_text()=='def add(a,b): return a-b'
+        print('PASS: real Host delegated document read and edit proposal; no write during agent turn')
         assert not thread['thread']['ephemeral']
         rpc('thread/unsubscribe',dict(threadId=tid),5)
         restored=rpc('thread/resume',dict(threadId=tid,cwd=str(work),excludeTurns=True,

@@ -46,6 +46,9 @@ public final class NativeHostBridge {
 
     // ── 编译期配置（AppConfig） ──
 
+    public static void undoCodex(Activity activity) {
+        if(activity instanceof MainActivity a) WorkspaceGateway.undo(a);
+    }
     public static void openCodex(android.content.Context c) {
         while (c instanceof android.content.ContextWrapper w) {
             if(c instanceof MainActivity a) { a.runOnUiThread(a::showCodex); return; }

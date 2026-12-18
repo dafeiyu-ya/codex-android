@@ -2,6 +2,10 @@
 from pathlib import Path
 import hashlib,json,os,shutil,sys,subprocess,tarfile,zipfile
 from xml.etree import ElementTree as ET
+if __package__:
+    from . import tools
+else:
+    import tools
 ROOT=Path(__file__).resolve().parent.parent
 PKG='ai.codexia'
 BASE='https://github.com/dafeiyu-ya/gemini-devkit/releases/download/devkit-2026.12.14/devkit-base-ai.geminia.tar.gz'
@@ -51,12 +55,14 @@ def prepare(out):
     for name,body in licenses.items():(assets/'licenses'/('runtime-'+name+'.txt')).write_bytes(body)
     shutil.copytree('ThirdPartyLicenses',assets/'licenses'/'workbench',dirs_exist_ok=True)
     (assets/'gwpin.json').write_text(json.dumps(dict(target=PKG,gw=pins),sort_keys=True))
+    tools.prepare(archive,out,pins,relocate)
     app=assets/'app';shutil.copytree('gateway',app,ignore=shutil.ignore_patterns('fonts','tests','*.md','*.test.mjs','*.map'),dirs_exist_ok=True)
     subprocess.run(['node','scripts/extract-native-fonts.mjs','gateway/web/fonts',assets/'native-fonts'],check=True)
     def listing():return ''.join(sha(f.read_bytes())+' '+str(f.relative_to(app))+'\n' for f in sorted(app.rglob('*')) if f.is_file() and f.name!='FILES')
     (app/'TAG').write_text(sha(listing().encode())[:14]+'\n');(app/'FILES').write_text(listing())
 
 def pack(out,z):
+    tools.pack(out,z)
     for k in GW:z.write(out/'gwlibs'/k,entry(k))
 
 def verify(z):

@@ -82,7 +82,7 @@ public final class ComposerPopups {
         if (ctx == null || theme == null) return;
         ThemeDialogHelper.showZeroAnim(ThemeDialogHelper.alertBuilder(ctx,theme)
             .setTitle("Codex · 只读")
-            .setMessage("当前使用原版 Codex 只读策略。未通过系统沙箱检查时不启用 Shell，工具不能自行扩大权限。")
+            .setMessage("Codex 保持只读策略。项目读取单次确认，修改在对话结束后由你预览并手动保存。未通过沙箱检查时不向模型开放 Shell。")
             .setPositiveButton("确定",null).create(),null);
     }
 

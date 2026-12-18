@@ -7,7 +7,7 @@ final class Installer {
     static void install(Context context, Env env) throws Exception {
         if(!AppConfig.APP_PKG.equals(context.getPackageName()) || context.getPackageName().length()!=10)
             throw new java.io.IOException("工具链包名不匹配");
-        for (File dir : new File[]{env.home, new File(env.home,"workspace"),env.usr}) {
+        for (File dir : new File[]{env.home, new File(env.home,"workspace")}) {
             java.nio.file.Files.createDirectories(dir.toPath());
         }
         AppFiles.ensureSynced(context,env,false,null,null);

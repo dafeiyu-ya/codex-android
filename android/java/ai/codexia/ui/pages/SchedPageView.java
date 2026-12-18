@@ -165,7 +165,7 @@ public final class SchedPageView extends FrameLayout implements CenterPageView {
         if (schedData == null) { body.addView(tv(c, theme, 13.5f, false, theme.fgMuted, NativeTheme.t("加载中…")), llp(MP, WC, 0, theme.dp(12), 0, 0)); return; }
         if (!listError.isEmpty()) addBanner(c, "warn", NativeTheme.f("刷新失败，显示的是上次读到的：{0}", listError));
         for (SchedModels.MissedItem mi : schedData.missed()) { SchedModels.SchedTask mt = schedData.findTask(mi.taskId()); if (mt != null) body.addView(buildMissedCard(c, mt, mi), llp(MP, WC, 0, 0, 0, theme.dp(SkinPageMetrics.G2_DP))); }
-        TextView note = tv(c, theme, 12.5f, false, theme.fgSub, NativeTheme.t("到点在指定目录自动运行，结果存为会话；无人值守期间需确认的操作自动拒绝，错过任务按各任务策略处理。"));
+        TextView note = tv(c, theme, 12.5f, false, theme.fgSub,"仅在应用进程运行且你允许订阅账号时执行，可能消耗额度。只读，不调用终端或本地文件工具。系统休眠时不保证准点；错过后由你决定是否补跑。");
         note.setLineSpacing(theme.dpF(3f), 1f); note.setBackground(roundBg(theme.tokens.bg2, 12f, 0, 0)); note.setPadding(theme.dp(12), theme.dp(9), theme.dp(12), theme.dp(9));
         body.addView(note, llp(MP, WC, 0, 0, 0, theme.dp(SkinPageMetrics.G3_DP)));
 
@@ -182,9 +182,7 @@ public final class SchedPageView extends FrameLayout implements CenterPageView {
         if (shown.isEmpty()) card.addRow(emptyTv(c, NativeTheme.t(all.isEmpty() ? "还没有定时任务。比如每天早上让它看一眼 CI。" : "没有")));
         else for (SchedModels.SchedTask t : shown) card.addRow(buildTaskRow(c, t, blocked.contains(t.id())));
         body.addView(card);
-        body.addView(new PageShellKit.SectionHeader(c, theme, NativeTheme.t("花费与额度"))); body.addView(buildBudgetCard(c, schedData.budget()));
         body.addView(new PageShellKit.SectionHeader(c, theme, NativeTheme.t("订阅账户"))); body.addView(buildAllowLoginCard(c, schedData.allowLogin(), blocked.size()));
-        body.addView(new PageShellKit.SectionHeader(c, theme, NativeTheme.t("叫醒"))); body.addView(buildWakeCard(c));
     }
 
     private void addBanner(Context c, String k, String m) { PageShellKit.BannerView bv = new PageShellKit.BannerView(c, theme, k, m); bv.setAction(NativeTheme.t("重试"), () -> { listError = ""; render(); loadList(false); }); body.addView(bv, llp(MP, WC, 0, 0, 0, theme.dp(SkinPageMetrics.G3_DP))); }

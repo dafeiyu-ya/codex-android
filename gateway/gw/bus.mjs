@@ -167,6 +167,9 @@ export function sendHeartbeatOnce() {
 if (LIVE) setInterval(sendHeartbeatOnce, 10000).unref();
 
 /** 原生事件流专用重放快照：复用 bus.mjs 同一套 flushPend / BUS.ring / replayableRuns / snapshot 链路 */
+export function dropAccountReplay() {
+  BUS.ring.length=0; BUS.bytes=0; BUS.seq++;
+}
 export function currentSeq() { return BUS.seq; }
 export function flushAllPending() { for (const r of RUNS.values()) flushPend(r); }
 

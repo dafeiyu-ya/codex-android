@@ -76,7 +76,8 @@ def pack(out):
 
 def verify(apk):
     with zipfile.ZipFile(apk) as z:
-        if sorted(n for n in z.namelist() if n.startswith('lib/')) != sorted([*map(lib,FILES),*map(workbench.entry,workbench.GW)]):
+        extras=workbench.tools.verify(z,{Path(workbench.entry(k)).name for k in workbench.GW})
+        if sorted(n for n in z.namelist() if n.startswith('lib/')) != sorted([*extras,*map(lib,FILES),*map(workbench.entry,workbench.GW)]):
             raise ValueError('Unexpected native payload')
         workbench.verify(z)
         for tool, (_, expected) in FILES.items():

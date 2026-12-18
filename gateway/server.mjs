@@ -16,7 +16,13 @@ import {routeFonts} from './gw/fonts.mjs';
 import {routeWallpapers} from './gw/wallpapers.mjs';
 import {routeBgm} from './gw/bgm.mjs';
 import {routeFiles,UPLOAD_DIR} from './gw/files.mjs';
-const ROUTES=[routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
+import {routeTerminal,stopTerms} from './gw/terminal.mjs';
+import {routeGit} from './gw/git.mjs';
+import {routeArc} from './gw/archiver.mjs';
+import {runShutdown} from './gw/crashguard.mjs';
+import {routeSched} from './gw/sched.mjs';
+import {routeUsage} from './gw/usage.mjs';
+const ROUTES=[routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
 const server = http.createServer(async (req, res) => {
   // 请求目标畸形（如 "//[" 或 "//host/path" 协议相对 URL）时直接拒绝 400（AccessAuth P3 / Z3 Q10）
   let u;
@@ -30,7 +36,7 @@ const server = http.createServer(async (req, res) => {
   }
   const p = u.pathname;
 
-  const deny = denyReason(req, u);
+  const deny = denyReason(req, u) || (/^\/api\/(term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
     const now = Date.now();
@@ -83,5 +89,6 @@ server.maxConnections=80;
 server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
 const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
 owner.on('line',line=>{try {onHost(JSON.parse(line));}catch {process.exit(2);}});
-owner.on('close',()=>process.exit(0));
+function stop(){stopTerms();runShutdown();server.close();setTimeout(()=>process.exit(0),250).unref();}
+owner.on('close',stop);process.once('SIGTERM',stop);
 server.listen(CFG.port,UI_HOST,()=>process.stdout.write('@pocket {"op":"ready"}\n'));

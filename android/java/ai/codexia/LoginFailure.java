@@ -83,6 +83,11 @@ final class LoginFailure {
         if (s.contains("dns") || s.contains("name resolution") || s.contains("lookup address"))
             return new LoginFailure(stage, "域名解析失败", "请检查本机网络和 DNS 设置。");
         if (s.contains("certificate") || s.contains("tls")) return new LoginFailure(stage, "证书或安全连接失败", "请检查系统时间和网络安全策略，不要关闭证书验证。");
+        if (s.contains("error sending request for url") || s.contains("oauth token request failed")
+                || s.contains("connection reset") || s.contains("connection refused") || s.contains("error trying to connect")) {
+            return new LoginFailure(stage, "请求发送失败，未获得 HTTP 状态",
+                "请检查 ai.codexia 的联网权限与当前网络。可以切换本机 DNS 后重新发起授权。不要刷新旧回调页。" );
+        }
         return new LoginFailure(stage, "原因未识别", CHECK);
     }
 }

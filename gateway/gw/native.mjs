@@ -609,7 +609,10 @@ export async function routeNative(req, res, u, p) {
       for(const ev of liveLogSnap) for(const patch of mod.reduceLiveEvent(st,ev)) doc=mod.applyNativePatch(doc,patch);
       blocks=blocks.concat(doc.blocks);
     }
+    const last=record.turns.at(-1);
     return sendJson(res,200,{id:sid,title:record.title,cwd:record.cwd,schemaEpoch:epoch,blocks,
+      lastRunDurationMs:last?.durationMs,lastRunOutputTokens:last?.outputTokens,
+      contextTokens:live?.context??last?.contextTokens,contextWindow:live?.window??last?.contextWindow,
       cursor:`${start}:0`,hasMore:start>0,size:record.turns.length,liveRunId,busBoot,busSeq,toolResults:{},tasks:[]});
   }
   // 原生增量事件流：GET /api/native/events

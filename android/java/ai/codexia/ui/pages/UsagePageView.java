@@ -148,7 +148,7 @@ public final class UsagePageView extends FrameLayout implements CenterPageView {
         // 6. 今天耗电 + 明细 + Shizuku 系统估算
         energyCard = new UsageChartsView.EnergySectionView(ctx, theme);
         energyCard.setCallbacks(v -> loadEnergy(false), () -> loadEnergy(false), this::querySystemEnergy, () -> { if (host != null) host.openSettings("device"); });
-        body.addView(energyCard, mlp(MP, WC, 0, 0, 0, theme.dp(12)));
+        energyCard.setVisibility(GONE);
 
         // 7. 底部操作条（月报图 / 导出 CSV / 管理统计数据）
         HorizontalScrollView actsScroll = new HorizontalScrollView(ctx); actsScroll.setHorizontalScrollBarEnabled(false); actsScroll.setOverScrollMode(OVER_SCROLL_NEVER);

@@ -1,6 +1,34 @@
-# Pocket CLI · Android 0.2.0
+# Pocket CLI · Android 0.3.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.3.0 · 本地工作台开发版
+
+本版延续 `ai.codexia`、9797 和原有本地签名，可以覆盖同签名 0.2.0，**无需卸载**。不会接管 `ai.geminia` 或 `dev.pocket.cli` 的数据。此工程含私有来源代码，只作本地交付，不得直接推到公开仓库。
+
+### 登录和网络
+
+- 0.2.0 的 `token_exchange_failed: error sending request for url` 发生在浏览器已返回、官方 CLI 尝试换取令牌时。它没有提供 HTTP 状态，不能当成 403、账号被封或 DNS 故障的证明。此版本把链路错误与服务端拒绝区分开。
+- 在 Codex 账号面板选择 **使用系统 DNS 登录 → 切换并重新授权 → 打开 auth.openai.com**。这是用户主动开启的本机、随机凭据 CONNECT，原版 CLI 自己验证 TLS 和管理令牌。切换立即重启 CLI，不用重装，不重放旧 OAuth 授权码。默认直连，不自动切换；网络开关也可恢复直连。注意检查 Android 对 `ai.codexia` 的联网许可。系统 DNS 不解决账户策略、服务端拒绝或所有网络故障。
+- 只接受固定域名和 443 端口，支持多个 IPv4 / IPv6 地址失败后继续尝试；拒绝指向回环和本地私有地址的结果。诊断不记录请求体、登录链接、令牌、口令或 IP。
+
+### 项目、工具和终端
+
+- 复用原生文件树、编辑器、项目页、Git 面板、压缩包管理、xterm 前端、原项目 PTY、日程页、用量页。只有用户显式选择的附件才作为附件送给模型，文本限 64 KiB / 文件；图片限 8 MiB，合计 12 MiB。手打 `@路径` 不会触发隐式读文件。
+- 新对话可用 `pocket_list`、`pocket_read`、`pocket_propose_edit`、`pocket_propose_create`。旧版创建的持久线程可能只保留旧工具，需在目标项目新建会话。工具只接收项目相对路径；拒绝路径穿越、隐藏文件、已知敏感文件、软链接及多重硬链接。列目录、发送文件需要用户逐次确认。仅支持 64 KiB 内的 UTF-8 文本和单处唯一替换。同一轮每文件一份提案，最多 8 份。回合结束后审阅差异，只有点击保存才落盘；文件已变化时拒写。输入 `/undo` 可确认撤销本进程内最近的保存，最多保留十份。退出登录、关闭进程后撤销栈清空。
+- 示例：创建一个新项目，输入「请用 pocket_propose_create 提议新建 main.py，内容为打印 hello，不要运行命令」。确认保存后可在右侧文件树打开，再让 Codex 读取、提议修改，或在**手动终端**切到项目目录运行 `python3 main.py`。
+- 自带的基础开发包包含 Bash、Git、Node、Python 3.14、npm/npx/pip 命令入口、7-Zip、curl 和常用命令。安装器验证原始模块以及重定位后的 ELF 闭包，程序安装在包管理器的原生目录，私有数据包分阶段解压并切换版本。只有 Termux 资产执行等长路径替换，Codex CLI / Code Mode Host / bwrap 不改任何字节。Python 第三方原生扩展、所有可选编译模块不在此版支持保证内。Git 项目克隆限不含明文凭据的 HTTPS URL，未注入电脑或其它应用的 GitHub 授权。
+- **终端是给人操作的，不是 Codex Shell 的后门**。终端在应用 UID 下，用户手动执行的命令可以访问该应用的数据，不是独立系统沙箱。不要粘贴陌生命令。Codex 的 Linux 沙箱检查若失败，仍不向模型开放 Shell，不会将被拒命令交给终端执行。
+
+### 定时与后台
+
+- 账号页可由用户手动启停后台常驻服务。声明 INTERNET、FOREGROUND_SERVICE 和 FOREGROUND_SERVICE_SPECIAL_USE，无 Root、无全盘权限，不申请开机自启，不自动启动常驻服务。
+- 定时任务支持日、周、月、间隔、单次和 Cron，按账号保存，默认禁用订阅调用，启用后运行会消耗额度。只在应用进程存活并已登录时调度，不保证系统休眠或进程结束后准点执行。错过需确认，任务不允许交互式项目工具或手动终端。没有给任务提供自动授权、隐式费用上限或任意后台提权。
+- 用量统计取自 Codex 实际返回的令牌事件和适用的额度窗口，不估算价格或伪造余额。统计不等于官方账单。仅保存在本机。
+
+### 测试边界
+
+构建机可验证原版 CLI、Host 的真实启动和工具回调、网络切换、项目文件冲突、账户隔离、原生数据解码和软件包校验。模型和授权使用临时回环/离线夹具；网关 Git、PTY 用 Linux 夹具，Android PTY 只做交叉编译和依赖核验。真实账号、Android 安装器、本机终端及前台服务仍需设备验收。不是原上游全部扩展、特权和工具链模块的等价发行版。
 
 ## 0.2.0 · 原生工作台移植预览（本地开发分支）
 
@@ -50,13 +78,16 @@
 
 ## 构建与验证
 
+0.3.0 起还需要 NDK，设置 `ANDROID_NDK_HOME` 或把它安装在 `$ANDROID_SDK_ROOT/ndk`，Android 34+ 平台资源必须能识别 `specialUse`。需要 ARM64 Linux 主机自行构建时可设置 `CC_ANDROID` 指向本机可运行的 NDK 交叉编译器包装命令；`ANDROID_RES` 可单独指定能正常链接的 `android-34/android.jar`。不需要重新编译 Codex。本地验证使用 NDK 30 sysroot，clang/LLD 18，SDK 37.2 的 Java API 和平台 34 的链接资源。
+
 在本版源码根目录执行，不能用旧公开仓库 0.1.5 的快照代替。Linux 主机需 JDK 17/21、Node 22.16+、Python 3、Bash、curl、Android SDK platform 36+、Build Tools 36+。ARM64 Linux 使用系统原生 aapt2、zipalign、apksigner；若 SDK 资源表不兼容，设置 `ANDROID_RES` 指向系统的 `framework-res.apk`。SDK 的 `android.jar` 仍负责 Java 编译。首次需访问固定的官方 CLI 归档和基础模块；若源仓库私有，在 `cache/` 放置哈希一致的 `devkit-base.tar.gz` 和三个官方归档。测试签名位于 `$HOME/.local/share/pocket-cli-test/`，不可提交、分享。
 
 ```bash
 export ANDROID_SDK_ROOT=/path/to/Android/Sdk
+export ANDROID_JAR=$(ls "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)
 bash scripts/build.sh
 # JVM 测试依赖 libandroid-json-java；可设置 ANDROID_JSON_JAR
-bash scripts/test.sh --live out/pocket-cli-0.2.0-arm64.apk
+bash scripts/test.sh --live out/pocket-cli-0.3.0-arm64.apk
 ```
 
 `--live` 限 ARM64 Linux，使用隔离临时 HOME、原版程序和本机模拟模型，额外验证已签名 APK 的网关启动、请求签名、会话重放、书签、文件冲突、跨账号隔离、原生块解码。网关测试由构建机 Node 运行 APK 中的资源，不能替代 Android 内嵌 Node 真机测试。
@@ -65,7 +96,7 @@ bash scripts/test.sh --live out/pocket-cli-0.2.0-arm64.apk
 
 默认直连。浏览器模式只打开固定版本原版 CLI 生成的 `https://auth.openai.com/oauth/authorize` 链接，检查 S256、state 和回调地址，原样交给系统浏览器。仅接受 `http://127.0.0.1:1455/auth/callback` 或官方备用端口 1457。回调监听、PKCE 和令牌交换均在原版 CLI 内完成，客户端不创建第二个登录服务器。设备码模式只打开官方设备授权页面。宿主不读认证文件，不记录原始协议、标准错误、设备码或模型内容到诊断中。提示词、代码与工具结果可能传给模型服务。账号凭据、CLI 自身状态和日志由 CLI 管理，位于应用专用 `no_backup` 下。临时线程不代表所有 CLI 状态或服务端记录都被清除。聊天的可见历史在私有目录持久化，Codex 保留自己的线程；账号退出不执行磁盘清除。
 
-Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连只在域名解析阶段失败，可在 Codex 账号弹窗点击 **网络：直连** 并确认开启本机 DNS 辅助后重启应用。此选项不是必需，也不是远端中转：通过 `HTTPS_PROXY` 使用本机回环的临时、随机口令认证 CONNECT 隧道，仅放行 `auth.openai.com`、`chatgpt.com`、`api.openai.com` 的 TCP 443，由 Android 解析地址，不解密、不改写 TLS 或 HTTP 内容，不能保证所有上游传输都支持该选项。不接受用户自签 CA。关闭进程时释放端口。应用不含统计 SDK，不更改 CLI 的上游身份或安全策略。
+Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连只在域名解析阶段失败，可在 Codex 账号弹窗点击 **网络：直连** 并确认切换到系统 DNS，应用会自动重启 Codex 进程。此选项不是必需，也不是远端中转：通过 `HTTPS_PROXY` 使用本机回环的临时、随机口令认证 CONNECT 隧道，仅放行 `auth.openai.com`、`chatgpt.com`、`api.openai.com` 的 TCP 443，由 Android 解析地址，不解密、不改写 TLS 或 HTTP 内容，不能保证所有上游传输都支持该选项。不接受用户自签 CA。关闭进程时释放端口。应用不含统计 SDK，不更改 CLI 的上游身份或安全策略。
 
 ## 验证记录和限制
 
@@ -73,7 +104,7 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
-bash scripts/test.sh --live out/pocket-cli-0.2.0-arm64.apk  # 从最终 APK 提取并测试
+bash scripts/test.sh --live out/pocket-cli-0.3.0-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。

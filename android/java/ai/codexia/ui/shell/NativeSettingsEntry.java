@@ -64,6 +64,7 @@ public final class NativeSettingsEntry {
         List<Action> list = new ArrayList<>(4);
         list.add(new Action("设置", "ic_settings", false, false, "", () -> router.openSettings("",false,false)));
         list.add(new Action("头像与昵称", "ic_tool_edit", false, false, "", () -> router.openSettings("general",false,true)));
+        list.add(new Action("用量", "ic_usage",false,false,"",()->router.openCenterPage("usage","")));
         list.add(new Action("Codex · 账号与诊断", "ic_swap", true, false, "",router::confirmLogout));
         return list;
     }

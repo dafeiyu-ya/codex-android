@@ -1,3 +1,5 @@
+import {spawn} from 'node:child_process';
+import {termEnv,killTree} from './terminal.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -75,6 +77,19 @@ function topFiles(p, max = 40) {
 // ── 路由：/api/projects ──
 const CLONING_DIRS = new Set();
 const DELETING_PROJS = new Set();
+function gitClone(url, dest) {
+  return new Promise((resolve, reject) => {
+    // 和面板别处的 git 同口径：不许 ext:: 传输、不跑 fsmonitor；地址前加 --，别被当成选项（v4pro 复核 0.6.10，一致性）
+    const c = spawn("git", ["-c", "protocol.ext.allow=never", "-c", "core.fsmonitor=false", "clone", "--depth", "50", "--", url, dest], { env: { ...termEnv(), GIT_TERMINAL_PROMPT: "0" }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    c.stdout.resume();
+    let err = "";
+    c.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    const t = setTimeout(() => { killTree(c); reject(new Error(tz("克隆超时（5 分钟）"))); }, 5 * 60000);
+    c.on("error", (e) => { clearTimeout(t); reject(e); });
+    c.on("close", (code) => { clearTimeout(t); code === 0 ? resolve() : reject(new Error(err.trim().split("\n").pop() || "git clone " + code)); });
+  });
+}
+
 function freeDir(name) {
   let base = path.join(CFG.workspace, slugName(name)), n = 2;
   while (fs.existsSync(base) || CLONING_DIRS.has(base)) base = path.join(CFG.workspace, slugName(name) + "-" + n++);
@@ -106,8 +121,14 @@ export async function routeProjects(req, res, u, p) {
       if (pathBlocked(dir) || holdsPrivate(dir, { workspace: false })) return sendJson(res, 403, { error: tz("这个目录在应用私有目录里，不能当项目") });
     } else {
       dir = freeDir(name);
-      if (b.mode === 'git') return sendJson(res,409,{error:'当前安装尚未包含 Git 模块'});
-      fs.mkdirSync(dir, {recursive:true});
+      if (b.mode === 'git') {
+        let addr;try{addr=new URL(String(b.url||''));}catch{return sendJson(res,400,{error:'请输入 HTTPS 仓库地址'});}
+        if(addr.protocol!=='https:'||addr.username||addr.password||addr.search||addr.hash)return sendJson(res,400,{error:'仅支持不含凭据的 HTTPS 仓库地址'});
+        if(!process.env.POCKET_NATIVE)return sendJson(res,503,{error:'Git 不可用'});
+        CLONING_DIRS.add(dir);
+        try{await gitClone(addr.href,dir);}catch{return sendJson(res,409,{error:'Git 克隆失败，请检查网络与仓库访问权限'});}
+        finally{CLONING_DIRS.delete(dir);}
+      } else fs.mkdirSync(dir, {recursive:false});
     }
     if (PROJECTS.some((x) => real(x.path) === real(dir))) return sendJson(res, 409, { error: tz("这个目录已经是一个项目了") });
     const instr = String(b.instr || "").trim();

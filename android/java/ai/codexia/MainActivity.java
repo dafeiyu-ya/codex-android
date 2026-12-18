@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
             chooser.setVisibility(View.VISIBLE);chooserScroll.setVisibility(View.VISIBLE);chooserFoot.setVisibility(View.VISIBLE);
             logScroll.setVisibility(View.GONE);bar.setIndeterminate(false);
             TextView info=new TextView(this);info.setTextSize(16);info.setTextColor(ai.codexia.ui.theme.UiPaletteCompat.pal(this,uiDark(),"fg"));
-            info.setText("安装本机工作台\n\n原生界面、网关运行库、Codex CLI 和 Code Mode Host 已随 APK 提供，无需另行下载。\n\n登录由 Codex 处理，提示词和工具结果可能发送至模型服务。本版本仅使用应用内工作区。");
+            info.setText("安装本机工作台\n\nCodex、网关及 Git、Bash、Python、Node 和 7-Zip 基础模块随 APK 安装，无需另行下载。\n\n登录由 Codex 处理，提示词和工具结果可能发送至模型服务。本版本仅使用应用内工作区。");
             chooser.addView(info);
             android.widget.Button install=new android.widget.Button(this);install.setText("开始安装");chooserFoot.addView(install);
             install.setOnClickListener(v->{chooserScroll.setVisibility(View.GONE);chooserFoot.setVisibility(View.GONE);logScroll.setVisibility(View.VISIBLE);bar.setIndeterminate(true);boot();});
@@ -84,11 +84,12 @@ public class MainActivity extends Activity {
         teardownNativeShell(); WorkspaceGateway.detach(this);
         ui.removeCallbacksAndMessages(null); super.onDestroy();
     }
+    private boolean resumed;
     @Override protected void onResume() {
-        super.onResume(); applyLandBars(); FrameRate.apply(this);
+        super.onResume(); resumed=true; WorkspaceGateway.foreground(this,true); applyLandBars(); FrameRate.apply(this);
         if (p0Shell != null) p0Shell.onHostResume();
     }
-    @Override protected void onStop() { if(p0Shell!=null) p0Shell.onHostStop(); super.onStop(); }
+    @Override protected void onStop() { resumed=false; WorkspaceGateway.foreground(this,false);if(p0Shell!=null) p0Shell.onHostStop(); super.onStop(); }
     void refreshAccount() {
         if (p0Shell == null || isDestroyed()) return;
         // Account changes must discard the previous drawer, page cache and live subscriptions.
@@ -384,6 +385,7 @@ public class MainActivity extends Activity {
         root = null; splash = null; splashMark = null; splashStat = null;
         NativeHostBridge.notifyGatewayReady();
         p0Shell.onHostResume();
+        WorkspaceGateway.foreground(this,resumed);
         WorkspaceGateway.onShown(this);
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {

@@ -31,6 +31,19 @@ final class WorkspaceGateway {
     private static volatile String failure="";
     private final CountDownLatch listening=new CountDownLatch(1), connected=new CountDownLatch(1);
     private final Session session;
+    private final ReviewDialogs reviews=new ReviewDialogs();
+    private static boolean visible;
+    static MainActivity visibleActivity(){
+        MainActivity a=screen.get();return visible&&a!=null&&!a.isDestroyed()&&!a.isFinishing()?a:null;
+    }
+    static void foreground(MainActivity a,boolean on){
+        if(a!=screen.get())return;
+        visible=on;
+        WorkspaceGateway g=current;
+        if(g!=null && on)g.reviews.show();
+    }
+    static void undo(MainActivity a){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a);}
+    private String toolsState="";
     private final File workspace;
     private final Env env;
     private volatile Session.View view;
@@ -63,6 +76,7 @@ final class WorkspaceGateway {
     }
     static void onShown(MainActivity a) {
         WorkspaceGateway g=current;
+        if (visible) foreground(a,true);
         if(g!=null && g.view!=null && !g.view.loggedIn && panel==null) account(a);
     }
     static void account(MainActivity a) {
@@ -78,13 +92,13 @@ final class WorkspaceGateway {
         panel.show(g.view);
     }
     static void detach(MainActivity a){
-        if(screen.get()==a){screen.clear();if(panel!=null)panel.close();}
+        if(screen.get()==a){visible=false;if(current!=null)current.reviews.detach();screen.clear();if(panel!=null)panel.close();}
     }
     private WorkspaceGateway(Context app, Consumer<String> progress) {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
         RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
         session=new Session(runtime,true,this::update);
-        session.attach(this::write);
+        session.attach(this::write);session.reviewWith(reviews);
     }
     private void update(Session.View data) {
         Session.View previous=view; view=data;
@@ -94,6 +108,7 @@ final class WorkspaceGateway {
         if(previous!=null && previous.phase==data.phase && previous.status.equals(data.status) && previous.loggedIn==data.loggedIn)return;
         MAIN.post(()->{
             if(current!=this || closing)return;
+            if(previous!=null&&previous.loggedIn&&!data.loggedIn)reviews.clear();
             if(panel!=null)panel.update(data);
             MainActivity owner=screen.get();
             if(previous!=null && previous.loggedIn!=data.loggedIn && owner!=null)owner.refreshAccount();
@@ -102,6 +117,16 @@ final class WorkspaceGateway {
     private void start(Context app) throws Exception {
         Installer.install(app,env);
         progress.accept("✓ 工作台资源和本地网关已校验");
+        progress.accept("安装基础工具包 · Git / Bash / Python / Node…");
+        boolean installed=false;
+        try {
+            Toolchain.install(app,env);installed=true;
+            toolsState="✓ 本机工具包 · Git / Bash / Python / Node / 7-Zip";
+        } catch(Exception missing) {
+            toolsState="! 基础模块不可用 · "+(missing instanceof IOException?Wire.clip(String.valueOf(missing.getMessage()),120):missing.getClass().getSimpleName());
+        }
+        progress.accept(toolsState);
+        session.toolStatus(toolsState);
         byte[] random=new byte[32];new SecureRandom().nextBytes(random);
         StringBuilder key=new StringBuilder();for(byte b:random)key.append(Integer.toHexString((b&255)+256).substring(1));
         NativeHostBridge.resetGatewayBoot();Env.spawnKey=key.toString();
@@ -114,6 +139,12 @@ final class WorkspaceGateway {
         vars.put("HOME",env.home.getPath());vars.put("CCAPP_HOME",env.home.getPath());
         vars.put("CCAPP_RUNTIME",env.files.getPath());vars.put("CCAPP_DATA_DIR",app.getDataDir().getPath());
         vars.put("TMPDIR",app.getCacheDir().getPath());vars.put("PATH","/system/bin");
+        if(installed) {
+            vars.put("POCKET_NATIVE",env.nativeLib);
+            vars.put("CCAPP_7ZZ",new File(env.nativeLib,"libcc7zz.so").getPath());
+            vars.put("CCAPP_PTYHOST",new File(env.nativeLib,"libccptyhost.so").getPath());
+        }
+        vars.put("TZ",java.util.TimeZone.getDefault().getID());
         vars.put("CCAPP_PREFIX",env.usr.getPath());vars.put("CCAPP_WORKSPACE",workspace.getCanonicalPath());
         vars.put("CCAPP_UI_HOST",Env.host());vars.put("CCAPP_SPAWN_KEY","stdin");
         vars.put("CCAPP_FILES_SHA",AppFiles.listSha(app));
@@ -162,5 +193,5 @@ final class WorkspaceGateway {
             }
         }
     }
-    private void close(){closing=true;progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
+    private void close(){closing=true;MAIN.post(reviews::clear);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
 }

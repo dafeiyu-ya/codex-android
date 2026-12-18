@@ -21,11 +21,11 @@ mkdir -p "$out/gen" "$out/resources"
 for d in third_party/androidx/res/*; do aapt2 compile --dir "$d" -o "$out/resources/$(basename "$d").zip"; done
 aapt2 compile --dir android/res -o "$out/res.zip"
 res=${ANDROID_RES:-$jar}
-if [[ -z ${ANDROID_RES:-} && $(uname -m) == aarch64 && -r /usr/share/android-framework-res/framework-res.apk ]]; then
-    res=/usr/share/android-framework-res/framework-res.apk
+if [[ -z ${ANDROID_RES:-} && $(uname -m) == aarch64 && -r cache/android-deps/android34.jar ]]; then
+    res=cache/android-deps/android34.jar
 fi
 extra=androidx.recyclerview:androidx.core:androidx.core.ktx:androidx.customview.poolingcontainer:androidx.annotation.experimental:androidx.lifecycle.runtime:androidx.arch.core
-aapt2 link --manifest android/AndroidManifest.xml -I "$res" -A "$out/assets" -0 otf -0 ttf --auto-add-overlay --java "$out/gen" --extra-packages "$extra" -o "$out/base.apk" "$out/resources/"*.zip "$out/res.zip"
+aapt2 link --manifest android/AndroidManifest.xml -I "$res" -A "$out/assets" -0 otf -0 ttf -0 zip --auto-add-overlay --java "$out/gen" --extra-packages "$extra" -o "$out/base.apk" "$out/resources/"*.zip "$out/res.zip"
 bash scripts/compile.sh "$jar"
 find "$out/classes" -name '*.class' > "$out/classlist"
 d8 --release --min-api 28 --lib "$jar" --output "$out/dex" @"$out/classlist" third_party/androidx/jars/*.jar

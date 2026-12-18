@@ -13,8 +13,12 @@ final class CodexTurn {
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
+    final boolean scheduled;
+    private final org.json.JSONArray attachments;
+    private final org.json.JSONArray prepared=new org.json.JSONArray();
     boolean cancelled;
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
+        scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
     }
@@ -27,6 +31,12 @@ final class CodexTurn {
     private void delta(String text) { if(!text.isEmpty())out.accept(obj("op","delta","id",id,"text",text)); }
     void event(String method, JSONObject params) {
         if(ended)return;
+        if(method.equals("thread/tokenUsage/updated")) {
+            JSONObject usage=params.optJSONObject("tokenUsage");
+            if(usage!=null) out.accept(obj("op","tokens","id",id,"last",counts(usage.optJSONObject("last")),
+                    "total",counts(usage.optJSONObject("total")),"window",usage.optLong("modelContextWindow",0)));
+            return;
+        }
         if(method.equals("item/agentMessage/delta")) {
             String key=params.optString("itemId"), text=params.optString("delta");
             StringBuilder buf=streamed.get(key);
@@ -51,9 +61,37 @@ final class CodexTurn {
         out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",state,
             "failed",state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true)));
     }
+    private static JSONObject counts(JSONObject j) {
+        return j==null?null:obj("inputTokens",j.optLong("inputTokens"),"outputTokens",j.optLong("outputTokens"),
+            "cachedInputTokens",j.optLong("cachedInputTokens"),"totalTokens",j.optLong("totalTokens"));
+    }
+    /** Only files explicitly picked in the composer. Never interpret @paths in free-form prompts. */
+    void prepareAttachments(java.nio.file.Path root) throws Exception {
+        if(attachments==null || attachments.length()==0)return;
+        if(scheduled || attachments.length()>8)throw new java.io.IOException("invalid attachment count");
+        long bytes=0;
+        for(int i=0;i<attachments.length();i++){
+            java.nio.file.Path path=java.nio.file.Paths.get(attachments.getString(i));
+            if(!path.isAbsolute() || !path.startsWith(root))throw new java.io.IOException("invalid attachment");
+            String rel=root.relativize(path).toString();
+            java.nio.file.Path f=WorkspaceFiles.resolve(root,rel,false);
+            if(!f.equals(path)||!java.nio.file.Files.isRegularFile(f,WorkspaceFiles.NO))throw new java.io.IOException("invalid attachment");
+            long length=java.nio.file.Files.size(f);bytes+=length;
+            if(length>8*1024*1024 || bytes>12*1024*1024)throw new java.io.IOException("too large");
+            if(f.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*[.](png|jpe?g|webp|gif)")) {
+                if(!f.toRealPath().equals(f)||((Number)java.nio.file.Files.getAttribute(f,"unix:nlink",WorkspaceFiles.NO)).intValue()!=1)
+                    throw new java.io.IOException("invalid image");
+                prepared.put(obj("type","localImage","path",f.toString()));
+            } else {
+                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f));
+                prepared.put(obj("type","text","text","User-selected text file: "+rel+"\n"+text));
+            }
+        }
+    }
     JSONObject prompt(String current) {
         JSONObject p=Wire.prompt(current,text);
         try {
+            for(int i=0;i<prepared.length();i++)p.getJSONArray("input").put(prepared.get(i));
             if(model.matches("[A-Za-z0-9_.:/-]{1,120}"))p.put("model",model);
             if(effort.matches("none|minimal|low|medium|high|xhigh"))p.put("effort",effort);
         } catch(org.json.JSONException ex) { throw new IllegalArgumentException(ex); }

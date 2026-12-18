@@ -57,6 +57,12 @@ final class Session implements Closeable {
     private boolean loggedIn, shell, hostReady, dirty, stopPending;
     private int nextId, generation;
     private long turnSerial;
+    private ProjectReview.Ui reviewUi;
+    private ProjectReview review;
+    void reviewWith(ProjectReview.Ui ui){reviewUi=ui;}
+    private void endReview(boolean success,boolean reject){
+        ProjectReview prev=review;review=null;if(prev!=null)prev.close(success,reject);
+    }
     private SampleRead sample;
     private CodexTurn workspace;
     private String accountScope="", boundDir="";
@@ -69,7 +75,19 @@ final class Session implements Closeable {
     }
     private Process proc;
     private BufferedWriter input;
+    private String toolStatus="";
+    void toolStatus(String status){toolStatus=status;}
     private LocalDnsTunnel tunnel;
+    private boolean browserAfterRestart;
+    void changeNetwork(boolean localDns, boolean freshLogin) {
+        action(()->{
+            if((phase!=Phase.READY && phase!=Phase.FAILED)||workspace!=null)return;
+            browserAfterRestart=freshLogin&&!loggedIn;
+            step(Phase.STARTING,"正在切换 Codex 网络…");
+            shutdown();
+            start(localDns);
+        });
+    }
     private volatile boolean closed;
 
     Session(RuntimeFiles files, boolean android, Consumer<View> observer) {
@@ -101,6 +119,7 @@ final class Session implements Closeable {
             diag.setLength(0); history.setLength(0); items.clear();
             loggedIn = shell = hostReady = false; code = login = thread = turn = model = "";
             log("Pocket CLI " + Pins.APP_VERSION + "    /    ARM64");
+            if(!toolStatus.isEmpty())log(toolStatus);
             step(Phase.STARTING, "检查官方程序的 SHA-256…");
             files.prepare();
             log("✓ CLI + bwrap · SHA-256 匹配");
@@ -118,7 +137,7 @@ final class Session implements Closeable {
             ProcessBuilder pb = files.command("app-server", "--stdio");
             if (localDns) {
                 tunnel = new LocalDnsTunnel();
-                pb.environment().put("HTTPS_PROXY", tunnel.endpoint());
+                tunnel.apply(pb.environment());
                 log("网络 · 已启用本机 CONNECT（仅指定域名）");
             } else log("网络 · 直连");
             step(Phase.STARTING, "连接本地 App Server…");
@@ -206,7 +225,14 @@ final class Session implements Closeable {
         }
         if (msg.has("id")) {
             if ("item/tool/call".equals(method)) {
-                readSample(msg.get("id"), msg.optJSONObject("params"));
+                JSONObject q=msg.optJSONObject("params");
+                Object requestId=msg.get("id");
+                if(q!=null&&WorkspaceFiles.supports(q.optString("tool"))) {
+                    if(review!=null && phase==Phase.RUNNING && !stopPending && workspace!=null && loggedIn
+                            && !turn.isEmpty() && turn.equals(q.optString("turnId")) && thread.equals(q.optString("threadId")))
+                        review.handle(requestId,q);
+                    else send(WorkspaceFiles.reply(requestId,false,"No active user-approved workspace turn"));
+                }else readSample(requestId,q);
                 return;
             }
             send(Wire.refuse(method, msg.get("id")));
@@ -226,6 +252,20 @@ final class Session implements Closeable {
                 log("✓ " + loginMode.label + " · account/login/completed");
                 clearLogin();
                 step(Phase.STARTING, "更新账号状态…"); readAccount();
+            }
+            return;
+        }
+        if (method.equals("account/rateLimits/updated") && loggedIn && relay!=null) {
+            JSONObject r=params.optJSONObject("rateLimits");
+            if(r!=null){
+                JSONObject limits=obj("at",System.currentTimeMillis());
+                for(String name:new String[]{"primary","secondary"}) {
+                    JSONObject w=r.optJSONObject(name);if(w==null||w.isNull("usedPercent"))continue;
+                    int mins=w.optInt("windowDurationMins");if(mins!=300&&mins!=10080)continue;
+                    double percent=w.optDouble("usedPercent",-1);if(percent<0||percent>100)continue;
+                    limits.put(mins==300?"fiveHour":"sevenDay",obj("used",percent,"remaining",100-percent,"resetsAt",w.optLong("resetsAt",0)));
+                }
+                if(limits.length()>1)relay.accept(obj("op","limits","limits",limits));
             }
             return;
         }
@@ -306,6 +346,10 @@ final class Session implements Closeable {
             model = Wire.clip(r.optString("model"), 48);
             log("✓ thread/start · 临时只读 / 不自动批准");
             step(Phase.READY, loggedIn ? "已连接，可以发送" : "已连接，请登录 ChatGPT");
+            if (browserAfterRestart) {
+                browserAfterRestart=false;
+                if (!loggedIn) login(LoginMethod.BROWSER);
+            }
             if(relay!=null && loggedIn) {
                 final String scope=accountScope;
                 rpc("model/list",obj("limit",100), (reply,error)->{
@@ -333,9 +377,11 @@ final class Session implements Closeable {
         LoginFailure failure = LoginFailure.analyze(raw, loginMode == LoginMethod.BROWSER, starting);
         log("! " + loginMode.label + " · account/login/" + (starting ? "start" : "completed")
                 + " · " + failure.summary() + rpcCode);
+        if (tunnel!=null) log("本机 DNS · " + tunnel.status());
         log("诊断时间 · " + java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         clearLogin();
         loginHelp = failure.help;
+        if (tunnel != null) loginHelp += "\n本机 DNS · " + tunnel.status();
         step(Phase.READY, failure.summary());
     }
     void login(LoginMethod mode) {
@@ -400,6 +446,8 @@ final class Session implements Closeable {
                     || (!next.thread.isEmpty()&&!next.thread.matches("[A-Za-z0-9_-]{8,128}"))) {
                 next.complete("会话目录或线程标识无效","",false);return;
             }
+            try {next.prepareAttachments(root.getCanonicalFile().toPath());}
+            catch(Exception unavailable){next.complete("附件无法读取：仅支持工作区内的 UTF-8 文本（64 KiB）或图片（8 MiB）","",false);return;}
             workspace=next;
             if(!next.thread.isEmpty() && next.thread.equals(thread) && cwd.equals(boundDir)) { dispatch(next.text); return; }
             step(Phase.STARTING,"切换 Codex 线程…");
@@ -413,12 +461,15 @@ final class Session implements Closeable {
     private void openWorkspace(CodexTurn next) throws Exception {
         if(next.cancelled){rejectWorkspace("已停止");return;}
         boolean resume=!next.thread.isEmpty();
-        JSONObject params=Wire.start(next.cwd,shell);
-        if(!hostReady)params.remove("dynamicTools");
+        JSONObject params=Wire.start(next.cwd,shell&&!next.scheduled);
+        if(!hostReady||next.scheduled)params.remove("dynamicTools");
         if(resume){
             params.remove("ephemeral");params.remove("dynamicTools");
             params.put("threadId",next.thread).put("excludeTurns",true);
-        } else params.put("ephemeral",false);
+        } else {
+            params.put("ephemeral",false);
+            if(!next.scheduled && hostReady && reviewUi!=null) WorkspaceFiles.register(params.getJSONArray("dynamicTools"));
+        }
         rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
             if(e!=null){rejectWorkspace((resume?"无法恢复原线程：":"无法新建线程：")+e);return;}
             String actual=Wire.checkedThread(r,next.cwd,false);
@@ -439,12 +490,17 @@ final class Session implements Closeable {
         action(()->{if(phase==Phase.READY && loggedIn && !text.trim().isEmpty() && text.length()<=12000)dispatch(text);});
     }
     private void dispatch(String text) throws Exception {
-            if (text.contains(SampleRead.NAME)) {
+            if ((workspace==null||!workspace.scheduled) && text.contains(SampleRead.NAME)) {
                 if (!hostReady) {
                     rejectWorkspace("Code Mode Host 不可用，未发送测试请求"); return;
                 }
                 try { sample = new SampleRead(files.cwd); }
                 catch (IOException unavailable) { rejectWorkspace("无法创建测试文件，未发送消息"); return; }
+            }
+            if(workspace!=null && !workspace.scheduled && reviewUi!=null && hostReady) {
+                review=new ProjectReview(workspace.cwd,reviewUi,r->action(r::run),message->{
+                    try {send(message);}catch(IOException ex){fail("文件请求连接已断开");}
+                });
             }
             items.clear(); history.append("你\n").append(text).append("\n\nCodex\n");
             turn = ""; stopPending = false; final long serial = ++turnSerial;
@@ -463,6 +519,7 @@ final class Session implements Closeable {
     void stop() {
         action(() -> {
             if (!inTurn() || stopPending) return;
+            endReview(false,true);
             stopPending = true; step(Phase.STOPPING, "正在停止…");
             if (!turn.isEmpty()) interrupt();
         });
@@ -475,6 +532,7 @@ final class Session implements Closeable {
         loop.schedule(() -> { if (serial == turnSerial && phase == Phase.STOPPING) fail("中断超时，已关闭进程"); }, 12, TimeUnit.SECONDS);
     }
     private void finish(String state) {
+        endReview(!stopPending && (state.equals("已完成")||state.equals("读文件验证通过")),false);
         if(workspace!=null) {
             boolean stopped=state.equals("已停止");
             boolean ok=state.equals("已完成")||state.equals("读文件验证通过");
@@ -497,11 +555,13 @@ final class Session implements Closeable {
         step(Phase.READY, state);
     }
     private void fail(String reason) {
+        browserAfterRestart=false;
         log("× " + status + " / " + reason);
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
         if(workspace!=null){workspace.complete("Codex 已断开","",true);workspace=null;}
+        endReview(false,false);
         accountScope=boundDir="";models=new org.json.JSONArray();
         ++generation; ++turnSerial; hostReady = false; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);

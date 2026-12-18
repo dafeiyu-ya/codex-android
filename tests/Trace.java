@@ -105,7 +105,26 @@ public final class Trace {
                 if(i==2&&original.equals(bound))throw new AssertionError("cross-session reuse");
                 if(i==3&&!original.equals(bound))throw new AssertionError("resume failed");
             }
+            java.util.concurrent.LinkedBlockingQueue<WorkspaceFiles.Change> previews=new java.util.concurrent.LinkedBlockingQueue<>();
+            s.reviewWith(new ProjectReview.Ui(){
+                public void ask(String t,String d,java.util.function.Consumer<Boolean> cb){cb.accept(true);}
+                public void cancel(){}
+                public void preview(java.util.List<WorkspaceFiles.Change> changes){previews.addAll(changes);}
+            });
+            java.nio.file.Files.writeString(dir.toPath().resolve("trial.txt"),"old input");
+            s.workspaceTurn(Wire.obj("id","edit","thread","","cwd",dir.getPath(),"message","document-fixture"),dir);
+            until(v->v.phase==Session.Phase.SENDING);ready();
+            WorkspaceFiles.Change proposal=previews.poll(3,TimeUnit.SECONDS);
+            if(proposal==null || !proposal.after.equals("new input")|| !java.nio.file.Files.readString(dir.toPath().resolve("trial.txt")).equals("old input"))throw new AssertionError("workspace proposal");
+            s.workspaceTurn(Wire.obj("id","schedule","thread","","cwd",dir.getPath(),"message","relay-check:auto","scheduled",true),dir);
+            until(v->v.phase==Session.Phase.SENDING);ready();
+            System.out.println("PASS: signed workspace bridge callbacks, deferred edit preview and scheduled isolation");
             if(wire.toString().contains("authUrl")||wire.toString().contains("TEST-1234"))throw new AssertionError("login leaked to gateway");
+            s.logout();ready();s.changeNetwork(true,true);
+            Session.View fresh=until(v->v.phase==Session.Phase.AUTH);
+            if(!fresh.diagnostics.contains("CONNECT")||fresh.authUrl.isEmpty()||fresh.loggedIn)throw new AssertionError("fresh login after switch");
+            s.cancelLogin();ready();s.changeNetwork(false,false);until(v->v.phase==Session.Phase.STARTING);if(!ready().diagnostics.contains("直连"))throw new AssertionError("go direct");
+            System.out.println("PASS: explicit network restart, fresh authorization, no token replay");
             System.out.println("PASS: Java client → workspace stream, A/B/A thread switching, no auth secrets on UI bus");
             System.out.println("PASS: synthetic file-tool exchange, offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
         }

@@ -4,6 +4,6 @@ files, projects, settings and other components adapted from hachimia (17df072):
 Copyright 2026 Buddy-Further / greyoak111 and contributors. Apache-2.0.
 Modifications include an independent package/prefix and a Codex-only agent and session path.
 OpenAI Codex 0.178.0, its Code Mode Host and bwrap are unmodified official executables.
-The bundled Termux gateway runtime is separately hash verified and prefix relocated.
+The bundled Termux runtime and development tools come from the separately verified base module; only their fixed Android prefixes are relocated. The manual PTY and archive integrations are adapted from the original Android workspace. See licenses/7zip and licenses/workbench, and the tool archive share/doc, for additional notices.
 See assets/licenses in the APK for software notices including the upstream baseline notice,
 which describes the original project and is not a list of enabled features of this build.

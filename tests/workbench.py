@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder:
     bind='127.0.0.1'
     with socket.socket() as sock:
         sock.bind((bind,0));port=sock.getsockname()[1]
-    env=dict(PATH=os.environ['PATH'],HOME=str(home),CCAPP_HOME=str(home),CCAPP_WORKSPACE=str(workspace),CCAPP_UI_HOST=bind,
+    env=dict(POCKET_FIXTURE='1',PATH=os.environ['PATH'],HOME=str(home),CCAPP_HOME=str(home),CCAPP_WORKSPACE=str(workspace),CCAPP_UI_HOST=bind,
              CCAPP_DATA_DIR=str(data),CCAPP_PREFIX=str(data/'files/usr'),CCAPP_RUNTIME=str(data/'files'),CCAPP_SPAWN_KEY='stdin',
              CCAPP_FILES_SHA=hashlib.sha256((app/'FILES').read_bytes()).hexdigest())
     p=subprocess.Popen(['node','--input-type=module','-e',(app/'boot.mjs').read_text(),str(app),str(port)],cwd=app,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as folder:
         ts=str(int(time.time()*1000));nonce=secrets.token_hex(16);digest=sha(b)
         sig=mac(token,':'.join(['sig2',boot,bind,method,ts,nonce,digest,url]));headers={'X-CC-Sig':ts+'.'+nonce+'.'+sig,'X-CC-Body':digest,'X-CC-Lang':'zh'}
         c.request(method,url,b if body is not None else None,headers);r=c.getresponse()
-        if url.startswith('/api/native/events') and r.status==200:return c,r
+        if (url.startswith('/api/native/events') or url.endswith('/stream')) and r.status==200:return c,r
         raw=r.read();c.close();assert r.status==expect,(url,r.status,raw[:180]);return json.loads(raw)
     def frame():
         while True:
@@ -56,12 +56,35 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/file/save?path='+url+'&mtime='+str(f['mtime']),b'new text')['ok'];assert target.read_text()=='new text'
         api('/api/file/save?path='+url+'&mtime=1',b'outdated',expect=409)
         assert target.read_text()=='new text'
+        # Third-party credentials, real projects and the Android Shell are not used in this test.
+        api('/api/git/status?dir='+quote(str(home)),expect=403)
+        repo=api('/api/git/init',dict(dir=project['path']))
+        assert repo['ok'] and Path(project['path'],'.git').is_dir()
+        git=api('/api/git/status?dir='+quote(project['path']))
+        assert git.get('root')==project['path'] and len(git['files'])>=1,git
+        arc=Path(project['path'])/'read.zip'
+        with zipfile.ZipFile(arc,'w') as z:z.writestr('document.txt','hello')
+        assert api('/api/arc/list',dict(path=str(arc)))['count']==1
+        assert api('/api/term/list')['available']
+        term=api('/api/term/new',dict(cwd=project['path'],cols=90,rows=32))['term']['id']
+        assert api('/api/term/'+term+'/resize',dict(cols=80,rows=26))['ok']
+        assert api('/api/term/'+term+'/in',b'echo WORKBENCH_PTY_TEST\n')['ok']
+        time.sleep(.6)
+        assert api('/api/term/list')['terms'][0]['alive']
+        tc,stream=api('/api/term/'+term+'/stream');content=frame()['data']
+        while 'WORKBENCH_PTY_TEST' not in content:content+=str(frame())
+        stream.close();tc.close()
+        assert api('/api/term/'+term+'/kill',{})['ok']
+        print('PASS Git init/status, private path denial, ZIP directory and PTY API')
         print('PASS original project creation, editor save, conflict rejection, private path block')
         client,stream=api('/api/native/events');assert frame()['type']=='hello';assert frame()['type']=='sync'
-        body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1')
-        rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'];sid=cmd['sid']
+        api('/api/chat',dict(message='secret',attachments=[str(home/'.gateway-token')]),expect=400)
+        body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1',attachments=[str(target)])
+        rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'] and cmd['attachments']==[str(target)];sid=cmd['sid']
         assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model='test'))
         write(dict(op='delta',id=rid,text='## Title\n\n中文 **test**\n\n```js\nconst x=1;\n```'))
+        counts=dict(inputTokens=10,outputTokens=6,cachedInputTokens=3,totalTokens=16)
+        for repeat in range(2):write(dict(op='tokens',id=rid,total=counts,last=counts,window=100000))
         time.sleep(.13);live=api('/api/native/session/'+sid);assert live['blocks'] and live['liveRunId']==rid
         write(dict(op='end',id=rid,note='校验通过'));evs=[]
         for _ in range(40):
@@ -71,6 +94,10 @@ with tempfile.TemporaryDirectory() as folder:
         stream.close();client.close();time.sleep(.05)
         page=api('/api/native/session/'+sid);assert not page['liveRunId'];assert '中文' in str(page['blocks']);assert 'code' in str(page['blocks']);assert 'Codex' in str(page['blocks'])
         assert api('/api/sessions')['sessions'][0]['id']==sid
+        stats=next(iter(api('/api/usage')['quarters'].values()))
+        assert stats['i']==10 and stats['o']==6 and stats['c']==3 and stats['m']==1
+        assert page['lastRunOutputTokens']==6 and page['contextWindow']==100000
+        print('PASS: duplicate Codex token events counted once, session context restored')
         assert api('/api/sessions/search?q=Title')['results'][0]['id']==sid
         bm=api('/api/bookmarks',dict(session=sid,role='assistant',head='## Title',para=0,excerpt='Title'))['item']
         assert api('/api/bookmarks')['items'][0]['id']==bm['id']
@@ -84,6 +111,20 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='identity',scope='b'*64,ready=True,loggedIn=True));time.sleep(.06);assert not api('/api/sessions')['sessions'];api('/api/native/session/'+sid,expect=404)
         write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True));time.sleep(.06)
         assert api('/api/sessions')['sessions'][0]['title']=='renamed'
+        assert api('/api/sched')['allowLogin'] is False
+        freq={'kind':'cron','cron':'0 11 * * 1-5'}
+        assert len(api('/api/sched/preview',dict(freq=freq))['next'])==2
+        t=api('/api/sched',dict(name='test',prompt='local fixture',freq=freq,perm='ro'))['task']
+        target='/api/sched/'+t['id']
+        api(target+'/run',{},expect=409)
+        api('/api/sched/allow-login',dict(on=True),method='PUT')
+        taskrun=api(target+'/run',dict(trial=True))['id']; cmd=recv();assert cmd['id']==taskrun and cmd['scheduled']
+        write(dict(op='end',id=taskrun));time.sleep(.06)
+        assert api(target)['runs'][0]['st']=='ok'
+        assert api(target+'/pause',dict(mode='1d'))['task']['pausedUntil']>0
+        assert not api('/api/sched/allow-login',dict(on=False),method='PUT')['allowLogin']
+        api(target,method='DELETE');assert not api('/api/sched')['tasks']
+        print('PASS scheduler: opt-in, cron, trial dispatch, record, pause, revocation and removal')
         print('PASS native SSE, live + final Markdown, idempotency, abort, session search, bookmarks, account-scoped history reload')
     finally:
         p.stdin.close()

@@ -9,6 +9,10 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.UnknownHostException;
+import java.net.SocketTimeoutException;
+import java.util.ArrayDeque;
+import java.util.Map;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -23,6 +27,12 @@ final class LocalDnsTunnel implements Closeable {
     private final Semaphore slots = new Semaphore(8);
     private final Set<Socket> active = ConcurrentHashMap.newKeySet();
     private final String password;
+    private volatile String state="尚无连接";
+    String status(){return state;}
+    void apply(Map<String,String> env) {
+        env.put("HTTPS_PROXY",endpoint());env.put("https_proxy",endpoint());
+        env.put("NO_PROXY","localhost,127.0.0.1,::1");env.put("no_proxy",env.get("NO_PROXY"));
+    }
     private final byte[] authorization;
     LocalDnsTunnel() throws IOException {
         byte[] secret = new byte[32]; new SecureRandom().nextBytes(secret);
@@ -58,33 +68,67 @@ final class LocalDnsTunnel implements Closeable {
         }
         return null;
     }
+    interface Dial { Socket connect(InetAddress address,int timeout) throws IOException; }
+    static Socket connectPublic(InetAddress[] answers, Dial dial) throws IOException {
+        ArrayDeque<InetAddress> v4=new ArrayDeque<>(), v6=new ArrayDeque<>();
+        for(InetAddress a:answers) {
+            byte[] bytes=a.getAddress();
+            if(a.isAnyLocalAddress() || a.isLinkLocalAddress() || a.isLoopbackAddress() || a.isMulticastAddress()
+                    || a.isSiteLocalAddress() || (bytes.length==16 && (bytes[0]&254)==252)
+                    || (bytes.length==4 && (bytes[0]==0 || (bytes[0]&255)>=224
+                    || (bytes[0]==100 && (bytes[1]&192)==64))))continue;
+            (bytes.length==4?v4:v6).add(a);
+        }
+        if(v4.isEmpty() && v6.isEmpty())throw new UnknownHostException("no public address");
+        boolean ipv6=answers[0].getAddress().length==16;
+        IOException last=new SocketTimeoutException();
+        long deadline=System.nanoTime()+8_000_000_000L;
+        while(!v4.isEmpty()||!v6.isEmpty()) {
+            int left=(int)((deadline-System.nanoTime())/1_000_000L);
+            if(left<=0)break;
+            InetAddress address=(v4.isEmpty() || (ipv6&&!v6.isEmpty())) ? v6.remove() : v4.remove();
+            ipv6=!ipv6;
+            try {return dial.connect(address,v4.isEmpty()&&v6.isEmpty()?left:Math.min(1800,left));}
+            catch(IOException e){last=e;}
+        }
+        throw last;
+    }
+    private Socket connect(InetAddress a,int timeout) throws IOException {
+        Socket s=new Socket();active.add(s);
+        try {
+            if(listener.isClosed())throw new IOException("closed");
+            s.connect(new InetSocketAddress(a,443),timeout);return s;
+        }catch(IOException|RuntimeException e){active.remove(s);dispose(s);throw e;}
+    }
     private void serve(Socket client) {
-        Socket remote = new Socket(); active.add(remote);
-        try (Socket c = client; Socket upstream = remote) {
-            if (listener.isClosed()) return;
+        Socket remote=null;
+        try(Socket c=client){
+            if(listener.isClosed())return;
             c.setSoTimeout(3500);
-            InputStream input = c.getInputStream();
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            int tail = 0;
-            while (tail != 0x0d0a0d0a) {
-                int b = input.read();
-                if (b < 0 || buf.size() > 4096) return;
-                buf.write(b); tail = (tail << 8) | b;
+            InputStream input=c.getInputStream();
+            ByteArrayOutputStream buf=new ByteArrayOutputStream();
+            int tail=0;
+            while(tail!=0x0d0a0d0a) {
+                int b=input.read();if(b<0||buf.size()>4096)return;
+                buf.write(b);tail=(tail<<8)|b;
             }
-            String host = allowed(buf.toString("US-ASCII"), authorization);
-            if (host == null) { c.getOutputStream().write(ascii("HTTP/1.1 403 Forbidden\r\n\r\n")); return; }
-            for (InetAddress a : InetAddress.getAllByName(host)) {
-                if (a.isAnyLocalAddress() || a.isLinkLocalAddress() || a.isLoopbackAddress() || a.isMulticastAddress()
-                        || a.isSiteLocalAddress() || (a.getAddress().length == 16 && (a.getAddress()[0] & 0xfe) == 0xfc)) continue;
-                upstream.connect(new InetSocketAddress(a,443), 12000); break;
+            String host=allowed(buf.toString("US-ASCII"),authorization);
+            if(host==null){c.getOutputStream().write(ascii("HTTP/1.1 403 Forbidden\r\n\r\n"));return;}
+            try {
+                state="正在解析";
+                remote=connectPublic(InetAddress.getAllByName(host),this::connect);
+            }catch(IOException | SecurityException ex){
+                state=ex instanceof UnknownHostException?"系统未返回可用的公网地址":ex instanceof SocketTimeoutException?"TCP 建连超时":"TCP 建连失败";
+                c.getOutputStream().write(ascii("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"));return;
             }
-            if (!upstream.isConnected()) return;
-            c.setSoTimeout(300000); upstream.setSoTimeout(300000);
+            Socket upstream=remote;
+            state="TCP 已连接，TLS 由 Codex 验证";
+            c.setSoTimeout(300000);upstream.setSoTimeout(300000);
             c.getOutputStream().write(ascii("HTTP/1.1 200 Connection Established\r\n\r\n"));
-            new Thread(() -> copy(c, upstream), "dns-send").start();
-            copy(upstream, c);
-        } catch (IOException ignored) { /* The CLI owns retries and TLS error reporting. */ }
-        finally { active.remove(client); active.remove(remote); slots.release(); }
+            new Thread(()->copy(c,upstream),"dns-send").start();
+            copy(upstream,c);
+        }catch(IOException ignored){ /* disconnect */ }
+        finally{if(remote!=null){dispose(remote);active.remove(remote);}active.remove(client);slots.release();}
     }
     private static void copy(Socket source, Socket target) {
         try {

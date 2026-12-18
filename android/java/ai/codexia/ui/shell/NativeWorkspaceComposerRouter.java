@@ -92,6 +92,10 @@ final class NativeWorkspaceComposerRouter {
             composer.draftStore().dropLost(host.currentSessionId(), idem);
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;
         }
+        if("/undo".equals(typed)) {
+            ai.codexia.NativeHostBridge.undoCodex(act);
+            if(onAccepted!=null)onAccepted.run();return;
+        }
         Matcher loginMatch = LOGIN_CMD_RE.matcher(typed);
         if (loginMatch.matches()) {
             String sid = host.currentSessionId();
@@ -122,6 +126,8 @@ final class NativeWorkspaceComposerRouter {
         drawerCtrl.markUserActed();
         final String ownerToken = composer.captureOwnerTokenFor(host.currentSessionId());
         final String fullMsg = ComposerTextUtil.composeSendText(typed, atts);
+        final List<String> paths = new ArrayList<>();
+        if(atts!=null)for(ComposerModels.AttachmentItem a:atts)if(a!=null&&!a.path().isEmpty())paths.add(a.path());
         final long sendGen = chatView.controller().store().getState().viewGen();
         final String cid = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         if (host.currentSessionId().isEmpty() && chatView.controller().trackedRunId().isEmpty()) {
@@ -141,7 +147,7 @@ final class NativeWorkspaceComposerRouter {
                 final String projectId = metaSync.pendingProjectIdForSend(liveSid);
                 io.execute(() -> {
                     NativeActionClient.SendResult res = NativeActionClient.sendChat(
-                        act, fullMsg, idem, liveSid, liveFollow, pinSnap, cid, mode, projectId);
+                        act, fullMsg, idem, liveSid, liveFollow, pinSnap, cid, mode, projectId, paths);
                     ui.post(() -> {
                         if (host.isDestroyed()) { notifyFailed.run(); onUiDone.accept(false); return; }
                         boolean sameGen = chatView.controller().store().getState().viewGen() == sendGen;

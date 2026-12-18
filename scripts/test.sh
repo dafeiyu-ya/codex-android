@@ -10,7 +10,8 @@ src=android/java/ai/codexia
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
 fi
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,SampleRead,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java tests/DocumentChecks.java
+java -cp "$d:$json" ai.codexia.DocumentChecks "$d"
 args=()
 if [[ ${1:-} == --live ]]; then
     [[ $(uname -m) == aarch64 ]] || { echo 'The live test requires Linux aarch64.' >&2; exit 1; }
@@ -40,14 +41,17 @@ PYAPK
 fi
 java -cp "$d:$json" ai.codexia.Checks "${args[@]}"
 mkdir -p "$d/trace"
-javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
+javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
 java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" ai.codexia.Trace
 
 if [[ ${1:-} == --live ]]; then
+    timeout 35 python3 tests/connect_contract.py "$d/lib/libcodex.so"
     timeout 60 python3 tests/host_roundtrip.py "$d/lib/libcodex.so"
 fi
 
 if [[ -n ${2:-} && ${1:-} == --live ]]; then
+    javac --release 17 -encoding UTF-8 -cp "out/work/classes:$json:${ANDROID_JAR:-}" -d "$d" tests/InstallContract.java
+    java -cp "$d:out/work/classes:$json:${ANDROID_JAR:-}" ai.codexia.InstallContract "$2" "$d"
     FRAME_OUT="$d/frames.ndjson" timeout 30 python3 tests/workbench.py "$2"
     javac --release 17 -encoding UTF-8 -cp out/work/classes -d "$d" tests/NativeRenderContract.java
     java -cp "$d:out/work/classes" NativeRenderContract "$d/frames.ndjson"

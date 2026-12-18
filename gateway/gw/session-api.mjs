@@ -30,7 +30,7 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/notices')return ok({items:[]});
   if(get && p==='/api/app/upd_status')return ok({items:[],updates:0});
   if(get && p==='/api/providers')return ok({active:'codex',configFound:true,providers:[provider]});
-  if(get && p==='/api/login/status')return ok({loggedIn:identity.loggedIn,authMethod:identity.loggedIn?'chatgpt':'none',loginMode:true});
+  if(get && p==='/api/login/status')return ok({loggedIn:identity.loggedIn,authMethod:identity.loggedIn?'chatgpt':'none',loginMode:true,limits:identity.limits||undefined});
   if(get && p==='/api/models') {
     const currentSession=getSession(u.searchParams.get('sid'));
     const current=currentSession?.model||u.searchParams.get('model')||model;
@@ -40,7 +40,7 @@ export async function routeSessionApi(req,res,u,p){
       providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
-  if(get && p==='/api/capabilities')return ok({workspace:CFG.workspace,provider:'codex',model,loggedIn:identity.loggedIn,slashCommands:['/login','/new','/rename'].map(name=>({name:name.slice(1)}))});
+  if(get && p==='/api/capabilities')return ok({workspace:CFG.workspace,provider:'codex',model,loggedIn:identity.loggedIn,slashCommands:['/login','/new','/rename','/undo'].map(name=>({name:name.slice(1)}))});
   if(get && p==='/api/app/status')return ok({items:[]});
   if(get && p==='/api/settings')return ok({...settings,provider:'codex',model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace});
   if(get && p==='/api/safe-mode')return ok({on:false});
