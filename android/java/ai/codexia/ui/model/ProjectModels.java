@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public final class ProjectModels {
     public static final List<String> DEFAULT_COLORS = List.of("#c96442", "#2f6aa8", "#3d7a2a", "#8a5cb8", "#b08a2e", "#2f8a8a", "#b0506e", "#6b7280");
     public static final List<String> DEFAULT_EFFORT_LEVELS = List.of("low", "medium", "high", "xhigh");
-    public static final List<String> PERM_MODES = List.of("default");
+    public static final List<String> PERM_MODES = DocumentModes.ALL;
     private static final Pattern HEX_COLOR_RE = Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final Pattern SLUG_BAD_RE = Pattern.compile("[^a-z0-9\\u4e00-\\u9fa5._-]+");
     private static final Pattern SLUG_EDGE_RE = Pattern.compile("^-+|-+$");
@@ -256,6 +256,7 @@ public final class ProjectModels {
         return String.format(Locale.ROOT, "%.2f GB", bytes / 1_073_741_824.0);
     }
     public static String permShortKey(String perm) {
+        if(perm!=null&&DocumentModes.ALL.contains(perm))return DocumentModes.title(perm);
         return switch (perm == null ? "" : perm) {
             case "default" -> "问我"; case "acceptEdits" -> "接受编辑"; case "plan" -> "计划";
             case "auto" -> "自动"; case "dontAsk" -> "不问就拒"; case "bypassPermissions" -> "全部放行"; default -> UiBlock.safe(perm);

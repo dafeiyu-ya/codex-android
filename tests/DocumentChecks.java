@@ -12,9 +12,9 @@ import static ai.codexia.Wire.obj;
 /** Offline, no providers, credentials, real projects or API traffic. */
 final class DocumentChecks {
     static class Dialogs implements ProjectReview.Ui {
-        Consumer<Boolean> answer;
+        Consumer<Boolean> answer;int asks;
         List<WorkspaceFiles.Change> previews=List.of();
-        public void ask(String title,String detail,Consumer<Boolean> cb){answer=cb;}
+        public void ask(String title,String detail,Consumer<Boolean> cb){asks++;answer=cb;}
         public void cancel(){answer=null;}
         public void preview(List<WorkspaceFiles.Change> edits){previews=edits;}
     }
@@ -79,6 +79,44 @@ final class DocumentChecks {
         Files.delete(root.resolve("one/two/a.py"));Files.delete(root.resolve("one/two"));Files.delete(root.resolve("one"));
         WorkspaceFiles.saveAll(fileUi.previews);check(Files.readString(root.resolve("one/two/a.py")).equals("text"),"nested file");
         WorkspaceFiles.saveAll(WorkspaceFiles.reversed(fileUi.previews));check(Files.readString(big).equals(version)&&!Files.exists(root.resolve("one")),"batch undo");
+        Dialogs permits=new Dialogs();ProjectReview.Grant shared=new ProjectReview.Grant();
+        List<JSONObject> grantReplies=new ArrayList<>();
+        for(int round=0;round<4;round++){
+            String mode=round<2?"sessionRead":"turnRead";
+            ProjectReview runner=new ProjectReview(root.toString(),permits,Runnable::run,grantReplies::add);
+            runner.configure(mode,true,shared);
+            int prev=permits.asks;
+            runner.handle(1,event(WorkspaceFiles.READ,1,obj("path","a.py")));
+            if(round==1)check(permits.asks==prev,"existing grant did not persist");
+            else {check(permits.asks==prev+1,"expected project scope");permits.answer.accept(true);}
+            runner.handle(2,event(WorkspaceFiles.LIST,2,obj("path",".")));
+            check(permits.asks==(round==1?prev:prev+1),"unexpected repeated prompt");
+            check(grantReplies.size()==2&&grantReplies.get(1).getJSONObject("result").getBoolean("success"),"scoped results");
+            runner.handle(3,event(WorkspaceFiles.READ,3,obj("path",".env")));
+            check(!grantReplies.get(2).getJSONObject("result").getBoolean("success"),"scope includes hidden file");
+            runner.close(true,false);grantReplies.clear();
+        }
+        Dialogs other=new Dialogs();
+        ProjectReview runner=new ProjectReview(root.toString(),other,Runnable::run,grantReplies::add);
+        runner.configure("sessionRead",true,shared);
+        runner.handle(1,event(WorkspaceFiles.LIST,1,obj("path",".")));runner.revoke();other.answer.accept(true);
+        check(!grantReplies.get(0).getJSONObject("result").getBoolean("success"),"late consent on mode change");runner.close(true,false);
+        shared.allow(root,WorkspaceFiles.platform.directory(root));
+        ProjectReview different=new ProjectReview(parent.toString(),other,Runnable::run,grantReplies::add);
+        different.configure("sessionRead",true,shared);different.handle(2,event(WorkspaceFiles.LIST,2,obj("path",".")));
+        check(other.asks==2,"grant crossed project");other.answer.accept(false);different.close(false,false);
+        for(String mode:List.of("plan","dontAsk")){
+            ProjectReview locked=new ProjectReview(root.toString(),other,Runnable::run,grantReplies::add);
+            locked.configure(mode,true,shared);grantReplies.clear();
+            locked.handle(1,event(WorkspaceFiles.CREATE,1,obj("path","new.txt","content","no")));
+            check(!grantReplies.get(0).getJSONObject("result").getBoolean("success"),"write in "+mode);
+            if(mode.equals("dontAsk")){
+                locked.handle(2,event(WorkspaceFiles.READ,2,obj("path","a.py")));
+                check(other.asks==2&&!grantReplies.get(1).getJSONObject("result").getBoolean("success"),"silent read");
+            }
+            locked.close(true,false);check(other.previews.isEmpty(),"unexpected preview");
+        }
+        System.out.println("PASS per-turn/per-session read consent, directory and revocation isolation, planning and denied requests");
         System.out.println("PASS authorization-bound search/tree/ranges, hardlink denial, nested multi-file saves, conflict and grouped undo");
         System.out.println("PASS: document approval / no auto-save / conflict / undo / symlink and credential rejection / late approval");
     }

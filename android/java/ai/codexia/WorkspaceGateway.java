@@ -184,6 +184,7 @@ final class WorkspaceGateway {
                     case "ready": listening.countDown();break;
                     case "turn": session.workspaceTurn(m,workspace); break;
                     case "steer": session.workspaceSteer(m);break;
+                    case "revokeReads": session.revokeReads(m.optString("sid"));break;
                     case "answer": session.workspaceAnswer(m);break;
                     case "questionNotice": MAIN.post(WorkspaceGateway::waitingReview);break;
                     case "stop": session.workspaceStop(m.optString("id")); break;

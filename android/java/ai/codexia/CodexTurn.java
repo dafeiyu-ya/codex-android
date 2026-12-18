@@ -14,6 +14,8 @@ final class CodexTurn {
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
     final boolean scheduled;
+    final String mode;
+    boolean projectScope;
     final int autoCompactWindow;
     private final org.json.JSONArray attachments;
     private final org.json.JSONArray prepared=new org.json.JSONArray();
@@ -21,6 +23,10 @@ final class CodexTurn {
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
+        mode=scheduled?"dontAsk":switch(m.optString("mode")){
+            case "turnRead","sessionRead","plan","dontAsk" -> m.optString("mode");
+            default -> "default";
+        };
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;

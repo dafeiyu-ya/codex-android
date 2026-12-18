@@ -147,6 +147,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
             refreshAccountProviders(); metaSync.refreshSessionModel(true); metaSync.refreshQuota(true); chatView.refreshWelcomeAndNotices();
         }
         if (apiPath.startsWith("/api/projects")) {
+            metaSync.refreshSessionModel(true);
             metaSync.refreshProjectsAsync();
             NativeBridgeEventsHelper.handleProjectDeletedApi(this, drawerCtrl, metaSync, apiPath);
         }
@@ -180,6 +181,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
     @Override public void onOpenSessionsPage() { openPageOrFallback("sessions", null); }
     @Override public void onOpenBookmarksPage() { openPageOrFallback("bookmarks", drawerCtrl::onLoadBookmarks); }
     @Override public void onNavPinsChanged(List<String> pins) { if (saveNavPins != null) saveNavPins.accept(pins); }
+    @Override public void syncModeLabel(){if(!destroyed)syncStripsAndDrawer();}
     @Override public void applyGlobalPermissionMode(String mode) { permModeTracker.applyGlobal(mode); composer.updatePermMode(permModeTracker.effectiveModeForRun(currentSessionId(), activeRunForCurrent(), chatView.controller().trackedRunId())); }
     @Override public void onWorkspaceDirDetected(String ws) {
         metaSync.setDefaultWorkspace(ws);
@@ -263,7 +265,8 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         chatView.controller().updateLiveRunBg(run, bgTasks);
         drawer.setLiveSnapshot(snapshot);
         if (accountProviders == null) syncDrawerAccountInfo();
-        composer.updatePermMode(permModeTracker.effectiveModeForRun(sid, run, tracked));
+        String baseMode=permModeTracker.effectiveModeForRun(sid,run,tracked);
+        composer.updatePermMode(run!=null?run.permMode():metaSync.modeFor(sid,baseMode));
     }
 
     @Override public void onGlobalStreamEvent(NativeStreamEvent ev) {
@@ -296,6 +299,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
                 currentTasks = tu.tasks(); syncStripsAndDrawer();
             }
         } else if (ev instanceof NativeStreamEvent.PermModeChanged pm) {
+            metaSync.refreshSessionModel(true);
             LiveStatusModels.ActiveRunInfo curRun = activeRunForCurrent();
             String tracked = chatView.controller().trackedRunId();
             if (permModeTracker.onPermModeEvent(pm, currentSessionId(), tracked, curRun != null ? curRun.id() : null)) {

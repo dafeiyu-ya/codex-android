@@ -18,6 +18,7 @@ import static ai.codexia.WorkspaceFiles.*;
 final class ProjectReview {
     interface Ui {
         void ask(String title,String detail,Consumer<Boolean> decision);
+        default void askScope(String title,String detail,boolean session,Consumer<Boolean> yes){ask(title,detail,yes);}
         void cancel();
         void preview(List<Change> changes);
         default Ui scope(String sid,String run,String cwd){return this;}
@@ -34,6 +35,27 @@ final class ProjectReview {
         Seen(String s){original=s;}
         boolean permits(String text){return !text.isEmpty()&&parts.stream().anyMatch(x->x.contains(text));}
     }
+    // This grant is never serialized. Its lifetime is one session in one CLI account/process.
+    static final class Grant {
+        private Path root;
+        private Object identity;
+        void clear(){root=null;identity=null;}
+        boolean matches(Path selected,Object current){return selected.equals(root)&&current!=null&&current.equals(identity);}
+        void allow(Path selected,Object current){root=selected;identity=current;}
+    }
+    private String mode="default";
+    private Grant grant=new Grant();
+    private boolean projectScope,deniedScope;
+    private int accessEpoch;
+    void configure(String mode,boolean projectScope,Grant session){
+        this.mode=mode;this.projectScope=projectScope;
+        if("sessionRead".equals(mode))grant=session;else session.clear();
+    }
+    void revoke(){
+        accessEpoch++;grant.clear();
+        if(grouped())mode="default";
+    }
+    private boolean grouped(){return mode.equals("sessionRead")||mode.equals("turnRead");}
     private final Path root;
     private final Ui ui;
     private final Consumer<Runnable> schedule;
@@ -63,6 +85,10 @@ final class ProjectReview {
     private void runNext(){
         Call c=pending.peek();if(c==null||closed)return;
         try{
+            if("dontAsk".equals(mode)){finish(c,false,"Access disabled for this turn");return;}
+            if("plan".equals(mode)&&(REVIEW.equals(c.name)||EDIT.equals(c.name)||CREATE.equals(c.name))){
+                finish(c,false,"Planning only. No file changes or proposals allowed.");return;
+            }
             if(REVIEW.equals(c.name)){submit(c);return;}
             if(EDIT.equals(c.name)||CREATE.equals(c.name)){stage(c);return;}
             if(delivery>=2*SOURCE_MAX)throw new IOException("本轮项目内容已达上限");
@@ -82,11 +108,17 @@ final class ProjectReview {
             Change draft=changes.get(c.path);
             if(draft==null)resolve(root,c.path,list||tree||search);
             else hint+="\n当前未保存的草稿";
-            ui.ask("向 Codex 发送"+what+"？",hint+"\n\n仅限本次。内容会发送给模型服务。",yes->schedule.accept(()->{
+            final int epoch=accessEpoch;
+            final Object identity=grouped()&&projectScope?platform.directory(root):null;
+            final boolean batch=identity!=null;
+            Consumer<Boolean> decide=yes->schedule.accept(()->{
                 if(!alive(c))return;
-                if(!yes){finish(c,false,"User declined this request");return;}
+                if(epoch!=accessEpoch){finish(c,false,"Access mode changed");return;}
+                if(!yes){if(batch)deniedScope=true;finish(c,false,"User declined this request");return;}
+                if(batch)grant.allow(root,identity);
                 ui.load(()->read(c,draft),result->schedule.accept(()->{
                     if(!alive(c))return;
+                    if(epoch!=accessEpoch||batch&&!sameDirectory(identity)){grant.clear();finish(c,false,"Directory or consent changed");return;}
                     if(result==null){finish(c,false,"Read failed. Check path and UTF-8 size; try pocket_read_lines for files larger than 64 KiB.");return;}
                     if(result.original!=null){
                         Seen seen=read.get(c.path);
@@ -98,12 +130,28 @@ final class ProjectReview {
                     }
                     delivery+=result.output.length();finish(c,true,result.output);
                 }));
-            }));
+            });
+            if(batch){
+                boolean session="sessionRead".equals(mode);
+                if(deniedScope){finish(c,false,"User denied project access this turn");return;}
+                if(grant.matches(root,identity)){decide.accept(true);return;}
+                String term=session?"本会话":"本轮";
+                String detail="项目："+root+"\n首次请求："+what+" · "+c.path+"\n\n允许后，"+term+"可在该项目中列目录、搜索并读取符合规则的文本文件，不再逐个询问。文件名、匹配行和正文可能发送给模型服务。"
+                    +"\n\n只授权读取，不包含保存或命令。切换模式可撤销连读授权。";
+                ui.askScope("允许"+term+"连续读取项目？",detail,session,decide);
+            }else{
+                if(grouped())hint+="\n尚未绑定独立项目，不会授权整个工作区。";
+                ui.ask("向 Codex 发送"+what+"？",hint+"\n\n仅限本次。内容会发送给模型服务。",decide);
+            }
         }catch(IOException invalid){
             String reason=invalid instanceof java.nio.file.FileSystemException?"路径不可用，请检查项目相对路径":invalid.getMessage();
             finish(c,false,reason==null?"Cannot access the requested project file":Wire.clip(reason,200));
         }
         catch(Exception invalid){finish(c,false,"Invalid path, file format or tool arguments.");}
+    }
+    private boolean sameDirectory(Object id){
+        try{return root.toRealPath().equals(root)&&id.equals(platform.directory(root));}
+        catch(Exception changed){return false;}
     }
     private Read read(Call c,Change draft)throws IOException{
         if(LIST.equals(c.name))return new Read(share(root,c.path,true),null);

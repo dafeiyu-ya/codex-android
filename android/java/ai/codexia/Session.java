@@ -310,7 +310,7 @@ final class Session implements Closeable {
         rpc("account/read", obj("refreshToken", false), (r, e) -> {
             if (e != null) { fail("account/read · " + e); return; }
             loggedIn = r.optJSONObject("account") != null;
-            accountScope=CodexTurn.scope(r); models=new org.json.JSONArray();
+            projectGrants.clear();accountScope=CodexTurn.scope(r); models=new org.json.JSONArray();
             log("✓ account/read · " + (loggedIn ? "已授权" : "未登录"));
             resetThread();
         });
@@ -425,6 +425,13 @@ final class Session implements Closeable {
     }
     private boolean inTurn() { return phase == Phase.SENDING || phase == Phase.RUNNING || phase == Phase.STOPPING; }
     /** The CLI process owns all threads. No mutable turn fields are shared between workspace lanes. */
+    private final Map<String,ProjectReview.Grant> projectGrants=new java.util.LinkedHashMap<>();
+    void revokeReads(String sid){
+        action(()->{
+            if(sid.isEmpty())projectGrants.clear();else projectGrants.remove(sid);
+            for(Lane lane:running.values())if((sid.isEmpty()||lane.run.session.equals(sid))&&lane.review!=null)lane.review.revoke();
+        });
+    }
     private final Map<String,Lane> running=new HashMap<>(),subscribed=new HashMap<>();
     private final class Lane {
         final CodexTurn run;
@@ -439,8 +446,12 @@ final class Session implements Closeable {
         void open()throws Exception{
             if(run.cancelled){end("",true);return;}
             boolean resume=!run.thread.isEmpty();
-            boolean interactive=!run.scheduled&&hostReady&&reviewFactory!=null;
-            JSONObject params=Wire.start(run.cwd,shell&&!run.scheduled);
+            boolean silent=run.mode.equals("dontAsk"),planning=run.mode.equals("plan");
+            // The server persists tools at thread creation. Keep schemas available when a later turn switches modes.
+            // A schema never grants access: accepts() and the document reviewer enforce the mode on every call.
+            boolean register=!run.scheduled&&hostReady&&reviewFactory!=null;
+            boolean interactive=register&&!silent;
+            JSONObject params=Wire.start(run.cwd,shell&&!run.scheduled&&!planning&&!silent);
             if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)
                 params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
             if(resume){
@@ -448,7 +459,7 @@ final class Session implements Closeable {
                 params.put("threadId",run.thread).put("excludeTurns",true);
             }else{
                 params.put("ephemeral",false);
-                if(!interactive)params.remove("dynamicTools");
+                if(!register)params.remove("dynamicTools");
                 else {
                     org.json.JSONArray tools=new org.json.JSONArray();
                     tools.put(SampleRead.spec());
@@ -456,7 +467,11 @@ final class Session implements Closeable {
                     params.put("dynamicTools",tools);
                 }
             }
-            if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE);
+            if(!run.scheduled){
+                if(planning)params.put("developerInstructions","Only analyze and propose a plan. Use available read-only pocket tools after user consent. Do not run commands, stage, submit, or write changes.");
+                else if(silent)params.put("developerInstructions","Reply from the conversation and explicitly provided context only. Do not request project access, interactive questions or tool approvals. Never claim changes or execution.");
+                else if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE);
+            }
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
                 if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
@@ -470,7 +485,9 @@ final class Session implements Closeable {
                 if(interactive){
                     ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
                     review=new ProjectReview(run.cwd,ui,job->action(job::run),this::documentReply);
-                    if(run.text.contains(SampleRead.NAME))check=new SampleRead(files.cwd);
+                    if(projectGrants.size()>=128&&!projectGrants.containsKey(run.session))projectGrants.remove(projectGrants.keySet().iterator().next());
+                    review.configure(run.mode,run.projectScope,projectGrants.computeIfAbsent(run.session,key->new ProjectReview.Grant()));
+                    if(!planning&&run.text.contains(SampleRead.NAME))check=new SampleRead(files.cwd);
                 }
                 rpc("turn/start",run.prompt(tid),(reply,error)->{
                     if(!live())return;
@@ -485,7 +502,7 @@ final class Session implements Closeable {
             if(run.cancelled)interruptTurn();else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
         }
         boolean accepts(JSONObject p){
-            return live()&&!run.cancelled&&loggedIn&&!run.scheduled&&!turnId.isEmpty()&&turnId.equals(p.optString("turnId"))&&tid.equals(p.optString("threadId"));
+            return live()&&!run.cancelled&&loggedIn&&!run.scheduled&&!run.mode.equals("dontAsk")&&!turnId.isEmpty()&&turnId.equals(p.optString("turnId"))&&tid.equals(p.optString("threadId"));
         }
         void documentReply(JSONObject result){
             if(!live())return;
@@ -608,6 +625,7 @@ final class Session implements Closeable {
                      ||(!next.thread.isEmpty()&&!next.thread.matches("[A-Za-z0-9_-]{8,128}"))){
                     next.complete("会话目录或线程标识无效","",false);return;
                 }
+                next.projectScope=!base.equals(cwd);
                 next.prepareAttachments(root.getCanonicalFile().toPath());
             }catch(Exception bad){next.complete("无法读取工作区文件或附件，请检查路径、大小与类型","",false);return;}
             Lane lane=new Lane(next);running.put(next.id,lane);
@@ -698,7 +716,7 @@ final class Session implements Closeable {
     }
     private void shutdown() {
         for(Lane lane:running.values())lane.shutdownLane();
-        running.clear();subscribed.clear();
+        running.clear();subscribed.clear();projectGrants.clear();
         accountScope="";models=new org.json.JSONArray();
         ++generation; ++turnSerial; hostReady = false; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);

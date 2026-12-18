@@ -317,15 +317,18 @@ final class NativeWorkspaceComposerRouter {
     }
 
     void onChangePermMode(String mode) {
-        io.execute(() -> {
-            NativeActionClient.PermModeResult r = NativeActionClient.setPermMode(act, mode);
-            ui.post(() -> {
-                if (r.ok()) {
-                    host.onLocalPermModeApplied(r.mode());
-                    host.syncStripsAndDrawer();
-                    host.toast("已切换为「" + LiveStatusModels.permissionModeLabel(r.mode()) + "」");
-                }
-                else host.toast("切换权限模式失败：" + r.error());
+        String sid=host.currentSessionId();
+        if(sid.isEmpty()){
+            metaSync.setDraftMode(mode);host.syncStripsAndDrawer();
+            host.toast("新会话："+LiveStatusModels.permissionModeLabel(mode));return;
+        }
+        io.execute(()->{
+            NativeActionClient.PermModeResult result=NativeActionClient.setPermMode(act,mode,sid);
+            ui.post(()->{
+                if(host.isDestroyed()||!sid.equals(host.currentSessionId()))return;
+                if(!result.ok()){host.toast("切换失败："+result.error());return;}
+                metaSync.refreshSessionModel(true);
+                host.toast("本会话："+LiveStatusModels.permissionModeLabel(result.mode())+(host.activeRunForCurrent()!=null?" · 下轮生效":""));
             });
         });
     }

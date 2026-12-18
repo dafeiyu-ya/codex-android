@@ -33,6 +33,10 @@ final class WorkspaceFiles {
         """;
     interface Platform {
         void regular(Path p) throws IOException;
+        default Object directory(Path p)throws IOException{
+            BasicFileAttributes st=Files.readAttributes(p,BasicFileAttributes.class,NO);
+            return st.isDirectory()?st.fileKey():null;
+        }
         default InputStream open(Path p)throws IOException{
             regular(p);return Files.newInputStream(p,StandardOpenOption.READ,NO);
         }

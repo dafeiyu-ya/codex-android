@@ -30,13 +30,11 @@ import java.util.function.Consumer;
 /**
  * 输入区原生弹窗入口门面（0 WebView，零动画）：
  * - ＋ 命令与附件面板（3/6 参兼容 + 8 参锚点/斜杠命令重载，委托 ComposerPlusSheet）
- * - 权限模式切换轻量原位 Popover（E3，切到「全部放行」前强制二次确认）
+ * - 权限模式切换轻量原位 Popover（保留官方沙箱）
  * - #model-pick 模型与思考强度选择面板（5 参兼容 + 6 参锚点重载，委托 ComposerModelSheet）
  */
 public final class ComposerPopups {
-    private static final String[] PERM_MODES = {
-        "default"
-    };
+    private static final String[] PERM_MODES={"default","turnRead","sessionRead","plan","dontAsk","follow"};
 
     private ComposerPopups() {}
 
@@ -80,10 +78,57 @@ public final class ComposerPopups {
         ComposerCallbacks cb
     ) {
         if (ctx == null || theme == null) return;
-        ThemeDialogHelper.showZeroAnim(ThemeDialogHelper.alertBuilder(ctx,theme)
-            .setTitle("Codex · 只读")
-            .setMessage("Codex 保持只读策略。项目读取单次确认，修改在对话结束后由你预览并手动保存。未通过沙箱检查时不向模型开放 Shell。")
-            .setPositiveButton("确定",null).create(),null);
+        ComposerAttachMenuHelper.dismissImeAndRunWhenSettled(ctx, anchor, () -> {
+            int availW = availWidthPx(ctx, anchor);
+            int popW = Math.max(1, Math.min(theme.dp(340), availW - theme.dp(16)));
+            int availH = availHeightPx(ctx, anchor);
+            int maxH = Math.max(1, Math.round(availH * 0.72f));
+            boolean useSheet = anchor == null || !anchor.isAttachedToWindow();
+            if (!useSheet) {
+                int[] loc = new int[2];
+                anchor.getLocationInWindow(loc);
+                android.view.WindowInsets insets = anchor.getRootWindowInsets();
+                int safeTop = insets != null ? insets.getSystemWindowInsetTop() : 0;
+                int above = loc[1] - safeTop - theme.dp(14);
+                useSheet = above < theme.dp(96);
+                if (!useSheet) maxH = Math.min(maxH, above);
+            }
+
+            LinearLayout panel = makeCappedPanel(ctx, maxH);
+            panel.setPadding(theme.dp(6), theme.dp(6), theme.dp(6), theme.dp(6));
+            Drawable bg = popoverPanelBg(theme, panelColor(theme), 14f);
+            panel.setBackground(bg);
+
+            ScrollView scroll = new ScrollView(ctx);
+            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            scroll.setVerticalScrollBarEnabled(false);
+            LinearLayout list = new LinearLayout(ctx);
+            list.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(list, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            panel.addView(scroll, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            PopupWindow pop = useSheet ? null : new PopupWindow(panel, popW, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+            if (pop != null) pop.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+            Dialog[] sheet = new Dialog[1];
+            for (String m : PERM_MODES) {
+                boolean active = m.equals(currentMode);
+                boolean danger = false;
+                list.addView(makePermRow(ctx, theme,
+                    NativeTheme.t(LiveStatusModels.permissionModeLabel(m)),
+                    NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m)),
+                    active, danger, () -> {
+                        if (pop != null) pop.dismiss();
+                        else if (sheet[0] != null) sheet[0].dismiss();
+                        if (cb == null) return;
+                        cb.onChangePermMode(m);
+                    }));
+            }
+
+            if (pop != null) showAnchoredPopup(pop, panel, ctx, theme, anchor, popW, maxH, 6, bg);
+            else sheet[0] = showBottomSheetDialog(ctx, theme, panel);
+        });
     }
 
     static void showModelPicker(

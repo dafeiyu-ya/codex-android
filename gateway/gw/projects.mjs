@@ -8,6 +8,7 @@ import { dec, fileKind, NEXT, readJsonObj, sendJson } from "./http.mjs";
 import { pathBlocked, writeNoFollow } from "./files.mjs";
 import { holdsPrivate, isProtectedRoot } from "./pathguard.mjs";
 import { loadState, saveState } from "./statefile.mjs";
+import {modes,revoke} from './document-modes.mjs';
 import { listSessions,identity } from './runs.mjs';
 const FILE = path.join(CFG.home, "ccapp-projects.json");
 // 项目颜色：和界面强调色同一套饱和度，按顺序分配（用户可改）
@@ -165,7 +166,7 @@ export async function routeProjects(req, res, u, p) {
     if (!b) return;
     const before = { name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
     if('provider' in b&&!['','follow','codex'].includes(b.provider))return sendJson(res,400,{error:'仅支持 Codex'});
-    if('perm' in b&&!['','follow','default'].includes(b.perm))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
+    if('perm' in b&&!['','follow',...modes].includes(b.perm))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
     const model='model' in b?(SAME.includes(b.model)?'':b.model):proj.model;
     const entry=identity.models.find(m=>m.id===(model||identity.model));
     if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});
@@ -177,6 +178,7 @@ export async function routeProjects(req, res, u, p) {
     if (typeof b.name === "string" && b.name.trim()) proj.name = b.name.trim().slice(0, 60);
     if (typeof b.color === "string" && /^#[0-9a-f]{6}$/i.test(b.color)) proj.color = b.color;
     if (!save()) { Object.assign(proj, before); return sendJson(res, 500, SAVE_FAIL()); }
+    if('perm' in b)revoke();
     return sendJson(res, 200, { ok: true, project: proj });
   }
   if (!sub && req.method === "DELETE") {

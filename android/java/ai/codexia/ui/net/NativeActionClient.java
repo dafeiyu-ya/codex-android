@@ -110,7 +110,11 @@ public final class NativeActionClient {
     }
 
     public static PermModeResult setPermMode(Context ctx, String mode) {
-        Map<String, Object> body = new LinkedHashMap<>();
+        return setPermMode(ctx,mode,"");
+    }
+    public static PermModeResult setPermMode(Context ctx,String mode,String sessionId){
+        Map<String,Object> body=new LinkedHashMap<>();
+        if(!sessionId.isEmpty())body.put("sessionId",sessionId);
         body.put("mode", mode == null ? "default" : mode);
         DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(ctx, "/api/perm/mode", body, 10000);
         if (!res.ok()) return new PermModeResult(false, "", mode, false, false, res.error());
@@ -155,6 +159,9 @@ public final class NativeActionClient {
         String pendingModel,
         String pendingEffort
     ) {
+        return fetchSessionModel(ctx,sessionId,pendingProv,pendingModel,pendingEffort,null);
+    }
+    public static ComposerModels.SessionModelInfo fetchSessionModel(Context ctx,String sessionId,String pendingProv,String pendingModel,String pendingEffort,String project){
         StringBuilder path = new StringBuilder("/api/session-model");
         if (sessionId != null && !sessionId.isEmpty()) {
             path.append("?id=").append(Uri.encode(sessionId));
@@ -172,6 +179,7 @@ public final class NativeActionClient {
                 path.append(hasQ ? "&effort=" : "?effort=").append(Uri.encode(pendingEffort));
             }
         }
+        if(project!=null&&!project.isEmpty())path.append(path.indexOf("?")>=0?"&projectId=":"?projectId=").append(Uri.encode(project));
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, path.toString());
         if (!res.ok()) return ComposerModels.SessionModelInfo.EMPTY;
         try {

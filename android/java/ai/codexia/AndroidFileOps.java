@@ -16,6 +16,12 @@ final class AndroidFileOps implements WorkspaceFiles.Platform {
             return st.st_mode&0777;
         }catch(ErrnoException e){throw new IOException("不能确认文件身份",e);}
     }
+    public Object directory(Path path)throws IOException {
+        try {
+            StructStat st=Os.lstat(path.toString());
+            return OsConstants.S_ISDIR(st.st_mode)?st.st_dev+":"+st.st_ino:null;
+        }catch(ErrnoException e){throw new IOException("项目不可用",e);}
+    }
     public void regular(Path path)throws IOException{mode(path);}
     public java.io.InputStream open(Path file)throws IOException{
         java.io.FileDescriptor fd=null;

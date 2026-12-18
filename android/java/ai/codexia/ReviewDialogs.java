@@ -29,7 +29,7 @@ final class ReviewDialogs {
     private volatile int epoch;
     private record Batch(String session,List<Change> changes){}
     private static final class Request {
-        String title,detail;
+        String title,detail,allow="允许一次";
         Scope owner;
         int index,seen,page;
         Batch batch;
@@ -47,6 +47,11 @@ final class ReviewDialogs {
         }
         public void ask(String title,String detail,Consumer<Boolean> yes){
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
+            r.callback=status->yes.accept(status.equals("yes"));post(r);
+        }
+        public void askScope(String title,String detail,boolean persist,Consumer<Boolean> yes){
+            Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
+            r.allow=persist?"允许本会话":"允许本轮";
             r.callback=status->yes.accept(status.equals("yes"));post(r);
         }
         public void preview(List<Change> changes){review(changes,null);}
@@ -96,7 +101,7 @@ final class ReviewDialogs {
         if(a==null||busy||active!=null||r==null||r.owner.cancelled)return;
         if(r.batch!=null){confirm(a,r);return;}
         active=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
-            .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton("允许一次",(d,w)->resolve(r,"yes"))
+            .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,"yes"))
             .setOnCancelListener(d->resolve(r,"declined")).show();
         active.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }

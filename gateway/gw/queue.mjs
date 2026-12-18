@@ -1,3 +1,4 @@
+import {currentMode,modes} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
 import { expandSkill } from './extensions.mjs';
@@ -41,9 +42,9 @@ export function flushPend(r) {
 }
 export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
-  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode:'default'}));
+  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms,permMode})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode}));
   return {run:runs[0]||null,runs,maxParallel:parallelLimit(),queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
-    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:'codex',model:identity.model,permMode:'default',lastSessionId:listSessions(1)[0]?.id||null};
+    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
 function emit(r,event){
@@ -60,14 +61,14 @@ function begin(){
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
-    Object.assign(r,{log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
+    Object.assign(r,{permMode:r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
     RUNS.set(r.id,r);
     if(!checkpoint(pending)){
       RUNS.delete(r.id);r.held=true;r.startedAt=null;pending.unshift(r);state();return;
     }
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
-    command({op:'turn',id:r.id,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+    command({op:'turn',id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
       cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
@@ -246,7 +247,8 @@ export async function routeQueue(req,res,u,p){
     const chosen=b.pin?.model||project?.model||SETTINGS.model||'';
     const entry=identity.models.find(v=>v.id===(chosen||identity.model));
     const effort=b.pin?.effort||project?.effort||SETTINGS.effort||'';
-    s={id:sid,title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:entry?chosen:'',effort:entry?.efforts?.includes(effort)?effort:''};
+    if(b.pin?.perm&&!modes.includes(b.pin.perm))return sendJson(res,400,{error:'权限模式无效'});
+    s={id:sid,docMode:b.pin?.perm||'',title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:entry?chosen:'',effort:entry?.efforts?.includes(effort)?effort:''};
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();

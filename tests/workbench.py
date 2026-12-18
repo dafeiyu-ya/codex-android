@@ -144,10 +144,23 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/settings',dict(maxParallel=2))['maxParallel']==2
         api('/api/settings',dict(maxParallel=5),expect=400)
         assert api('/api/projects/'+project['id'],dict(model='other',effort='high'),method='PATCH')['project']['effort']=='high'
-        runA=api('/api/chat',dict(message='first',sessionId=sid))['id'];a=recv();assert a['id']==runA
+        assert api('/api/perm/mode',dict(mode='turnRead'))['mode']=='turnRead'
+        assert api('/api/settings')['permissionMode']=='turnRead'
+        api('/api/perm/mode',dict(mode='bypassPermissions'),expect=400)
+        assert api('/api/projects/'+project['id'],dict(perm='plan'),method='PATCH')['ok']
+        assert api('/api/session-model?id='+sid)['permissionMode']=='plan'
+        assert api('/api/perm/mode',dict(mode='sessionRead',sessionId=sid))['mode']=='sessionRead'
+        assert api('/api/session-model?id='+sid)['permissionMode']=='sessionRead'
+        assert api('/api/safe-mode',dict(on=True))['ok']
+        assert api('/api/session-model?id='+sid)['permissionMode']=='default'
+        assert api('/api/safe-mode',dict(on=False))['ok']
+        assert api('/api/perm/mode',dict(mode='follow',sessionId=sid))['mode']=='plan'
+        assert api('/api/perm/mode',dict(mode='sessionRead',sessionId=sid))['mode']=='sessionRead'
+        runA=api('/api/chat',dict(message='first',sessionId=sid))['id'];a=recv();assert a['id']==runA and a['mode']=='sessionRead'
         after=api('/api/chat',dict(message='next',sessionId=sid));assert not after['started']
         startB=api('/api/chat',dict(message='second',projectId=project['id']));cmd=recv();assert cmd['id']==startB['id'] and cmd['id']!=runA
-        runB=startB['id'];sidB=cmd['sid'];assert sidB!=sid
+        runB=startB['id'];sidB=cmd['sid'];assert sidB!=sid and cmd['mode']=='plan'
+        print('PASS independent global, project and session settings, inherited mode, safe mode, parallel isolation')
         write(dict(op='thread',id=runB,thread='other-thread',model='other'))
         write(dict(op='delta',id=runB,text='before'))
         write(dict(op='tool',id=runB,key='t',name='pocket_read',input={'path':'a.java','content':'DO_NOT_KEEP'},done=False))

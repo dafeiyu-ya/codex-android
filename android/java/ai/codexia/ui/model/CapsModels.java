@@ -148,6 +148,7 @@ public final class CapsModels {
     }
 
     public static String modeLabelKey(String mode) {
+        if(mode!=null&&DocumentModes.ALL.contains(mode))return DocumentModes.title(mode);
         return switch (mode == null ? "" : mode) {
             case "default" -> "逐项确认"; case "acceptEdits" -> "自动接受编辑"; case "plan" -> "只做计划";
             case "auto" -> "自动判断"; case "dontAsk" -> "不询问"; case "bypassPermissions" -> "全部放行";

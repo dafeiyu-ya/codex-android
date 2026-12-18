@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public final class SettingsDeviceModels {
     public static final int COMPACT_MIN = 100_000, COMPACT_MAX = 1_000_000, MAX_AUDIT_ENTRIES = 300;
     public static final int A11Y_IDLE_MIN = 1, A11Y_IDLE_MAX = 240, A11Y_IDLE_DEFAULT = 10;
-    public static final List<String> PERM_MODES = List.of("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions");
+    public static final List<String> PERM_MODES = DocumentModes.ALL;
     public static final List<String> EXEC_MODES = List.of("auto", "direct", "loader");
     public static final List<Integer> NOASK_HOURS_OPTIONS = List.of(1, 4, 24, 72, 168);
     public static final List<String> A11Y_MODES = List.of("off", "auto", "on");

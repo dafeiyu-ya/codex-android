@@ -43,6 +43,7 @@ public final class NativeSessionMetaSync {
         boolean isDestroyed();
         String currentSessionId();
         void applyGlobalPermissionMode(String mode);
+        default void syncModeLabel(){}
         default void onProjectMoved(String movedSid, String nextCwd) {}
     }
 
@@ -130,13 +131,19 @@ public final class NativeSessionMetaSync {
 
     void setQbWarnPref(String v) { qbWarnPref = v == null ? "" : v; }
     void setQbWarnedPref(String v) { qbWarnedPref = v == null ? "" : v; }
-    void clearPendingNewPin() { pendingNewPin = null; }
+    private String draftMode="", scopedMode="", modeSid="",modeProject="";
+    void clearPendingNewPin() { pendingNewPin = null; draftMode=""; }
+    void setDraftMode(String mode){draftMode="follow".equals(mode)?"":mode;}
+    String modeFor(String sid,String fallback){
+        if(sid.isEmpty()&&!draftMode.isEmpty())return draftMode;
+        return modeSid.equals(sid)&&(!sid.isEmpty()||modeProject.equals(draftProjectId))&&!scopedMode.isEmpty()?scopedMode:fallback;
+    }
 
     void setDraftProject(String id, String path, String name) {
         draftProjectId = id == null ? "" : id.trim();
         draftProjectPath = path == null ? "" : path.trim();
         draftProjectName = name == null ? "" : name.trim();
-        syncProjectPill();
+        syncProjectPill();refreshSessionModel(true);
     }
 
     void clearDraftProject() {
@@ -180,7 +187,9 @@ public final class NativeSessionMetaSync {
 
     Map<String, Object> pendingNewPinForSend(String ownerSid) {
         if (ownerSid != null && !ownerSid.isEmpty()) return null;
-        return pendingNewPin == null ? null : new LinkedHashMap<>(pendingNewPin);
+        if(draftMode.isEmpty())return pendingNewPin == null ? null : new LinkedHashMap<>(pendingNewPin);
+        Map<String,Object> copy=pendingNewPin==null?new LinkedHashMap<>():new LinkedHashMap<>(pendingNewPin);
+        copy.put("perm",draftMode);return copy;
     }
 
     void refreshSessionModel() {
@@ -205,7 +214,7 @@ public final class NativeSessionMetaSync {
         final String pEff = pin != null && pin.get("effort") instanceof String s ? s : null;
         io.execute(() -> {
             var pair = ParallelNet.pair(
-                () -> NativeActionClient.fetchSessionModel(act, sid, pProv, pMod, pEff), () -> ComposerModels.SessionModelInfo.EMPTY,
+                () -> NativeActionClient.fetchSessionModel(act, sid, pProv, pMod, pEff, pProj), () -> ComposerModels.SessionModelInfo.EMPTY,
                 () -> NativeActionClient.fetchModelsCatalog(act, sid, null, pin, pProj), () -> null);
             ComposerModels.SessionModelInfo info = pair.first();
             ComposerModels.ModelsCatalog cat = pair.second();
@@ -217,7 +226,9 @@ public final class NativeSessionMetaSync {
                     lastModelSyncGen = -1L; // Keep the last result; a failed read is not a model change.
                     return;
                 }
+                modeSid=sid;modeProject=pProj==null?"":pProj;scopedMode=info.documentMode();
                 acceptModel(info);
+                host.syncModeLabel();
                 if (cat != null && cat.provider().equals(info.provider())) {
                     store.dispatch(s -> s.viewGen() == capturedGen && sid.equals(s.sessionId())
                         ? s.withContextUsage(s.contextUsage().withModelLimits(cat.contextWindow(), cat.compactLine()))

@@ -27,7 +27,7 @@ public final class ComposerCodec {
             MiniJson.bool(m, "own", false),
             MiniJson.str(inh, "provider", ""),
             firstNonEmpty(inh, "model", "defaultModel"),
-            firstNonEmpty(inh, "effortRun", "effort")
+            firstNonEmpty(inh, "effortRun", "effort"), MiniJson.str(m,"permissionMode","")
         );
     }
 

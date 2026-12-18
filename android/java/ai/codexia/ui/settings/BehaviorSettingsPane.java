@@ -50,13 +50,6 @@ import java.util.function.UnaryOperator;
 /** 原生设置「Codex 行为」分类页（catId = "codex"）：权限模式、外链图保护、压缩线、空闲压缩、串行附加目录与安全模式。 */
 public final class BehaviorSettingsPane extends FrameLayout implements SettingsCatPane {
     private static final int MP = ViewGroup.LayoutParams.MATCH_PARENT, WC = ViewGroup.LayoutParams.WRAP_CONTENT;
-    private static final Map<String, String> PERM_OPT_KEYS = Map.of(
-        "default", "default · 逐项确认（默认）", "acceptEdits", "acceptEdits · 自动接受编辑", "plan", "plan · 只出计划不执行",
-        "auto", "auto · 自动判断", "dontAsk", "dontAsk · 不询问（要确认的一律拒绝）", "bypassPermissions", "bypassPermissions · 全部放行");
-    private static final Map<String, String> PERM_SHORT_KEYS = Map.of(
-        "default", "逐项确认", "acceptEdits", "自动接受编辑", "plan", "只做计划",
-        "auto", "自动判断", "dontAsk", "不询问", "bypassPermissions", "全部放行");
-
     private final Context appCtx;
     private final SettingsHost host;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -102,7 +95,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         permPickerBtn.addView(permValueView, new LinearLayout.LayoutParams(0, WC, 1f));
         permChevView = new ImageView(ctx); permChevView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         permPickerBtn.addView(permChevView, lp(theme.dp(16), theme.dp(16), theme.dp(8), 0, 0, 0));
-        permPickerBtn.setClickable(false);permPickerBtn.setFocusable(false);permChevView.setVisibility(GONE);
+        permPickerBtn.setOnClickListener(v -> showPermPickerDialog());
         permRow = addRow(ctx, permPickerBtn, true);
         guardRow = addRow(ctx, null, true);
         extImgSwitch = makeSwitch(ctx, this::onExtImgChanged); extImgRow = addRow(ctx, extImgSwitch, false);
@@ -176,15 +169,15 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private void refreshTexts(){
         headingView.setText(NativeTheme.t("Codex 行为"));
-        setRow(permRow,"权限模式","只读沙箱。环境不支持时不会自动放开命令执行。");
-        permValueView.setText(NativeTheme.t("按需确认"));
-        setRow(guardRow,"敏感操作再确认","逐次确认读取项目文件，修改先预览差异，再由你决定是否保存。");
+        setRow(permRow,"权限模式","设置全局默认。会话和项目可以单独选择。授权仅针对项目读取，不改变 Codex 沙箱。");
+        permValueView.setText(permShortLabel(effectivePermMode));
+        setRow(guardRow,"敏感操作再确认","连读须先确认具体项目。文件修改仍需你审核后保存。");
         setRow(extImgRow,"外链图片点一下才加载","文档里的网络图片先显示成按钮。");
         compactRow.setTitle(NativeTheme.t("自动压缩窗口（token）"));
         compactRow.setDescription(NativeTheme.t("传给 Codex 的上下文自动压缩阈值，打开新线程或恢复线程时生效。留空使用官方默认值。"));
         compactInput.setHint(NativeTheme.t("留空 = 交给 Codex 按窗口决定")); compactSaveBtn.setText(NativeTheme.t("保存"));
         idleRow.setVisibility(GONE); dirBlock.setVisibility(GONE);
-        setRow(safeRow, "安全模式", "暂停常用指令和本地技能的展开。Codex 的只读沙箱与确认策略始终保留。");
+        setRow(safeRow, "安全模式", "暂停连读、常用指令和本地技能展开。继续保留只读沙箱。");
     }
     private static void setRow(FormControlsKit.SettingRow r, String tKey, String dKey) { r.setTitle(NativeTheme.t(tKey)); r.setDescription(NativeTheme.t(dKey)); }
 
@@ -212,13 +205,53 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
 
     private void paintSettingsControls() {
-        permValueView.setText(NativeTheme.t("按需确认"));
+        permValueView.setText(permShortLabel(effectivePermMode));
         permValueView.setTextColor("bypassPermissions".equals(effectivePermMode) ? theme.errColor : theme.fg);
         if (!compactInput.hasFocus()) compactInput.setText(settings.autoCompactWindow() > 0 ? String.valueOf(settings.autoCompactWindow()) : "");
         idleSwitch.setChecked(settings.idleCompaction(), false);
         renderDirs();
     }
 
+    private void showPermPickerDialog() {
+        if (destroyed) return;
+        dismissDialogs();
+        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, NativeTheme.t("切换权限模式"));
+        permDialog = dlg;
+        for (String mode : SettingsDeviceModels.PERM_MODES) {
+            boolean active = mode.equals(effectivePermMode), danger = false;
+            LinearLayout row = hRow(getContext()); row.setClickable(true); row.setFocusable(true);
+            row.setPadding(theme.dp(12), theme.dp(11), theme.dp(12), theme.dp(11));
+            GradientDrawable rbg = new GradientDrawable();
+            rbg.setCornerRadius(theme.dpF(10f));
+            rbg.setColor(active ? ThemeTokens.withAlpha(danger ? theme.errColor : theme.accent, theme.dark ? 0x2E : 0x1A) : 0);
+            row.setBackground(rbg);
+            TextView tv = makeTv(getContext(), theme, 14f, active, danger ? theme.errColor : theme.fg);
+            tv.setText(permOptionLabel(mode)); row.addView(tv, new LinearLayout.LayoutParams(0, WC, 1f));
+            if (active) { ImageView ck = new ImageView(getContext()); ThemeIcons.applyTo(ck, "ic_check", danger ? theme.errColor : theme.accent); row.addView(ck, lp(theme.dp(18), theme.dp(18), theme.dp(8), 0, 0, 0)); }
+            row.setOnClickListener(v -> { dlg.dismiss(); applyPermMode(mode); });
+            dlg.body().addView(row, new LinearLayout.LayoutParams(MP, WC));
+        }
+        dlg.setOnDismiss(() -> { if (permDialog == dlg) permDialog = null; }); dlg.show();
+    }
+    private void applyPermMode(String mode) {
+        int visit = activeVisit; saveGen.incrementAndGet(); pendingSaves.incrementAndGet(); permPickerBtn.setEnabled(false);
+        if (!submitIo(() -> {
+            NativeActionClient.PermModeResult res = NativeActionClient.setPermMode(appCtx, mode);
+            mainHandler.post(() -> {
+                if (destroyed) return;
+                try {
+                    permPickerBtn.setEnabled(true);
+                    if (!res.ok()) { paintSettingsControls(); toastIfVisible(visit, res.error().isEmpty() ? NativeTheme.t("保存失败") : res.error()); return; }
+                    effectivePermMode = res.mode().isEmpty() ? mode : res.mode();
+                    settings = withPermissionMode(settings, res.wanted().isEmpty() ? effectivePermMode : res.wanted());
+                    paintSettingsControls(); host.onDataMutated("/api/perm/mode"); host.onDataMutated("/api/settings");
+                    if (!effectivePermMode.equals(mode)) toastIfVisible(visit, NativeTheme.t("安全模式下连读暂停，当前逐项确认"));
+                    else if (!res.saved()) toastIfVisible(visit, NativeTheme.t("设置没保存上，重启后会回到原来的权限模式"));
+                    else toastIfVisible(visit, NativeTheme.f(res.live() ? "已切到「{0}」，这一轮当场生效" : "默认模式：{0} · 下轮生效", permShortLabel(effectivePermMode)));
+                } finally { onSaveSettled(); }
+            });
+        })) { permPickerBtn.setEnabled(true); onSaveSettled(); }
+    }
     private void syncExtImgFromStore() {
         boolean want = !"auto".equals(MiniJson.str(UiPrefsCodec.parseUiMap(UiPrefsStore.getUiJson(appCtx)), "extImg", ""));
         if (extImgSwitch.isChecked() != want) extImgSwitch.setChecked(want, false);
@@ -353,10 +386,10 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private static String clampSafePerm(String mode, boolean safe) {
         String m = (mode == null || mode.isEmpty()) ? "default" : mode;
-        return (safe && ("bypassPermissions".equals(m) || "auto".equals(m) || "acceptEdits".equals(m))) ? "default" : m;
+        return safe && ("turnRead".equals(m)||"sessionRead".equals(m))?"default":m;
     }
-    private static String permOptionLabel(String m) { return NativeTheme.t(PERM_OPT_KEYS.getOrDefault(m == null ? "default" : m, PERM_OPT_KEYS.get("default"))); }
-    private static String permShortLabel(String m) { return NativeTheme.t(PERM_SHORT_KEYS.getOrDefault(m == null ? "default" : m, PERM_SHORT_KEYS.get("default"))); }
+    private static String permOptionLabel(String m){return permShortLabel(m)+"\n"+NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m));}
+    private static String permShortLabel(String m){return NativeTheme.t(ai.codexia.ui.model.DocumentModes.title(m));}
     private static TextView makeTv(Context ctx, NativeTheme t, float sp, boolean bold, int col) { TextView tv = new TextView(ctx); tv.setIncludeFontPadding(false); styleTv(tv, t, sp, bold, col); return tv; }
     private static void styleTv(TextView tv, NativeTheme t, float sp, boolean bold, int col) { tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, t.uiSp(sp)); tv.setTypeface(bold ? t.uiBoldTypeface : t.uiTypeface); tv.setTextColor(col); }
     private static LinearLayout.LayoutParams lp(int w, int h, int ms, int mt, int me, int mb) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.setMarginStart(ms); p.topMargin = mt; p.setMarginEnd(me); p.bottomMargin = mb; return p; }

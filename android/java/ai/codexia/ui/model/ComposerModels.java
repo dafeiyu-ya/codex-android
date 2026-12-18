@@ -127,8 +127,12 @@ public final class ComposerModels {
         boolean own,
         String inheritedProvider,
         String inheritedModel,
-        String inheritedEffort
+        String inheritedEffort, String documentMode
     ) {
+        public SessionModelInfo(String provider,String model,String defaultModel,String effort,String effortRun,boolean own,
+                String inheritedProvider,String inheritedModel,String inheritedEffort){
+            this(provider,model,defaultModel,effort,effortRun,own,inheritedProvider,inheritedModel,inheritedEffort,"");
+        }
         public static final SessionModelInfo EMPTY = new SessionModelInfo("", "", "", "", "", false, "", "", "");
 
         public SessionModelInfo {
