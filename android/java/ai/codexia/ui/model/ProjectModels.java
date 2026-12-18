@@ -256,11 +256,7 @@ public final class ProjectModels {
         return String.format(Locale.ROOT, "%.2f GB", bytes / 1_073_741_824.0);
     }
     public static String permShortKey(String perm) {
-        if(perm!=null&&DocumentModes.ALL.contains(perm))return DocumentModes.title(perm);
-        return switch (perm == null ? "" : perm) {
-            case "default" -> "问我"; case "acceptEdits" -> "接受编辑"; case "plan" -> "计划";
-            case "auto" -> "自动"; case "dontAsk" -> "不问就拒"; case "bypassPermissions" -> "全部放行"; default -> UiBlock.safe(perm);
-        };
+        return perm==null||perm.isEmpty()?"跟随默认":DocumentModes.title(perm);
     }
     public static String prettyModel(String id) { return ComposerModels.prettyModelName(id); }
     public static String formatProjectSummary(ProjectSummary p, String sessionsText, String timeText, String missingText) {

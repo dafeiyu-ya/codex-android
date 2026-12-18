@@ -1,6 +1,15 @@
-# Pocket CLI · Android 0.12.0
+# Pocket CLI · Android 0.13.1
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.13.1 · Android 单 APK
+
+1. 完全访问为标准执行偏好，首次进入需确认。在独立项目中可选择仅本会话或信任此项目。完全访问不局限在项目路径内，直接写盘不能依靠 /undo 恢复。
+2. 输入框权限菜单 → 疯狂模式 → Shizuku 或 Root。使用已经启动的 Shizuku 或已有的 Root 管理器，不需要其他 Pocket 应用。切换来源及清除信任使用 `/device`。清除应用内授权不代替系统撤销；Root 管理器可能按整个应用 UID 记住授权。
+3. 两种模式共用官方开发环境。疯狂模式提供 android_exec，实际运行支持的 Android 命令，例如 id、wm size、dumpsys battery、getprop ro.build.version.sdk 和部分屏幕设置。敏感变更单独确认。非任意 Root Shell。旧线程可能不具备新工具，请使用新对话。
+4. `/plan 任务`、`/review 任务` 临时进入计划或审查。`/permissions` 查看上一次实际绑定的来源。`/full` 选择完全访问，`/insane` 选择疯狂模式。旧的 `/full 任务` 不再执行。
+
+## 历史版本（以下不适用于当前权限入口）
 
 ## 0.12.0 · B+D 权限核心
 

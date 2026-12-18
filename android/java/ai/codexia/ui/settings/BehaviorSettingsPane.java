@@ -68,7 +68,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     private final AtomicInteger saveGen = new AtomicInteger(0), pendingSaves = new AtomicInteger(0), compactGen = new AtomicInteger(0), idleGen = new AtomicInteger(0), safeSeq = new AtomicInteger(0), safeInFlight = new AtomicInteger(0);
     private NativeTheme theme;
     private volatile SettingsDeviceModels.CoreSettings settings = SettingsDeviceModels.CoreSettings.DEFAULT;
-    private String effectivePermMode = "default";
+    private String effectivePermMode = "fullAccess";
     private boolean safeMode, dirsExpanded, compactFocused, dirFocused, needsReloadAfterSaves;
     private volatile boolean destroyed;
     private int activeVisit;
@@ -159,7 +159,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         for (FormControlsKit.SettingRow r : allRows) r.applyTheme(next);
         dirBlock.applyTheme(next); extImgSwitch.applyTheme(next); idleSwitch.applyTheme(next); safeSwitch.applyTheme(next);
         permPickerBtn.setPadding(next.dp(12), next.dp(8), next.dp(10), next.dp(8)); styleInputBg(permBtnBg, false);
-        styleTv(permValueView, next, 13.5f, false, "fullAccess".equals(effectivePermMode) ? next.errColor : next.fg);
+        styleTv(permValueView, next, 13.5f, false, "insane".equals(effectivePermMode) ? next.errColor : next.fg);
         ThemeIcons.applyTo(permChevView, "ic_chev_down", next.fgSub);
         styleEditText(compactInput, next, compactInputBg, compactFocused); styleEditText(dirInput, next, dirInputBg, dirFocused);
         PageShellKit.StyledButton.styleButton(compactSaveBtn, next, "ghost", true);
@@ -169,7 +169,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private void refreshTexts(){
         headingView.setText(NativeTheme.t("Codex 行为"));
-        setRow(permRow,"权限模式","设置全局默认。会话和项目可以单独选择。完全访问仍需在会话首次使用时授权。");
+        setRow(permRow,"权限模式","只保存偏好，不自动授权。可在项目或会话中覆盖。");
         permValueView.setText(permShortLabel(effectivePermMode));
         guardRow.setVisibility(GONE);
         setRow(extImgRow,"外链图片点一下才加载","文档里的网络图片先显示成按钮。");
@@ -177,9 +177,9 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         compactRow.setDescription(NativeTheme.t("传给 Codex 的上下文自动压缩阈值，打开新线程或恢复线程时生效。留空使用官方默认值。"));
         compactInput.setHint(NativeTheme.t("留空 = 交给 Codex 按窗口决定")); compactSaveBtn.setText(NativeTheme.t("保存"));
         idleRow.setVisibility(GONE);
-        setRow(dirBlock.headerRow(),"附加目录","完全访问时向 Codex 提供这些工作区内的目录路径，不自动上传文件。");
+        setRow(dirBlock.headerRow(),"附加目录","本机执行时向 Codex 提供这些工作区内的目录路径，不自动上传文件。");
         dirInput.setHint(NativeTheme.t("工作区相对路径或绝对路径"));dirAddBtn.setText(NativeTheme.t("添加"));
-        setRow(safeRow, "安全模式", "停用完全访问、常用指令和本地技能展开。");
+        setRow(safeRow, "安全模式", "暂停本机执行和设备工具，仅保留项目分析。");
     }
     private static void setRow(FormControlsKit.SettingRow r, String tKey, String dKey) { r.setTitle(NativeTheme.t(tKey)); r.setDescription(NativeTheme.t(dKey)); }
 
@@ -208,7 +208,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
 
     private void paintSettingsControls() {
         permValueView.setText(permShortLabel(effectivePermMode));
-        permValueView.setTextColor("fullAccess".equals(effectivePermMode) ? theme.errColor : theme.fg);
+        permValueView.setTextColor("insane".equals(effectivePermMode) ? theme.errColor : theme.fg);
         if (!compactInput.hasFocus()) compactInput.setText(settings.autoCompactWindow() > 0 ? String.valueOf(settings.autoCompactWindow()) : "");
         idleSwitch.setChecked(settings.idleCompaction(), false);
         renderDirs();
@@ -220,7 +220,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, NativeTheme.t("切换权限模式"));
         permDialog = dlg;
         for (String mode : SettingsDeviceModels.PERM_MODES) {
-            boolean active = mode.equals(effectivePermMode), danger = "fullAccess".equals(mode);
+            boolean active = mode.equals(effectivePermMode), danger = "insane".equals(mode);
             LinearLayout row = hRow(getContext()); row.setClickable(true); row.setFocusable(true);
             row.setPadding(theme.dp(12), theme.dp(11), theme.dp(12), theme.dp(11));
             GradientDrawable rbg = new GradientDrawable();
@@ -247,7 +247,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
                     effectivePermMode = res.mode().isEmpty() ? mode : res.mode();
                     settings = withPermissionMode(settings, res.wanted().isEmpty() ? effectivePermMode : res.wanted());
                     paintSettingsControls(); host.onDataMutated("/api/perm/mode"); host.onDataMutated("/api/settings");
-                    if (!effectivePermMode.equals(mode)) toastIfVisible(visit, NativeTheme.t("安全模式已停用完全访问"));
+                    if (!effectivePermMode.equals(mode)) toastIfVisible(visit, NativeTheme.t("安全模式下仅允许分析项目"));
                     else if (!res.saved()) toastIfVisible(visit, NativeTheme.t("设置没保存上，重启后会回到原来的权限模式"));
                     else toastIfVisible(visit, NativeTheme.f(res.live() ? "已切到「{0}」，这一轮当场生效" : "默认模式：{0} · 下轮生效", permShortLabel(effectivePermMode)));
                 } finally { onSaveSettled(); }
@@ -388,7 +388,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private static String clampSafePerm(String mode, boolean safe) {
         String m = (mode == null || mode.isEmpty()) ? "default" : mode;
-        return safe && "fullAccess".equals(m)?"default":m;
+        return "insane".equals(m)?m:"fullAccess";
     }
     private static String permOptionLabel(String m){return permShortLabel(m)+"\n"+NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m));}
     private static String permShortLabel(String m){return NativeTheme.t(ai.codexia.ui.model.DocumentModes.title(m));}

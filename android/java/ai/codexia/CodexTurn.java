@@ -13,14 +13,15 @@ final class CodexTurn {
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
-    final boolean scheduled,planOnly,fullOnce;
-    boolean workspaceShell;
+    final boolean scheduled,planOnly,reviewOnly;
+    String deviceSource="";
     final String mode;
     final JSONObject mcp;
     final String serverNames,extraDirs,installedTools,serverKey;
     boolean projectScope;
     boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
-    boolean fullAccess(){return !scheduled&&mode.equals("fullAccess");}
+    boolean insane(){return !scheduled&&mode.equals("insane");}
+    boolean fullAccess(){return !scheduled&&(mode.equals("fullAccess")||insane());}
     final int autoCompactWindow;
     private final org.json.JSONArray attachments;
     private final org.json.JSONArray prepared=new org.json.JSONArray();
@@ -30,10 +31,10 @@ final class CodexTurn {
         planOnly=m.optBoolean("planOnly")&&"plan".equals(m.optString("mode"));
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
-            case "fullAccess","plan","dontAsk","strict" -> m.optString("mode");
-            default -> "default";
+            case "fullAccess","insane","plan","review","dontAsk" -> m.optString("mode");
+            default -> "dontAsk";
         };
-        fullOnce=fullAccess()&&m.optBoolean("fullOnce");
+        reviewOnly=mode.equals("review");
         mcp=fullAccess()&&m.optJSONObject("mcp")!=null?m.optJSONObject("mcp"):new JSONObject();
         extraDirs=fullAccess()&&m.optJSONArray("dirs")!=null&&m.optJSONArray("dirs").length()>0?m.optJSONArray("dirs").toString():"";
         installedTools=fullAccess()&&m.optJSONArray("installedTools")!=null?m.optJSONArray("installedTools").toString():"[]";
@@ -43,11 +44,11 @@ final class CodexTurn {
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
     }
-    private static String serverFingerprint(String data){
+    static String serverFingerprint(String data){
         try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",fullOnce?"once":fullAccess()?"fullAccess":workspaceShell?"workspace":planOnly?"planOnce":mode)); }
+    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,"deviceSource",deviceSource)); }
     void disconnected(){
         if(ended)return;ended=true;
         out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
@@ -125,6 +126,11 @@ final class CodexTurn {
             else if(!text.isEmpty())out.accept(obj("op","correct","id",id,"length",buf.length(),"text",text));
             return;
         }
+        if(kind.equals("dynamicToolCall")&&AndroidCommand.NAME.equals(i.optString("tool"))){
+            JSONObject args=i.optJSONObject("arguments");String command=args==null?"":args.optString("command");
+            String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true);
+            out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.allowed(command)?command:"Android"),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
+        }
         if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
         if(kind.equals("fileChange")){
             org.json.JSONArray changes=i.optJSONArray("changes");StringBuilder patch=new StringBuilder();String firstFile="";
@@ -164,7 +170,7 @@ final class CodexTurn {
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):"Bash";
         String state=i.optString("status");
-        if(kind.equals("commandExecution")&&(workspaceShell||fullAccess())){
+        if(kind.equals("commandExecution")&&fullAccess()){
             int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
             String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),4096):"";
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);

@@ -66,7 +66,7 @@ final class ReviewDialogs {
         Scope owner;
         int index,seen,page;
         Batch batch;
-        boolean reverse,projectChoice;
+        boolean reverse,projectChoice,trustChoice;
         java.util.function.BooleanSupplier authorized;
         SaveJournal.Recovery recovery;
         String user;
@@ -90,6 +90,10 @@ final class ReviewDialogs {
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
             r.allow=persist?"允许本会话":"允许本轮";
             r.callback=status->yes.accept(status.equals("yes"));post(r);
+        }
+        public void askTrust(String detail,Consumer<String> choice){
+            Request r=new Request();r.owner=this;r.title="授权完全访问";r.detail=detail;r.trustChoice=true;
+            r.allow="仅本会话";r.callback=choice;post(r);
         }
         public void askProject(String detail,Consumer<String> answer){
             Request r=new Request();r.owner=this;r.title="本会话的项目权限";r.detail=detail;r.projectChoice=true;
@@ -152,9 +156,10 @@ final class ReviewDialogs {
         AlertDialog.Builder question=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
             .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,r.projectChoice?"write":"yes"))
             .setOnCancelListener(d->resolve(r,"declined"));
+        if(r.trustChoice)question.setNeutralButton("信任此项目",(d,w)->resolve(r,"trust"));
         if(r.projectChoice)question.setNeutralButton("仅授权读取",(d,w)->resolve(r,"read"));
         active=question.show();
-        if(r.projectChoice)active.getButton(AlertDialog.BUTTON_NEUTRAL).setFilterTouchesWhenObscured(true);
+        if(r.projectChoice||r.trustChoice)active.getButton(AlertDialog.BUTTON_NEUTRAL).setFilterTouchesWhenObscured(true);
         active.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
     void undo(MainActivity a,String sid){

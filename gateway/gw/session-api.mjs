@@ -50,24 +50,22 @@ export async function routeSessionApi(req,res,u,p){
   if(get&&p==='/api/cli/permissions'){
     const sid=u.searchParams.get('id')||'',s=getSession(sid),project=u.searchParams.get('projectId')||'';
     const draft=u.searchParams.get('draft');
-    const selected=!sid&&['plan','default','fullAccess'].includes(draft)?draft:currentMode(s,project);
+    const selected=!sid&&['fullAccess','insane'].includes(draft)?draft:currentMode(s,project);
     const active=[...RUNS.values()].find(x=>x.sessionId===sid);
-    const labels={plan:'只读 · 项目文件工具',planOnce:'单轮计划 · 不执行命令',default:'默认 · Android 项目文件工具，无终端',strict:'安全模式 · 逐次确认',workspace:'默认 · 官方工作区执行，额外权限单独询问',fullAccess:'完全访问 · 本机执行，不限项目',once:'单轮完全访问 · 不更改后续模式',dontAsk:'仅对话'};
-    const preference={plan:'只读',default:'默认',fullAccess:'完全访问',dontAsk:'仅对话'};
-    const actual=active?(labels[active.execution]||'正在准备或等待授权'):(labels[s?.lastExecution]||'暂无记录');
-    const text=`会话设置：${preference[selected]||'默认'}${settings.safeMode?'（安全模式）':''}\n${active?'当前执行':'上次实际线程'}：${actual}\n\n/full 加任务：仅该轮申请完全访问\n/plan 加任务：仅该轮制定计划\n/full、/default、/plan 单独发送：切换会话设置\n\n完全访问可联网和修改其他项目；单轮结束后不会将该授权用于后续任务。`;
+    const labels={plan:'安全模式 · 项目分析',planOnce:'计划',review:'审查',fullAccess:'完全访问',insane:'疯狂模式',dontAsk:'定时对话'};
+    const actual=active?(labels[active.execution]||'等待授权或准备中'):(labels[s?.lastExecution]||'暂无记录');
+    const source=active?active.deviceSource:s?.lastDeviceSource;
+    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 管理Shizuku / Root 和项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式额外提供所选来源的 Android 命令，修改设置需确认。`;
     return ok({ok:true,text});
   }
   if(get && p==='/api/capabilities'){
-    const tools=identity.documents?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines','pocket_propose_create','pocket_propose_edit','pocket_review','pocket_ask']:[];
     const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
-    if(mode==='fullAccess')tools.splice(0,tools.length,'Edit');
-    if((identity.shell||mode==='fullAccess')&&!['plan','dontAsk'].includes(mode))tools.push('Bash');
-    const deny=mode==='dontAsk'?tools:mode==='plan'?tools.filter(n=>n.startsWith('pocket_propose')||n==='pocket_review'):[];
+    const tools=settings.safeMode?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines']:['Edit','Bash',...(mode==='insane'?['android_exec','pocket_device_settings']:[])];
+    const deny=[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:mode==='fullAccess'?tools:[],ask:mode==='fullAccess'?[]:tools.filter(n=>!deny.includes(n)),deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','plan','default','full'].map(name=>({name})),...custom]});
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:[],ask:tools,deny},
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','plan','review','device','full','insane'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;

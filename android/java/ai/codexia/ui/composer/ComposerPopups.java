@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  * - #model-pick 模型与思考强度选择面板（5 参兼容 + 6 参锚点重载，委托 ComposerModelSheet）
  */
 public final class ComposerPopups {
-    private static final String[] PERM_MODES={"plan","default","fullAccess","follow"};
+    private static final String[] PERM_MODES={"fullAccess","insane"};
 
     private ComposerPopups() {}
 
@@ -114,7 +114,7 @@ public final class ComposerPopups {
             Dialog[] sheet = new Dialog[1];
             for (String m : PERM_MODES) {
                 boolean active = m.equals(currentMode);
-                boolean danger = "fullAccess".equals(m);
+                boolean danger = "insane".equals(m);
                 list.addView(makePermRow(ctx, theme,
                     NativeTheme.t(LiveStatusModels.permissionModeLabel(m)),
                     NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m)),
@@ -126,6 +126,14 @@ public final class ComposerPopups {
                     }));
             }
 
+            LinearLayout actions=new LinearLayout(ctx);actions.setOrientation(LinearLayout.HORIZONTAL);
+            String[] ids={"plan","review","device","follow"},labels={"计划","审查","设备授权","跟随默认"};
+            for(int n=0;n<ids.length;n++){
+                final String id=ids[n];TextView b=new TextView(ctx);b.setText(labels[n]);b.setTextSize(12);b.setTextColor(theme.accent);b.setGravity(Gravity.CENTER);
+                b.setOnClickListener(v->{if(pop!=null)pop.dismiss();else if(sheet[0]!=null)sheet[0].dismiss();if(cb!=null)cb.onChangePermMode(id);});
+                actions.addView(b,new LinearLayout.LayoutParams(0,theme.dp(46),1));
+            }
+            list.addView(actions);
             if (pop != null) showAnchoredPopup(pop, panel, ctx, theme, anchor, popW, maxH, 6, bg);
             else sheet[0] = showBottomSheetDialog(ctx, theme, panel);
         });

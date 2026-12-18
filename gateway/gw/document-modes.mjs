@@ -4,15 +4,12 @@ import {saveState} from './statefile.mjs';
 import {getSession,persist,identity} from './runs.mjs';
 import {projectById,projectOfDir} from './projects.mjs';
 import {publish} from './bus.mjs';
-export const modes=['plan','default','fullAccess'];
+export const modes=['fullAccess','insane'];
 export function currentMode(s,projectId){
   const project=s?projectOfDir(s.cwd):projectId?projectById(projectId):null;
   const saved=[s?.docMode,project?.perm,SETTINGS.permissionMode].find(v=>v&&v!=='follow');
-  // Retired preferences never inherit a more permissive setting.
-  if(['linux','workcopy'].includes(saved))return 'plan';
-  if(saved==='dontAsk')return saved;
-  if(saved==='fullAccess'&&SETTINGS.safeMode)return 'default';
-  return modes.includes(saved)?saved:'default';
+  // Old choices never inherit an elevated preference. Preference is not a grant.
+  return saved==='insane'?'insane':'fullAccess';
 }
 let allEpoch=0;
 const epochs=new Map();
@@ -27,7 +24,7 @@ export function changeMode(input,scope){
   if(scope!==identity.scope||typeof sid!=='string'||!modes.includes(mode)&&!(sid&&mode==='follow'))return {ok:false,message:'权限模式无效'};
   const s=sid?getSession(sid):null;
   if(sid&&(!s||s.deleted))return {ok:false,message:'会话不存在'};
-  if(mode==='fullAccess'&&SETTINGS.safeMode)return {ok:false,message:'安全模式下不能启用完全访问'};
+  if(mode==='insane'&&SETTINGS.safeMode)return {ok:false,message:'安全模式下不能启用疯狂模式'};
   if((s?s.docMode===mode||mode==='follow'&&!s.docMode:SETTINGS.permissionMode===mode))return {ok:true,wanted:mode,mode:currentMode(s),saved:true,live:true};
   if(s){
     const old=s.docMode;s.docMode=mode==='follow'?'':mode;

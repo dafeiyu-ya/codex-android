@@ -53,7 +53,7 @@ async function importZip(req,scope){
     for(const x of obj.sessions){
       const title=String(x?.title||'导入的对话').slice(0,150);
       if(!Array.isArray(x?.turns)||x.turns.length>10000||x.turns.some(t=>typeof t?.user!=='string'||typeof t?.answer!=='string')){skipped.push(title);continue}
-      const s={id:uuid(),title,model:'',effort:'',pinned:0,mtime:Date.now(),cwd:CFG.workspace,docMode:'plan',imported:true,
+      const s={id:uuid(),title,model:'',effort:'',pinned:0,mtime:Date.now(),cwd:CFG.workspace,docMode:'fullAccess',imported:true,
         turns:x.turns.map(t=>({id:uuid(),user:t.user,answer:t.answer,hideUser:t.hideUser===true,hideAnswer:t.hideAnswer===true,durationMs:Number(t.durationMs)||0}))};
       if(Buffer.byteLength(JSON.stringify(s))>14*1024*1024||!persist(s))skipped.push(title);else imported.push(title);
     }
@@ -102,7 +102,7 @@ export async function routeLibrary(req,res,u,p){
   if(match[3]==='move'){
     const cwd=b.projectId?projectById(b.projectId)?.path:CFG.workspace;
     if(!cwd||pathBlocked(cwd)||fs.realpathSync(cwd)!==cwd||!fs.statSync(cwd).isDirectory())bad('目标项目不可用');
-    if(cwd!==s.cwd){change(s,{cwd,docMode:'default'});revoke(s.id)}return ok({ok:true,cwd});
+    if(cwd!==s.cwd){change(s,{cwd,docMode:'fullAccess'});revoke(s.id)}return ok({ok:true,cwd});
   }
   if(['delmsg','undodel'].includes(match[3]))return ok(editMsg(s,b,scope,match[3]==='undodel'));
   return NEXT;

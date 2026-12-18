@@ -58,6 +58,13 @@ final class WorkspaceFiles {
         return obj("type","function","name",name,"description",description,"deferLoading",false,
             "inputSchema",obj("type","object","properties",properties,"additionalProperties",false,"required",required));
     }
+    static void registerReadTools(JSONArray tools){
+        JSONArray all=new JSONArray();register(all);
+        for(int i=0;i<all.length();i++){
+            JSONObject spec=all.optJSONObject(i);String name=spec.optString("name");
+            if(!EDIT.equals(name)&&!CREATE.equals(name)&&!REVIEW.equals(name))tools.put(spec);
+        }
+    }
     static void register(JSONArray tools){
         tools.put(spec(LIST,"Ask to list one directory in the active phone project. Use . for its root. Relative paths only.","path"));
         tools.put(spec(READ,"Request user consent to read a UTF-8 text file in the current Android project (relative path, 64 KiB).","path"));

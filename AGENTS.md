@@ -5,7 +5,7 @@
 - **绝不修改 Codex CLI。** 仅固定的 OpenAI 官方发布物；严禁改写 ELF、重新编译、重新打补丁、伪装身份、解密或更改官方服务通信、绕过审批/沙箱。用户明确选择并确认官方完全访问预设不属于自动降级；不可从其他模式静默切入。遇到不支持的环境停下并报告，不自动降权防护。升级要重新验证原始资产、SHA-256 和 schema。
 - 原生 Android Java + 官方 app-server stdio，无其它代理、ACP 兼容层、第三方登录和模型转发层。禁止默认代理、遥测、静默提权、打包账号或签名信息。
 - 登录、外部模型请求与设备安装必须由用户主动触发。应用只在自有私有目录工作。不要向诊断写入命令、对话或授权码。
-- 构建 `bash scripts/build.sh`，测试 `bash scripts/test.sh`，Linux ARM64 可追加 `--live`。测试 APK 交付前校验签名、实际包名、权限白名单（INTERNET、FOREGROUND_SERVICE、FOREGROUND_SERVICE_SPECIAL_USE、POST_NOTIFICATIONS、POST_PROMOTED_NOTIFICATIONS；通知仅用户启用）、APK 内部摘要；说明模拟和真机测试边界。
+- 构建 `bash scripts/build.sh`，测试 `bash scripts/test.sh`，Linux ARM64 可追加 `--live`。测试 APK 交付前校验签名、实际包名、权限白名单（INTERNET、FOREGROUND_SERVICE、FOREGROUND_SERVICE_SPECIAL_USE、POST_NOTIFICATIONS、POST_PROMOTED_NOTIFICATIONS、moe.shizuku.manager.permission.API_V23；通知和设备权限仅用户启用）、APK 内部摘要；说明模拟和真机测试边界。
 - 在用户已挂载的手机工作区交付时，把验证通过的 APK 复制到共享目录 RikkaHub，保持版本文件名；复制后核对 SHA-256，不覆盖不同内容的旧包、不在共享目录创建硬链接或软链接。
 - 正式工作台使用 `ai.codexia`（10 个 ASCII 字节）和端口 9797，不得改回 14 字节验证包名。只对固定的 Termux 网关文件、签名及摘要校验通过的工具链或组件临时目录执行前缀等长替换。Codex、Code Mode Host、bwrap 在另一条链路中逐字节校验和打包，禁止重定位。
 - 不增加防截图、阻止最近任务预览等限制。以原项目 Android 原生工作台和本地网关为基础维护，不另做一套测试界面。
@@ -27,3 +27,10 @@
 - CLI 版本锁在 scripts/codex-pins.json。用 python3 scripts/pin-codex.py X.Y.Z 暂存官方稳定版、核对发布物及扩展协议；人工复核后才更新锁文件并重签 APK。应用内检查更新不安装可执行文件。
 
 - 0.12 B+D：完全访问按会话或显式单轮授权。默认仅在受限执行兼容且用户明确允许后使用官方 workspace-write + on-request，不支持时保留项目工具。审批不得复制到新请求或新轮次。不得把兼容路径描述为已具备 Shell。
+
+## 0.13.1：用户确认的单应用执行架构（取代旧版权限菜单和工作区探针方案）
+
+- 只交付 ai.codexia 单 APK，原生接入 Shizuku API 和已有 Root 管理器。不要增加独立助手、附属 APK、设备授权中转服务或换用虚拟机。改变安装形态先征得用户同意。
+- 两个执行权限：完全访问、疯狂模式。跟随默认是继承。计划和审查是单轮工作方式，限制修改，不属于权限档位。禁用单轮 /full 加任务。定时任务和安全模式不获得设备命令能力。
+- 主进程和官方引擎无需以 Root 身份运行。疯狂模式下，用户选择 Shizuku 或 Root，系统命令经内置 android_exec 实际执行并返回输出和退出码。敏感变更需明确批准。不得将普通开发命令一律提权或在授权失败时静默切换身份。
+- 完全访问的项目信任须显式选择，绑定账号、目录和 MCP/附加目录配置；不能用此授权代替设备授权。

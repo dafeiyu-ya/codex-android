@@ -35,7 +35,7 @@ public final class SettingsDeviceModels {
     public record CoreSettings(String model, String permissionMode, boolean guard, List<String> addDirs, String effort, int autoCompactWindow,
         String provider, MemGuardConfig memGuard, boolean autoCleanEnabled, String autoCleanEvery, int maxParallel, int maxParallelCap,
         boolean idleCompaction, String titleModel, List<String> hiddenProviders, boolean remoteNotices, boolean ghProxy, boolean safeMode, String workspace) {
-        public static final CoreSettings DEFAULT = new CoreSettings("", "default", true, List.of(), "", 0, "",
+        public static final CoreSettings DEFAULT = new CoreSettings("", "fullAccess", true, List.of(), "", 0, "",
             MemGuardConfig.DEFAULT, true, "week", 3, 16, true, "", List.of(), false, false, false, "");
         public CoreSettings { addDirs = copyOf(addDirs); hiddenProviders = copyOf(hiddenProviders); memGuard = memGuard == null ? MemGuardConfig.DEFAULT : memGuard; }
     }
@@ -120,8 +120,8 @@ public final class SettingsDeviceModels {
 
     public static CoreSettings parseCoreSettings(String json) {
         Map<String, Object> r = obj(MiniJson.parse(json)), m = r.get("settings") instanceof Map<?, ?> ? obj(r.get("settings")) : r;
-        String perm = s(m, "permissionMode", "default");
-        if (!PERM_MODES.contains(perm)) perm = "default";
+        String perm = s(m, "permissionMode", "fullAccess");
+        if (!PERM_MODES.contains(perm)) perm = "fullAccess";
         Map<String, Object> mg = obj(m.get("memGuard")), ac = obj(m.get("autoClean"));
         String every = s(ac, "every", "week");
         if (!"day".equals(every) && !"week".equals(every) && !"month".equals(every)) every = "week";

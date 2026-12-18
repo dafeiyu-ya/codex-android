@@ -26,9 +26,10 @@ if [[ -z ${ANDROID_RES:-} && $(uname -m) == aarch64 && -r cache/android-deps/and
 fi
 extra=androidx.recyclerview:androidx.core:androidx.core.ktx:androidx.customview.poolingcontainer:androidx.annotation.experimental:androidx.lifecycle.runtime:androidx.arch.core
 aapt2 link --manifest android/AndroidManifest.xml -I "$res" -A "$out/assets" -0 otf -0 ttf -0 zip --auto-add-overlay --java "$out/gen" --extra-packages "$extra" -o "$out/base.apk" "$out/resources/"*.zip "$out/res.zip"
+sha256sum -c third_party/shizuku/checksums
 bash scripts/compile.sh "$jar"
 find "$out/classes" -name '*.class' > "$out/classlist"
-d8 --release --min-api 28 --lib "$jar" --output "$out/dex" @"$out/classlist" third_party/androidx/jars/*.jar
+d8 --release --min-api 28 --lib "$jar" --output "$out/dex" @"$out/classlist" third_party/androidx/jars/*.jar third_party/shizuku/*.jar
 python3 scripts/runtime.py pack "$out"
 zipalign -f 4 "$out/base.apk" "$out/aligned.apk"
 # A dedicated local test identity, never the old application's release key.

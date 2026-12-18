@@ -100,6 +100,8 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         });
 
 
+        TextView device=PageShellKit.StyledButton.makeButton(ctx,theme,"Shizuku / Root 与项目信任","primary",true,()->ai.codexia.DeviceAccess.manage(getContext()));
+        wrap.addView(device, DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(12)));
         // Section 2: Notifications Card
         notifyCard = new PageShellKit.CardList(ctx, theme); notifyCard.setContentPaddingDp(14, 2); notifyCard.setVisibility(GONE);
         notifyBlock = new FormControlsKit.SettingBlock(ctx, theme, "", "");

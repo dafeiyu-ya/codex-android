@@ -108,9 +108,10 @@ final class NativeWorkspaceComposerRouter {
             composer.draftStore().dropLost(host.currentSessionId(), idem);
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;
         }
-        if((atts==null||atts.isEmpty())&&("/plan".equals(typed)||"/default".equals(typed)||"/full".equals(typed))){
-            onChangePermMode("/full".equals(typed)?"fullAccess":typed.substring(1));
-            if(onAccepted!=null)onAccepted.run();return;
+        if((atts==null||atts.isEmpty())&&java.util.Set.of("/device","/full","/default","/insane","/plan","/review").contains(typed)){
+            if(onAccepted!=null)onAccepted.run();
+            String choice=typed.substring(1);
+            onChangePermMode(switch(choice){case "full","default"->"fullAccess";default->choice;});return;
         }
         if("/undo".equals(typed)) {
             ai.codexia.NativeHostBridge.undoCodex(act,host.currentSessionId());
@@ -337,6 +338,18 @@ final class NativeWorkspaceComposerRouter {
     }
 
     void onChangePermMode(String mode) {
+        if("insane".equals(mode)){
+            String sid=host.currentSessionId();
+            ai.codexia.DeviceAccess.select(act,()->{if(!host.isDestroyed()&&sid.equals(host.currentSessionId()))applySelectedMode(mode);});return;
+        }
+        applySelectedMode(mode);
+    }
+    private void applySelectedMode(String mode) {
+        if("device".equals(mode)){ai.codexia.DeviceAccess.manage(act);return;}
+        if("plan".equals(mode)||"review".equals(mode)){
+            String original=composer.currentInputText().replaceFirst("^/(plan|review)(?:\\s+|$)","");
+            composer.setInputText("/"+mode+" "+original,true);return;
+        }
         String sid=host.currentSessionId();
         if(sid.isEmpty()){
             metaSync.setDraftMode(mode);host.syncStripsAndDrawer();

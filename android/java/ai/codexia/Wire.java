@@ -60,32 +60,6 @@ final class Wire {
         return thread.getString("id");
     }
 
-    // Used once only when opening an eligible project, never at process startup or on full access.
-    static JSONObject workspaceCapability(RuntimeFiles files){
-        String name=".cap-"+UUID.randomUUID();
-        String test="test -r sample.txt && mkdir "+name+" && rmdir "+name+" && printf POCKET_WORKSPACE";
-        return obj("command",new JSONArray().put(files.shell).put("-c").put(test),"timeoutMs",6000,
-            "cwd",files.cwd.getAbsolutePath(),"sandboxPolicy",workspacePolicy(files.cwd.getAbsolutePath()));
-    }
-    static JSONObject workspacePolicy(String cwd){
-        return obj("type","workspaceWrite","writableRoots",new JSONArray().put(cwd),"networkAccess",false,
-            "excludeTmpdirEnvVar",true,"excludeSlashTmp",true);
-    }
-    static void workspaceThread(JSONObject p,java.util.Map<String,String> tools)throws JSONException{
-        p.put("sandbox","workspace-write").put("approvalPolicy","on-request");
-        p.getJSONObject("config").put("shell_environment_policy",obj("inherit","core","set",new JSONObject(tools)))
-            .put("sandbox_workspace_write",obj("network_access",false,"exclude_tmpdir_env_var",true,"exclude_slash_tmp",true));
-        p.put("developerInstructions","Use the official workspace shell and apply_patch in the selected project. Request approval for operations requiring extra permissions. Do not use the pocket document tools, read credentials or modify unrelated files. Report actual results only.");
-    }
-    static String checkedWorkspaceThread(JSONObject r,String cwd)throws Exception{
-        JSONObject box=r.getJSONObject("sandbox"),t=r.getJSONObject("thread");
-        if(!"workspaceWrite".equals(box.getString("type"))||box.getBoolean("networkAccess")||!box.optBoolean("excludeTmpdirEnvVar")||!box.optBoolean("excludeSlashTmp")
-            ||!"user".equals(r.getString("approvalsReviewer"))||!"on-request".equals(r.getString("approvalPolicy"))
-            ||!"openai".equals(r.getString("modelProvider"))||!cwd.equals(r.getString("cwd"))||t.getBoolean("ephemeral")||t.getString("id").isEmpty())throw new IOException("工作区策略不匹配");
-        JSONArray roots=box.optJSONArray("writableRoots");
-        if(roots!=null)for(int i=0;i<roots.length();i++)if(!cwd.equals(roots.getString(i)))throw new IOException("意外写入范围");
-        return t.getString("id");
-    }
     static void nativeThread(JSONObject p,java.util.Map<String,String> tools)throws JSONException{
         p.put("sandbox","danger-full-access").put("approvalPolicy","never");
         p.getJSONObject("config").put("shell_environment_policy",obj("inherit","core","set",new JSONObject(tools)));

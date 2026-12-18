@@ -47,6 +47,7 @@ final class WorkspaceGateway {
         WorkspaceGateway g=current;
         if(g!=null&&!g.closing){g.actions.foreground(on);if(on)g.reviews.show();}
     }
+    static void revokeAll(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeReads("");}
     static void undo(MainActivity a,String session){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a,session);}
     private String toolsState="";
     private final File workspace;
@@ -115,7 +116,7 @@ final class WorkspaceGateway {
         actions=new WorkbenchActions(app,env);
         reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
-        session=new Session(runtime,true,this::update);
+        session=new Session(runtime,true,this::update);session.access=new DeviceAccess(app);
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
