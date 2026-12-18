@@ -33,7 +33,7 @@ export async function routeSessionApi(req,res,u,p){
     return ok({q,results,total:results.length});
   }
   if(get && p==='/api/trash')return ok({items:listSessions(5000,true),keepDays:0});
-  if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:'0.178.0',ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:'Codex CLI',keyMode:'login',auth:{loggedIn:identity.loggedIn},workspace:CFG.workspace,provider:'codex',model});
+  if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:(process.env.POCKET_CLI_VERSION||'0.179.0'),ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:'Codex CLI',keyMode:'login',auth:{loggedIn:identity.loggedIn},workspace:CFG.workspace,provider:'codex',model});
   if(get && p==='/api/notices')return ok({items:[]});
 
   if(get && p==='/api/providers')return ok({active:'codex',configFound:true,providers:[provider]});
@@ -56,7 +56,7 @@ export async function routeSessionApi(req,res,u,p){
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
     return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:mode==='fullAccess'?tools:[],ask:mode==='fullAccess'?[]:tools.filter(n=>!deny.includes(n)),deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill','compact','plan','default','full'].map(name=>({name})),...custom]});
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','plan','default','full'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;

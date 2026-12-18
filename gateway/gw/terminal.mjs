@@ -91,7 +91,7 @@ export function ensureLoaderBin(envLike = process.env, { extraDirs = [] } = {}) 
     try { curMtimes.set(d, fs.statSync(d).mtimeMs); } catch { curMtimes.set(d, -1); }
   }
   const hit = loaderBinCache.get(loaderBin);
-  if (hit && hit.target === loaderRun && fs.existsSync(path.join(loaderBin, "bash")) && hit.mtimes.size === curMtimes.size) {
+  if (hit && ["bash","git","gh","node","python3"].every(n=>fs.existsSync(path.join(loaderBin,n))===(LOADER_BIN_CORE.includes(n)||scanDirs.some(d=>fs.existsSync(path.join(d,n))))) && hit.target === loaderRun && fs.existsSync(path.join(loaderBin, "bash")) && hit.mtimes.size === curMtimes.size) {
     let same = true;
     for (const [d, mt] of curMtimes) {
       if (hit.mtimes.get(d) !== mt) { same = false; break; }

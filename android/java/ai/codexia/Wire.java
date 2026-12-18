@@ -10,7 +10,7 @@ import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Stable subset of the generated 0.178.0 App Server schema. No ACP, TTY or HTTP API. */
+/** Stable subset of the generated 0.179.0 App Server schema. No ACP, TTY or HTTP API. */
 final class Wire {
     static JSONObject obj(Object... entries) {
         JSONObject o = new JSONObject();

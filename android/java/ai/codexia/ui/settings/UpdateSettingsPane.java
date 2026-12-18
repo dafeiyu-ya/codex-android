@@ -149,7 +149,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
 
     private void refreshTexts() {
         headingView.setText(NativeTheme.t("更新")); versionsTitleView.setText(NativeTheme.t("版本"));
-        checkBtn.setText(NativeTheme.t("检查组件更新")); verifyBtn.setText(NativeTheme.t("完整校验"));
+        checkBtn.setText(NativeTheme.t("检查 CLI 与组件更新")); verifyBtn.setText(NativeTheme.t("完整校验"));
         repairBtn.setText(NativeTheme.t("修复开发工具包")); logBtn.setText(NativeTheme.t("更新日志"));
         errorBanner.setAction(NativeTheme.t("重试"), () -> loadAll(activeVisit, false));
         channelRow.setTitle(NativeTheme.t("Codex CLI 通道")); refreshChannelOptions();
@@ -264,6 +264,14 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         }
         CliVersionsDialog.FlowWrapBar acts = new CliVersionsDialog.FlowWrapBar(c, theme.dp(8), theme.dp(6));
         boolean isDk = "devkit".equals(it.id()), isCli = it.isCli(), busy = it.isBusy(), allowHostOps = !NativeHostBridge.bridgeOnly(); String pLbl = primaryActionLabel(it);
+        if("codex".equals(it.id())){
+            addActBtn(acts,c,"官方发布说明","ghost",()->{
+                String v=it.latest().isEmpty()?it.current():it.latest();
+                if(!v.matches("[0-9]+[.][0-9]+[.][0-9]+"))return;
+                try{c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/openai/codex/releases/tag/rust-v"+v)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));}
+                catch(RuntimeException e){toastIfVisible(activeVisit,"未能打开浏览器");}
+            });
+        }
         if (isDk&&!pLbl.isEmpty()) { String insVer = isCli ? st.resolvedCliInstallVersion() : ""; final TextView[] ref = new TextView[1]; ref[0] = addActBtn(acts, c, pLbl, "primary", () -> onPrimaryItemAction(it, insVer, ref[0])); }
         if (isDk && !it.current().isEmpty() && ("uptodate".equals(it.state()) || "unknown".equals(it.state()) || "error".equals(it.state()) || "damaged".equals(it.state()))) addActBtn(acts, c, NativeTheme.t("校验"), "ghost", () -> onVerifyOrRepair(true));
         if (isDk && !busy && allowHostOps) addActBtn(acts, c, NativeTheme.t("本地文件…"), "ghost", this::onPickLocalDevkit);

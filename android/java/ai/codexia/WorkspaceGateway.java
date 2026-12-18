@@ -147,6 +147,7 @@ final class WorkspaceGateway {
         env.apply(vars);
         vars.put("CCAPP_BUILTIN_ISLAND","1");
         vars.put("POCKET_NATIVE",env.nativeLib);
+        vars.put("POCKET_CLI_VERSION",Pins.VERSION);
         vars.put("CCAPP_COMP_TARGET_PKG",env.pkg);
         String childPreload=vars.get("LD_PRELOAD");
         vars.put("CCAPP_CHILD_LD_PRELOAD",childPreload);
@@ -181,6 +182,12 @@ final class WorkspaceGateway {
     }
     private synchronized void write(JSONObject obj){
         if(closing||writer==null)return;
+        if("workspaceChanged".equals(obj.optString("op"))){
+            MAIN.post(()->{
+                MainActivity owner=visibleActivity();
+                if(current==this&&owner!=null&&!owner.hasDirtyViewer())owner.refreshDocuments();
+            });return;
+        }
         try{writer.write(obj.toString());writer.newLine();writer.flush();}
         catch(IOException e){if(node!=null)node.destroy();}
     }

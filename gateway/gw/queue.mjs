@@ -1,4 +1,5 @@
 import {ensureLoaderBin} from './terminal.mjs';
+import {toolInventory} from './tool-inventory.mjs';
 import {activeServers} from './codex-extensions.mjs';
 import {currentMode,modes} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
@@ -67,7 +68,7 @@ function begin(){
     if(!r.taskId && (!!r.fullAccess!==(currentMode(s)==='fullAccess'))){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
-    Object.assign(r,{permMode:r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
+    Object.assign(r,{permMode:r.planOnly?'plan':r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
     RUNS.set(r.id,r);
     if(!checkpoint(pending)){
       RUNS.delete(r.id);r.held=true;r.startedAt=null;pending.unshift(r);state();return;
@@ -80,7 +81,7 @@ function begin(){
     }
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
-    command({op:'turn',mcp,dirs:r.permMode==='fullAccess'?(SETTINGS.addDirs||[]):[],id:r.id,mode:SETTINGS.safeMode&&r.permMode==='default'?'strict':r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+    command({op:'turn',planOnly:!!r.planOnly,mcp,installedTools:r.permMode==='fullAccess'?toolInventory():[],dirs:r.permMode==='fullAccess'?(SETTINGS.addDirs||[]):[],id:r.id,mode:SETTINGS.safeMode&&r.permMode==='default'?'strict':r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
       cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
@@ -180,10 +181,11 @@ export function onHost(m){
     const name=String(m.name||'Tool').slice(0,100),summary=String(m.text||'').slice(0,300);
     const keep=exclusive(r.permMode)&&['Bash','Edit'].includes(name)&&m.done&&m.display;
     const preview=keep?summary+'\n'+String(m.display).slice(0,name==='Edit'?12000:4096):summary;
-    const clean=preview.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
-    const text=(r.savedChars||0)+clean.length<48000?clean:summary;
+    const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
+    const clean=redact(preview);
+    const text=(r.savedChars||0)+clean.length<48000?clean:redact(summary);
     if(m.done)r.savedChars=(r.savedChars||0)+text.length;
-    const input=name==='Bash'&&typeof m.input?.command==='string'?{command:m.input.command.slice(0,600)}:typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:m.input?.description?{description:String(m.input.description).slice(0,300)}:{};
+    const input=name==='Bash'&&typeof m.input?.command==='string'?{command:redact(m.input.command.slice(0,600))}:typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:m.input?.description?{description:String(m.input.description).slice(0,300)}:{};
     if(!m.done){
       r.toolCount=(r.toolCount||0)+1;
       timeline(r,{kind:'tool',key,name,input});
@@ -192,9 +194,9 @@ export function onHost(m){
       if(row)Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
       else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
     }
-    const shell=exclusive(r.permMode)&&name==='Bash';
 
-    const detail=shell?{command:String(m.input?.command||'').slice(0,600)}:input;
+
+    const detail=input;
     flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed}
         :{type:'tool_use',id:key,name,input:detail});return;
   }
@@ -248,6 +250,8 @@ export async function routeQueue(req,res,u,p){
   let s=sid&&getSession(sid);
   if(sid&&(!s||s.deleted))return sendJson(res,404,{error:'会话不存在'});
   if(text==='/compact'&&(!s?.threadId||s.devThread||b.attachments?.length||b.mode==='inject'||b.mode==='interrupt'))return sendJson(res,409,{error:'请在已有会话中单独发送 /compact'});
+  const planOnly=/^\/plan\s+\S/.test(text);
+  if(planOnly&&['inject','interrupt'].includes(b.mode))return sendJson(res,409,{error:'请作为新一轮发送计划请求'});
   const attachments=[];
   if(b.attachments!==undefined) {
     if(!Array.isArray(b.attachments)||b.attachments.length>8)return sendJson(res,400,{error:'最多选择 8 个附件'});
@@ -263,7 +267,7 @@ export async function routeQueue(req,res,u,p){
   const cwd=s?.cwd||project?.path||CFG.workspace;
   if(SETTINGS.safeMode&&(b.pin?.perm==='fullAccess'||s?.docMode==='fullAccess'))return sendJson(res,409,{error:'安全模式下不能完全访问，请切换会话权限'});
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
-  if(text.startsWith('/')&&!SETTINGS.safeMode){
+  if(text.startsWith('/')&&!planOnly&&!SETTINGS.safeMode){
     try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
     catch(e){return sendJson(res,400,{error:e.message});}
     if(!text||text.length>12000)return sendJson(res,400,{error:'指令展开后超出单条消息长度'});
@@ -285,7 +289,7 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,fullAccess:currentMode(s)==='fullAccess',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,attachments,planOnly,fullAccess:currentMode(s)==='fullAccess',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
   const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!exclusive(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||exclusive(r.permMode)),injected:false};

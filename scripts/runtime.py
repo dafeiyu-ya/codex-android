@@ -1,5 +1,5 @@
 """Transport pinned original files only. No ELF rewriting, alignment edits, or stripping."""
-import hashlib, os, shutil, subprocess, sys, tarfile, zipfile
+import hashlib, json, os, shutil, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -7,19 +7,12 @@ if __package__:
     from . import workbench
 else:
     import workbench
-VERSION = '0.178.0'
-BASE = f'https://github.com/openai/codex/releases/download/rust-v{VERSION}/'
-CACHE = Path(os.getenv('CODEX_CACHE', 'cache'))
-# GitHub release asset SHA-256, then the SHA-256 of the sole ELF member.
-FILES = {
-    'codex': ('bb12c2b70cfbdddf9a3026799980a02657e91bf295a94a1490b54f760b869dea',
-              'fc56ff3620a5b77ec2514f989311e9fcfd5ecef297d2bd8586fa88fa39ee3511'),
-    'codex-code-mode-host': ('44d094d45a2d73605ff7fce26c67b6b38499194a7585e3eebadc2f2fd26e1518',
-                             '0773310dbad6a13077377004ce94bef1d9861ea27b4bb4b94cd9bb9c0fed6fa8'),
-    'bwrap': ('c35accde7d695b72e8f6c6770887e3947299eba17d8c6218ad2028dc38aff5f0',
-              '0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378'),
-}
-
+PINS=json.loads(Path(__file__).with_name('codex-pins.json').read_text())
+VERSION=PINS['version']
+BASE=f'https://github.com/openai/codex/releases/download/rust-v{VERSION}/'
+CACHE=Path(os.getenv('CODEX_CACHE','cache'))/('rust-v'+VERSION)
+FILES=PINS['files']
+if set(FILES)!={'codex','codex-code-mode-host','bwrap'}:raise ValueError('Unexpected runtime pin list')
 def check(stream, expected):
     h = hashlib.sha256()
     for chunk in iter(lambda: stream.read(1024 * 1024), b''):

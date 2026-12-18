@@ -66,7 +66,8 @@ final class ReviewDialogs {
         Scope owner;
         int index,seen,page;
         Batch batch;
-        boolean reverse;
+        boolean reverse,projectChoice;
+        java.util.function.BooleanSupplier authorized;
         SaveJournal.Recovery recovery;
         String user;
         Consumer<String> callback;
@@ -89,6 +90,13 @@ final class ReviewDialogs {
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
             r.allow=persist?"允许本会话":"允许本轮";
             r.callback=status->yes.accept(status.equals("yes"));post(r);
+        }
+        public void askProject(String detail,Consumer<String> answer){
+            Request r=new Request();r.owner=this;r.title="本会话的项目权限";r.detail=detail;r.projectChoice=true;
+            r.allow="允许读写";r.callback=answer;post(r);
+        }
+        public void authorizedSave(List<Change> changes,java.util.function.BooleanSupplier valid,Consumer<String> done){
+            Request r=new Request();r.owner=this;r.batch=new Batch(session,changes);r.authorized=valid;r.callback=done;post(r);
         }
         public void preview(List<Change> changes){review(changes,null);}
         public void review(List<Change> changes,Consumer<String> cb){
@@ -136,10 +144,17 @@ final class ReviewDialogs {
         MainActivity a=WorkspaceGateway.visibleActivity();Request r=pending.peek();
         if(a==null||busy||active!=null||r==null||r.owner.cancelled)return;
         if(r.recovery!=null&&r.batch==null){recoveryDialog(a,r);return;}
+        if(r.authorized!=null){
+            if(!r.authorized.getAsBoolean()){resolve(r,"declined");return;}
+            save(a,r);return;
+        }
         if(r.batch!=null){confirm(a,r);return;}
-        active=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
-            .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,"yes"))
-            .setOnCancelListener(d->resolve(r,"declined")).show();
+        AlertDialog.Builder question=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
+            .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,r.projectChoice?"write":"yes"))
+            .setOnCancelListener(d->resolve(r,"declined"));
+        if(r.projectChoice)question.setNeutralButton("仅授权读取",(d,w)->resolve(r,"read"));
+        active=question.show();
+        if(r.projectChoice)active.getButton(AlertDialog.BUTTON_NEUTRAL).setFilterTouchesWhenObscured(true);
         active.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
     void undo(MainActivity a,String sid){
@@ -212,7 +227,8 @@ final class ReviewDialogs {
                         throw new java.io.IOException("文件具有未保存草稿："+c.rel);
                 }
                 {
-                    WorkspaceFiles.saveAll(r.batch.changes);
+                    if(r.authorized!=null&&!r.authorized.getAsBoolean())throw new java.io.IOException("会话授权已失效");
+                    WorkspaceFiles.saveAll(r.batch.changes,()->r.owner.born==epoch&&!r.owner.cancelled&&(r.authorized==null||r.authorized.getAsBoolean()));
                     if(r.recovery!=null)journal.dismiss(r.user,r.recovery.binding());
                 }
             }

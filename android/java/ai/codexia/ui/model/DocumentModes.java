@@ -18,9 +18,9 @@ public final class DocumentModes {
     public static String detail(String key){
         return switch(key){
             case "fullAccess" -> "直接执行命令、编辑文件和联网。不限于当前项目，首次使用需授权。";
-            case "plan" -> "阅读和分析项目，制定计划，不修改文件。";
+            case "plan" -> "阅读、搜索和分析项目，不修改文件。用 /plan 加任务可单次制定计划。";
             case "follow" -> "使用项目或全局设置。";
-            default -> "授权后可持续读取项目，修改前审阅差异。";
+            default -> "独立项目可授权本会话读写，或逐批审核修改。不执行任意命令。";
         };
     }
 }

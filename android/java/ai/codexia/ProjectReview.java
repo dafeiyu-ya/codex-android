@@ -19,6 +19,10 @@ final class ProjectReview {
     interface Ui {
         void ask(String title,String detail,Consumer<Boolean> decision);
         default void askScope(String title,String detail,boolean session,Consumer<Boolean> yes){ask(title,detail,yes);}
+        default void askProject(String detail,Consumer<String> answer){
+            askScope("允许本会话读取项目？",detail,true,v->answer.accept(v?"read":"declined"));
+        }
+        default void authorizedSave(List<Change> batch,java.util.function.BooleanSupplier valid,Consumer<String> done){review(batch,done);}
         void cancel();
         default boolean committing(){return false;}
         void preview(List<Change> changes);
@@ -40,14 +44,17 @@ final class ProjectReview {
     static final class Grant {
         private Path root;
         private Object identity;
-        void clear(){root=null;identity=null;}
+        private volatile boolean writable;
+        void clear(){writable=false;root=null;identity=null;}
+        boolean canWrite(Path selected,Object current){return writable&&matches(selected,current);}
+        void approveWrite(Path selected,Object current){allow(selected,current);writable=true;}
         boolean matches(Path selected,Object current){return selected.equals(root)&&current!=null&&current.equals(identity);}
-        void allow(Path selected,Object current){root=selected;identity=current;}
+        void allow(Path selected,Object current){if(!matches(selected,current))writable=false;root=selected;identity=current;}
     }
     private String mode="default";
     private Grant grant=new Grant();
     private boolean projectScope,deniedScope;
-    private int accessEpoch;
+    private volatile int accessEpoch;
     void configure(String mode,boolean projectScope,Grant session){
         this.mode=mode;this.projectScope=projectScope;
         if("sessionRead".equals(mode)||"plan".equals(mode))grant=session;else session.clear();
@@ -65,7 +72,8 @@ final class ProjectReview {
     private final Set<String> calls=new HashSet<>();
     private final LinkedHashMap<String,Change> changes=new LinkedHashMap<>();
     private final ArrayDeque<Call> pending=new ArrayDeque<>();
-    private boolean closed,blocked;
+    private volatile boolean closed;
+    private boolean blocked;
     private int delivery,submissions;
     ProjectReview(String cwd,Ui ui,Consumer<Runnable> schedule,Consumer<JSONObject> reply){
         root=Paths.get(cwd);this.ui=ui;this.schedule=schedule;this.reply=reply;
@@ -116,6 +124,7 @@ final class ProjectReview {
                 if(!alive(c))return;
                 if(epoch!=accessEpoch){finish(c,false,"Access mode changed");return;}
                 if(!yes){if(batch)deniedScope=true;finish(c,false,"User declined this request");return;}
+                if(batch&&!sameDirectory(identity)){grant.clear();finish(c,false,"Project directory changed");return;}
                 if(batch)grant.allow(root,identity);
                 ui.load(()->read(c,draft),result->schedule.accept(()->{
                     if(!alive(c))return;
@@ -139,7 +148,14 @@ final class ProjectReview {
                 String term=session?"本会话":"本轮";
                 String detail="项目："+root+"\n首次请求："+what+" · "+c.path+"\n\n允许后，"+term+"可在该项目中列目录、搜索并读取符合规则的文本文件，不再逐个询问。文件名、匹配行和正文可能发送给模型服务。"
                     +"\n\n只授权读取，不包含保存或命令。切换模式可撤销授权。";
-                ui.askScope("允许"+term+"连续读取项目？",detail,session,decide);
+                if(mode.equals("sessionRead")){
+                    String message="项目："+root+"\n\n本会话可读取项目文本、搜索和列目录。相关内容会发送给模型。\n\n「读写」还允许自动保存项目内新增和修改的文本文件，不逐批询问，不包含删除、运行命令或联网。可用 /undo 撤销。\n\n「仅授权读取」仍可逐批审阅改动。切换模式或重启工作台后授权失效。";
+                    ui.askProject(message,choice->schedule.accept(()->{
+                        if(!alive(c))return;
+                        if(epoch==accessEpoch&&"write".equals(choice)&&sameDirectory(identity))grant.approveWrite(root,identity);
+                        decide.accept("read".equals(choice)||"write".equals(choice));
+                    }));
+                }else ui.askScope("允许"+term+"连续读取项目？",detail,session,decide);
             }else{
                 if(grouped())hint+="\n尚未绑定独立项目，不会授权整个工作区。";
                 ui.ask("向 Codex 发送"+what+"？",hint+"\n\n仅限本次。内容会发送给模型服务。",decide);
@@ -185,15 +201,20 @@ final class ProjectReview {
         if(c.args.length()!=0||changes.isEmpty()||++submissions>4)throw new IOException("没有可提交的修改，或已达到本轮审核上限");
         List<Change> batch=List.copyOf(changes.values());
         for(Change change:batch)change.validate();
-        ui.review(batch,status->schedule.accept(()->{
+        int epoch=accessEpoch;
+        Object key=projectScope&&mode.equals("sessionRead")?platform.directory(root):null;
+        boolean auto=key!=null&&grant.canWrite(root,key)&&sameDirectory(key);
+        Consumer<String> completed=status->schedule.accept(()->{
             if(!alive(c))return;
             if(status.equals("deferred")){finish(c,false,"Deferred to user review after the turn; not saved");return;}
             changes.clear();
             boolean ok=status.equals("saved");
             for(Change change:batch)read.remove(change.rel);
             if(status.equals("declined"))blocked=true;
-            finish(c,ok,ok?"User approved and saved "+batch.size()+" file(s). No commands were run.":blocked?"Declined by user. No edits saved.":"Save conflict or storage error. Do not assume changes were applied.");
-        }));
+            finish(c,ok,ok?"Saved with user authorization: "+batch.size()+" file(s). No commands were run.":blocked?"Declined by user. No edits saved.":"Save conflict or storage error. Do not assume changes were applied.");
+        });
+        if(auto)ui.authorizedSave(batch,()->!closed&&epoch==accessEpoch&&grant.canWrite(root,key)&&sameDirectory(key),completed);
+        else ui.review(batch,completed);
     }
     private void respond(Object id,boolean ok,String s){reply.accept(WorkspaceFiles.reply(id,ok,s));}
     void close(boolean completed,boolean rejectPending){

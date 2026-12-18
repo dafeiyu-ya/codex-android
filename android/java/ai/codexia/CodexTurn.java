@@ -13,10 +13,10 @@ final class CodexTurn {
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
-    final boolean scheduled;
+    final boolean scheduled,planOnly;
     final String mode;
     final JSONObject mcp;
-    final String serverNames,extraDirs;
+    final String serverNames,extraDirs,installedTools,serverKey;
     boolean projectScope;
     boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
     boolean fullAccess(){return !scheduled&&mode.equals("fullAccess");}
@@ -26,6 +26,7 @@ final class CodexTurn {
     boolean cancelled;
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
+        planOnly=m.optBoolean("planOnly")&&"plan".equals(m.optString("mode"));
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
             case "fullAccess","plan","dontAsk","strict" -> m.optString("mode");
@@ -33,10 +34,16 @@ final class CodexTurn {
         };
         mcp=fullAccess()&&m.optJSONObject("mcp")!=null?m.optJSONObject("mcp"):new JSONObject();
         extraDirs=fullAccess()&&m.optJSONArray("dirs")!=null&&m.optJSONArray("dirs").length()>0?m.optJSONArray("dirs").toString():"";
+        installedTools=fullAccess()&&m.optJSONArray("installedTools")!=null?m.optJSONArray("installedTools").toString():"[]";
+        serverKey=serverFingerprint(mcp.toString()+"\n"+extraDirs);
         serverNames=mcp.length()==0?"":mcp.names().toString();
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
+    }
+    private static String serverFingerprint(String data){
+        try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+        catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
     void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current)); }
     void disconnected(){

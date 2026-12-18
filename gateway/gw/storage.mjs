@@ -231,7 +231,7 @@ function pkgSizes() {
 async function programs() {
   const f = FILES_DIR();
   const versions=[];
-  if(process.env.POCKET_NATIVE){const bytes=await du(path.join(process.env.POCKET_NATIVE,'libcodex.so'));versions.push({version:'0.178.0',engine:'codex',current:true,bytes});}
+  if(process.env.POCKET_NATIVE){const bytes=await du(path.join(process.env.POCKET_NATIVE,'libcodex.so'));versions.push({version:(process.env.POCKET_CLI_VERSION||'0.179.0'),engine:'codex',current:true,bytes});}
   const known = new Set([".pocket", ".codex", ".cache", ".npm", ".local", ".ccapp-trash", ".cccodroid", ".hachimia", path.basename(CFG.workspace)]);
   const homeDirs = [];
   try {

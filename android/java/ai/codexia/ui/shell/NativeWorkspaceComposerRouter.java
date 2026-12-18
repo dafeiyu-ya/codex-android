@@ -88,6 +88,20 @@ final class NativeWorkspaceComposerRouter {
             if (onFailed != null && failedNotified.compareAndSet(false, true)) onFailed.run();
         };
         String typed = typedText == null ? "" : typedText.trim();
+        if(typed.equals("/tools")||typed.startsWith("/tools ")){
+            if(atts!=null&&!atts.isEmpty()){notifyFailed.run();host.toast("工具查询不能附带文件");return;}
+            if(host.isDestroyed()||io.isShutdown()){notifyFailed.run();return;}
+            String name=typed.substring(6).trim();
+            io.execute(()->{
+                String text=NativeActionClient.localTools(act,name);
+                ui.post(()->{
+                    if(host.isDestroyed()){notifyFailed.run();return;}
+                    if(onAccepted!=null)onAccepted.run();
+                    AlertDialog dlg=ThemeDialogHelper.alertBuilder(act,chatView.currentTheme()).setTitle("本机工具").setMessage(text).setPositiveButton("关闭",null).create();
+                    ThemeDialogHelper.showZeroAnim(dlg);
+                });
+            });return;
+        }
         if ("/new".equals(typed) || "/clear".equals(typed)) {
             composer.draftStore().dropLost(host.currentSessionId(), idem);
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;

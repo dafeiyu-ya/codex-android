@@ -272,6 +272,12 @@ public final class NativeActionClient {
         return ComposerModels.QuotaBrief.EMPTY;
     }
 
+    public static String localTools(Context ctx,String name){
+        DevBridgeClient.FetchResult res=DevBridgeClient.postJsonWithAutoRefresh(ctx,"/api/cli/tools",Map.of("name",name),14000);
+        if(!res.ok())return res.error();
+        try{return MiniJson.str(MiniJson.asObj(MiniJson.parse(res.body())),"text","无法读取工具信息");}
+        catch(Exception e){return "工具信息格式异常";}
+    }
     public static List<ComposerModels.SlashCommandItem> fetchSlashCommands(Context ctx) {
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/capabilities");
         if (!res.ok()) return List.of();
