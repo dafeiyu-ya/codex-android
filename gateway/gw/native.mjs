@@ -599,10 +599,12 @@ export async function routeNative(req, res, u, p) {
     const history = [];
     for (let i=start;i<end;i++) {
       const t = record.turns[i];
-      history.push({role:'user',uuid:'u-'+t.id,text:t.user});
+      if(!t.hideUser)history.push({role:'user',uuid:'u-'+t.id,text:t.user});
+      if(t.hideAnswer)continue;
       const common={uuid:'a-'+t.id,durationMs:t.durationMs,interrupted:t.interrupted};
       let pos=0;
       for(const entry of Array.isArray(t.timeline)?t.timeline:[]){
+        if(entry.kind==='note'&&entry.text==='完全访问 · 本机执行，直接修改真实文件')continue;
         const at=Math.min(t.answer.length,Math.max(pos,Number(entry.at)||0));
         if(pos<at)history.push({...common,role:'assistant',text:t.answer.slice(pos,at)});
         pos=at;

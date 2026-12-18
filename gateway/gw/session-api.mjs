@@ -1,3 +1,4 @@
+import {pathBlocked} from './files.mjs';
 import {changeMode,currentMode,revoke} from './document-modes.mjs';
 import fs from 'node:fs';
 import {applyWorkIslandSetting} from './work-island.mjs';
@@ -48,13 +49,14 @@ export async function routeSessionApi(req,res,u,p){
   }
   if(get && p==='/api/capabilities'){
     const tools=identity.documents?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines','pocket_propose_create','pocket_propose_edit','pocket_review','pocket_ask']:[];
-    const mode=currentMode();
-    if((identity.shell||mode==='linux')&&!['plan','dontAsk'].includes(mode))tools.push('Bash');
+    const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
+    if(mode==='fullAccess')tools.splice(0,tools.length,'Edit');
+    if((identity.shell||mode==='fullAccess')&&!['plan','dontAsk'].includes(mode))tools.push('Bash');
     const deny=mode==='dontAsk'?tools:mode==='plan'?tools.filter(n=>n.startsWith('pocket_propose')||n==='pocket_review'):[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:currentMode()},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{ask:tools.filter(n=>!deny.includes(n)),deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill'].map(name=>({name})),...custom]});
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:mode==='fullAccess'?tools:[],ask:mode==='fullAccess'?[]:tools.filter(n=>!deny.includes(n)),deny},
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','plan','default','full'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;
@@ -79,6 +81,14 @@ export async function routeSessionApi(req,res,u,p){
   const b=await readJsonObj(req,res,1<<20);if(!b)return;
   if(p==='/api/settings'){
     const changes={};
+    if('addDirs' in b){
+      if(!Array.isArray(b.addDirs)||b.addDirs.length>12)return sendJson(res,400,{error:'最多 12 个附加目录'});
+      try{changes.addDirs=[...new Set(b.addDirs.map(x=>{
+        if(typeof x!=='string'||!x.trim()||x.length>600||/[\x00-\x1f]/.test(x))throw Error();
+        const dir=fs.realpathSync(path.resolve(CFG.workspace,x));
+        if(!dir.startsWith(fs.realpathSync(CFG.workspace)+'/')||pathBlocked(dir)||!fs.statSync(dir).isDirectory())throw Error();return dir;
+      }))]}catch{return sendJson(res,400,{error:'目录必须位于工作区内且已存在'})}
+    }
     if('maxParallel' in b){
       if(!Number.isInteger(b.maxParallel)||b.maxParallel<1||b.maxParallel>4)return sendJson(res,400,{error:'并行数应为 1–4'});
       changes.maxParallel=b.maxParallel;
@@ -100,7 +110,7 @@ export async function routeSessionApi(req,res,u,p){
     for(const k of ['builtinWorkIsland','safeMode','ghProxy'])if(k in changes&&typeof changes[k]!=='boolean')return sendJson(res,400,{error:'设置值无效'});
     if('ghProxy' in changes){const dest=path.join(CFG.runtime,'.gh-proxy');if(changes.ghProxy)fs.writeFileSync(dest,'1',{mode:0o600});else fs.rmSync(dest,{force:true});}
     if(!saveState(configFile,{...settings,...changes}))return sendJson(res,500,{error:'设置保存失败'});
-    Object.assign(settings,changes);if('safeMode' in changes){revoke();pump();}
+    Object.assign(settings,changes);if('safeMode' in changes||'addDirs' in changes){revoke();pump();}
     if('maxParallel' in changes)pump();
     if('builtinWorkIsland'in changes)applyWorkIslandSetting();
     return ok({...settings,provider:'codex',model:settings.model||identity.model,permissionMode:currentMode(),maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace,ok:true});

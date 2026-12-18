@@ -1,14 +1,18 @@
-// These are Android document interaction policies, never CLI sandbox settings.
+// Full access is a session preference, not an authorization. Android owns consent.
 import {SETTINGS,configFile} from './settings-store.mjs';
 import {saveState} from './statefile.mjs';
 import {getSession,persist,identity} from './runs.mjs';
 import {projectById,projectOfDir} from './projects.mjs';
 import {publish} from './bus.mjs';
-export const modes=['default','turnRead','sessionRead','linux','workcopy','plan','dontAsk'];
+export const modes=['plan','default','fullAccess'];
 export function currentMode(s,projectId){
   const project=s?projectOfDir(s.cwd):projectId?projectById(projectId):null;
-  const selected=[s?.docMode,project?.perm,SETTINGS.permissionMode].find(v=>modes.includes(v))||'default';
-  return SETTINGS.safeMode&&['turnRead','sessionRead','linux','workcopy'].includes(selected)?'default':selected;
+  const saved=[s?.docMode,project?.perm,SETTINGS.permissionMode].find(v=>v&&v!=='follow');
+  // Retired preferences never inherit a more permissive setting.
+  if(['linux','workcopy'].includes(saved))return 'plan';
+  if(saved==='dontAsk')return saved;
+  if(saved==='fullAccess'&&SETTINGS.safeMode)return 'default';
+  return modes.includes(saved)?saved:'default';
 }
 export function revoke(sid=''){
   if(process.env.POCKET_NATIVE)process.stdout.write('@pocket '+JSON.stringify({op:'revokeReads',sid})+'\n');
@@ -19,9 +23,8 @@ export function changeMode(input,scope){
   if(scope!==identity.scope||typeof sid!=='string'||!modes.includes(mode)&&!(sid&&mode==='follow'))return {ok:false,message:'权限模式无效'};
   const s=sid?getSession(sid):null;
   if(sid&&(!s||s.deleted))return {ok:false,message:'会话不存在'};
-  if(!sid&&mode==='workcopy')return {ok:false,message:'隔离开发请在项目新对话中选择'};
+  if(mode==='fullAccess'&&SETTINGS.safeMode)return {ok:false,message:'安全模式下不能启用完全访问'};
   if(s){
-    if(s.threadId&&(mode==='workcopy'&&!s.devThread||s.devThread&&!['linux','workcopy'].includes(mode)))return {ok:false,message:'隔离开发需独立会话，请新建对话'};
     const old=s.docMode;s.docMode=mode==='follow'?'':mode;
     if(!persist(s)){s.docMode=old;return {ok:false,message:'会话保存失败'};}
   }else{

@@ -1,3 +1,4 @@
+import {mcpNames} from './codex-extensions.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {CFG,PREFIX} from './config.mjs';
@@ -61,7 +62,7 @@ export async function routeWorkbench(req,res,u,p){
         ...programs.map(n=>(fs.existsSync(path.join(PREFIX,'bin',n))?'✓ ':'– ')+n)].join('\n');
       return ok({ok:true,code:0,out,stdout:out,err:''});
     }
-    if(cmd==='mcp list')return ok({ok:true,code:0,out:'',err:''});
+    if(cmd==='mcp list')return ok({ok:true,code:0,out:mcpNames().join('\n'),err:''});
   }
   return NEXT;
 }

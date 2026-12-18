@@ -1,4 +1,5 @@
 // Calendar, frequency validation and task schema adapted from the native upstream scheduler.
+import {hostRequest} from './native-actions.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {CFG,tz} from './config.mjs';
@@ -190,7 +191,7 @@ function clean(b, old = {}) {
   if (b.until?.kind === "count" && !(Number.isInteger(+b.until.count) && +b.until.count >= 1)) throw new Error(tz("次数至少填 1"));
   if (b.until?.kind === "date" && !ymdOk(b.until.date)) throw new Error(tz("到期日要填一个日期"));
   if (b.until && ["ever", "date", "count"].includes(b.until.kind)) t.until = { kind: b.until.kind, date: ymdOk(b.until.date) ? b.until.date : undefined, count: +b.until.count || undefined };
-  if(t.limitCost||t.cond?.wifi||t.cond?.battery||t.cond?.charging||t.retry||t.carryLast||!t.saveSession||t.perm!=='ro')throw new Error('当前版本仅支持只读任务与时间限制');
+  if(t.limitCost||t.cond?.wifi||t.retry||!t.saveSession||t.perm!=='ro')throw new Error('当前版本仅支持只读任务与时间限制');
   return {...t,provider:'codex',tools:'',missed:'ask',busy:t.busy==='skip'?'skip':'queue',notify:'none'};
 }
 const DEFAULTS = { on: true, session: "new", perm: "ro", busy: "queue", missed: "ask", notify: "all", saveSession: true, carryLast: false,
@@ -241,9 +242,16 @@ onPublish(ev=>{
   record(task,failed?'err':'ok',failed?'任务失败或被停止':'已完成',m.at,{sid:m.sid,runId:ev.runId,dur:Date.now()-m.at,trial:m.trial});
   save();
 });
-function tick(){
+let checkingBattery=false;
+async function tick(){
   if(!load()||!DB.allowLogin||!identity.loggedIn)return;
-  const now=Date.now();
+  if(checkingBattery)return;
+  const now=Date.now(),scope=identity.scope,db=DB;
+  let battery;
+  if(DB.tasks.some(t=>t.on&&t.nextAt&&t.nextAt<=now&&(t.cond?.battery||t.cond?.charging))){
+    checkingBattery=true;try{battery=await hostRequest('battery')}finally{checkingBattery=false}
+    if(DB!==db||scope!==identity.scope||!identity.loggedIn||!DB.allowLogin)return;
+  }
   const date=new Date(now);const today=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
   for(const t of DB.tasks){
     if(!t.on || !t.nextAt || t.nextAt>now||running(t.id))continue;
@@ -255,10 +263,11 @@ function tick(){
     if(t.skipNext){t.skipNext=false;record(t,'skip','已跳过本次');save();continue;}
     if(late>60000){DB.missed.push({taskId:t.id,at:due});DB.missed=DB.missed.slice(-100);save();continue;}
     save();
+    if((t.cond?.charging&&!battery?.charging)||(t.cond?.battery&&!(battery?.level>=t.cond.battery))){record(t,'skip','未满足充电或电量条件');save();continue;}
     if(unavailable||!fire(t)){record(t,'skip','工作台忙或项目不可用');save();}
   }
 }
-setInterval(()=>{try{tick();}catch{FILE='';}},10000).unref();
+setInterval(()=>tick().catch(()=>{FILE=''}),10000).unref();
 export async function routeSched(req,res,u,p){
   if(p!=='/api/sched'&&!p.startsWith('/api/sched/'))return NEXT;
   const ok=b=>sendJson(res,200,b), fail=(message,code=400)=>sendJson(res,code,{ok:false,error:message});

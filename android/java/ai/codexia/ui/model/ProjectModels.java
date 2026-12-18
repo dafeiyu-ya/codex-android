@@ -91,7 +91,7 @@ public final class ProjectModels {
         }
         public int memoryCount() { return memory.size(); }
         public boolean hasMcpFile() {
-            if (!mcpServers.isEmpty()) return true;
+
             for (ProjectFile f : files) if (!f.dir() && ".mcp.json".equals(f.name())) return true;
             return false;
         }

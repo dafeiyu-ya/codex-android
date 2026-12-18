@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  * - #model-pick 模型与思考强度选择面板（5 参兼容 + 6 参锚点重载，委托 ComposerModelSheet）
  */
 public final class ComposerPopups {
-    private static final String[] PERM_MODES={"default","turnRead","sessionRead","linux","workcopy","plan","dontAsk","follow"};
+    private static final String[] PERM_MODES={"plan","default","fullAccess","follow"};
 
     private ComposerPopups() {}
 
@@ -114,7 +114,7 @@ public final class ComposerPopups {
             Dialog[] sheet = new Dialog[1];
             for (String m : PERM_MODES) {
                 boolean active = m.equals(currentMode);
-                boolean danger = false;
+                boolean danger = "fullAccess".equals(m);
                 list.addView(makePermRow(ctx, theme,
                     NativeTheme.t(LiveStatusModels.permissionModeLabel(m)),
                     NativeTheme.t(ai.codexia.ui.model.DocumentModes.detail(m)),

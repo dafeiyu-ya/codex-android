@@ -128,11 +128,16 @@ final class SchedTaskDialog {
         effortBtn = SchedPageView.makePickerBtn(ctx, theme, effortVal.isEmpty() ? NativeTheme.t("跟随项目 / 全局") : effortVal, v -> showPick(v, effortOpts(), effortVal, id -> { effortVal = id; effortBtn.setText(id.isEmpty() ? NativeTheme.t("跟随项目 / 全局") : id); }));
         modelCard.addRow(compactRow("思考强度", null, effortBtn)); moreBody.addView(modelCard);
 
-        wifiSw=makeSw(false);chgSw=makeSw(false);saveSw=makeSw(true);carrySw=makeSw(false);
-        condBattery=retryCount=0;limitCost=0;missedMode="ask";notifyMode="none";
+        wifiSw=makeSw(false);chgSw=makeSw(d0.cond().charging());saveSw=makeSw(true);carrySw=makeSw(d0.carryLast());
+        retryCount=0;limitCost=0;missedMode="ask";notifyMode="none";
         costNoteTv=new TextView(ctx);subNoteTv=new TextView(ctx);quietEt=edit("","",false,true);
         if(!busyMode.equals("skip"))busyMode="queue";
         lbl(moreBody,"运行限制",true);
+        moreBody.addView(new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("只在充电时"),NativeTheme.t("适用于自动执行"),chgSw));
+        batBtn=SchedPageView.makePickerBtn(ctx,theme,condBattery==0?NativeTheme.t("不限制"):condBattery+"%",
+            v->showPick(v,NativeSchedClient.batOpts(),String.valueOf(condBattery),s->{condBattery=NativeSchedClient.parseIntOr(s,0);batBtn.setText(condBattery==0?NativeTheme.t("不限制"):condBattery+"%");}));
+        moreBody.addView(compactRow("低电量跳过",null,batBtn));
+        moreBody.addView(new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("带上上次结果"),NativeTheme.t("每次新开会话时，发送上次结果作为参考"),carrySw));
         moreBody.addView(makeSeg(new String[]{"queue","skip"},new String[]{"忙时等待","忙时跳过"},busyMode,v->busyMode=v));
         minBtn = SchedPageView.makePickerBtn(ctx, theme, NativeSchedClient.minLbl(limitMin),
             v -> showPick(v, NativeSchedClient.minOpts(limitMin), String.valueOf(limitMin), s -> { limitMin=NativeSchedClient.parseIntOr(s,15);minBtn.setText(NativeSchedClient.minLbl(limitMin)); }));

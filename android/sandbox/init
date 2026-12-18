@@ -1,7 +1,0 @@
-#!/bin/busybox sh
-export PATH=/bin:/usr/bin
-/bin/busybox --install -s /bin
-mount -t tmpfs -o mode=755 tmpfs /newroot || exit 1
-chmod 700 /root
-cp -a /bin /proc /sys /dev /tmp /usr /root /workspace /home /etc /run /opt /start /launch /verify.py /keyhash /newroot/ || exit 1
-exec switch_root /newroot /start

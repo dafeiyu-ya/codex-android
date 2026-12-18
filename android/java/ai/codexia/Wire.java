@@ -60,45 +60,19 @@ final class Wire {
         return thread.getString("id");
     }
 
-    static JSONArray workEnvironment(){
-        return new JSONArray().put(obj("environmentId",LinuxVm.ENV,"cwd","/workspace","runtimeWorkspaceRoots",new JSONArray().put("/workspace")));
+    static void nativeThread(JSONObject p,java.util.Map<String,String> tools)throws JSONException{
+        p.put("sandbox","danger-full-access").put("approvalPolicy","never");
+        p.getJSONObject("config").put("shell_environment_policy",obj("inherit","core","set",new JSONObject(tools)));
+        p.put("developerInstructions","Use native shell and apply_patch in the real Android project. Changes are live. Use bash for Bash syntax. Do not use pocket document or review tools. Stay on the requested task, do not inspect credentials or unrelated data. Report actual command results, never claim unverified changes.");
     }
-    static JSONObject workPolicy(){
-        return obj("type","workspaceWrite","writableRoots",new JSONArray().put("/workspace"),
-            "networkAccess",false,"excludeSlashTmp",true,"excludeTmpdirEnvVar",true);
-    }
-    // A dedicated development thread uses a private, empty host control directory, never the phone project.
-    // Resume is deliberately read-only. The ONLY write override is paired with the sole guest on turn/start.
-    static JSONObject workThread(String control,String previous)throws JSONException{
-        boolean resume=!previous.isEmpty();JSONObject params=start(control,true);params.remove("dynamicTools");
-        params.put("developerInstructions",LinuxVm.WORK_GUIDE);
-        if(resume){
-            params.remove("ephemeral");params.put("threadId",previous).put("excludeTurns",true);
-        }else{
-            params.put("ephemeral",false).put("environments",workEnvironment()).put("sandbox","workspace-write");
-            params.getJSONObject("config").put("sandbox_workspace_write",obj("network_access",false,"exclude_slash_tmp",true,"exclude_tmpdir_env_var",true));
-        }
-        return params;
-    }
-    static String checkedWorkThread(JSONObject reply,String control,String previous)throws Exception{
-        if(!previous.isEmpty()){
-            String actual=checkedThread(reply,control,false);
-            if(!actual.equals(previous))throw new IOException("线程标识改变");
-            return actual;
-        }
-        JSONObject box=reply.getJSONObject("sandbox"),t=reply.getJSONObject("thread");
-        JSONArray roots=box.getJSONArray("writableRoots"),env=t.getJSONArray("environments");
-        if(!"workspaceWrite".equals(box.getString("type"))||box.getBoolean("networkAccess")
-              ||!box.getBoolean("excludeSlashTmp")||!box.getBoolean("excludeTmpdirEnvVar")
-              ||roots.length()!=1||!"/workspace".equals(roots.getString(0))||env.length()!=1
-              ||!"user".equals(reply.getString("approvalsReviewer"))||!"on-request".equals(reply.getString("approvalPolicy"))
-              ||!control.equals(reply.getString("cwd"))||t.getBoolean("ephemeral")||!"openai".equals(reply.getString("modelProvider")))
-            throw new IOException("隔离开发权限不匹配");
-        JSONObject e=env.getJSONObject(0);JSONArray rw=e.getJSONArray("runtimeWorkspaceRoots");
-        if(!LinuxVm.ENV.equals(e.getString("environmentId"))||!"/workspace".equals(e.getString("cwd"))
-               ||rw.length()!=1||!"/workspace".equals(rw.getString(0))||t.getString("id").isEmpty())throw new IOException("副本目录不匹配");
+    static String checkedNativeThread(JSONObject r,String cwd)throws Exception{
+        JSONObject t=r.getJSONObject("thread");
+        if(!"dangerFullAccess".equals(r.getJSONObject("sandbox").getString("type"))||!"never".equals(r.getString("approvalPolicy"))
+            ||!"openai".equals(r.getString("modelProvider"))||!cwd.equals(r.getString("cwd"))
+            ||t.getBoolean("ephemeral")||t.getString("id").isEmpty())throw new IOException("原生线程权限与请求不符");
         return t.getString("id");
     }
+
     static JSONObject prompt(String thread, String text) {
         return obj("threadId", thread, "input", new JSONArray().put(obj("type", "text", "text", text)));
     }

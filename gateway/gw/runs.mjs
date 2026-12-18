@@ -28,8 +28,12 @@ export function setScope(scope) {
 export const getSession = sid=>records.get(sid);
 export function persist(s) {
   if(!root || !/^[a-f0-9-]{36}$/.test(s.id))return false;
-  records.set(s.id,s);
-  return saveState(path.join(root,s.id+'.json'),s,{pretty:false,mode:0o600});
+  if(!saveState(path.join(root,s.id+'.json'),s,{pretty:false,mode:0o600}))return false;
+  records.set(s.id,s);return true;
+}
+export function purgeRecord(id){
+  if(!root||!records.get(id)?.deleted||!/^[0-9a-f-]{36}$/.test(id))throw Error('只能清除回收站中的记录');
+  fs.unlinkSync(path.join(root,id+'.json'));records.delete(id);
 }
 export function listSessions(limit=5000,deleted=false) {
   return [...records.values()].filter(s=>!!s.deleted===deleted)

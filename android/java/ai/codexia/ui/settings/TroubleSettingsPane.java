@@ -152,7 +152,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     }
     private void refreshTexts() {
         header.setTitle(NativeTheme.t("排障"));
-        setCopy(shareLogsRow,"Codex 诊断","查看启动、登录与沙箱结果，可复制脱敏报告。 ");shareLogsBtn.setText(NativeTheme.t("查看"));
+        setCopy(shareLogsRow,"Codex 诊断","查看启动和登录状态，复制脱敏报告。 ");shareLogsBtn.setText(NativeTheme.t("查看"));
         setCopy(issueRow, "到 GitHub 反馈", "打开新建 Issue 页面并预填机型、系统版本与自检结果（不含日志与对话）。"); issueBtn.setText(NativeTheme.t(busy[B_ISSUE] ? "加载中…" : "到 GitHub 反馈"));
         setCopy(factoryResetRow,"开发工具包","检查安装记录，修复或重新安装开发工具包。");factoryResetBtn.setText(NativeTheme.t("管理"));
         setCopy(envBlock.headerRow(), "本机自检", "检测编译器、Python、Node、git 等可用状态并同步给 Codex（更新后自动重测）。"); envRerunBtn.setText(NativeTheme.t("重新自检")); envRunningPill.setStatus("warn", NativeTheme.t("自检进行中"));

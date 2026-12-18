@@ -193,8 +193,8 @@ final class NativeWorkspaceSessionOps {
 
     static String deleteConfirmMessage(String which) {
         return "user".equals(which)
-            ? NativeTheme.t("删掉这条提问？（它的回复保留）")
-            : NativeTheme.t("删掉这条回复？（连同工具调用和结果一起删）");
+            ? NativeTheme.t("从本地历史删除这条提问？保留回复，不改变 Codex 线程上下文。")
+            : NativeTheme.t("从本地历史删除回复和对应工具记录？不改变 Codex 线程上下文。");
     }
 
     static void dismissUndoBannerFor(NativeChatView view) {

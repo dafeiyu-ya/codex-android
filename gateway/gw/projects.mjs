@@ -1,3 +1,4 @@
+import {mcpNames} from './codex-extensions.mjs';
 import {spawn} from 'node:child_process';
 import {termEnv,killTree} from './terminal.mjs';
 import fs from "node:fs";
@@ -56,12 +57,107 @@ function listProjects() {
       exists: isDir(p.path),
       sessions: mine.length,
       lastAt: Math.max(p.created || 0, ...mine.map((s) => s.mtime || 0)),
-      memory: 0,
+      memory: memoryEntries(p).length,
     };
   });
 }
 const MEM_MAX_FILES = 200;
 const MEM_MAX_BYTES = 1 << 20;   // 单条记忆查看上限 1 MB
+// Project-local Markdown notes; never read account-level Codex memories.
+const MEM_NAME_RE = /^[^.\/\\\x00-\x1f\x7f][^\/\\\x00-\x1f\x7f]*\.md$/;
+function safeMemoryDir(p){
+  try {
+    const root=fs.realpathSync(p.path),dir=path.join(root,'memory');
+    if(pathBlocked(root)||pathBlocked(dir)||!fs.lstatSync(dir).isDirectory()||fs.realpathSync(dir)!==dir)return null;
+    return dir;
+  }catch{return null;}
+}
+function memoryEntries(p) {
+  const dir = safeMemoryDir(p);
+  if (!dir) return [];
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  const out = [];
+  for (const file of names) {
+    if (!MEM_NAME_RE.test(file) || file.length > 255 || file === ".md") continue;
+    let st;
+    try { st = fs.lstatSync(path.join(dir, file)); } catch { continue; }
+    if (!st.isFile() || st.nlink!==1) continue;
+    out.push({ file, name: file.slice(0, -3), isIndex: file === "MEMORY.md", size: st.size, mtime: st.mtimeMs });
+  }
+  out.sort((a, b) => (b.isIndex - a.isIndex) || (b.mtime - a.mtime) || a.file.localeCompare(b.file));
+  return out.slice(0, MEM_MAX_FILES).map((x) => ({ ...x, mtime: Math.floor(x.mtime) }));
+}
+
+/** 纯只读读取单条记忆文件：单层 .md 文件名 + lstat + O_NOFOLLOW|O_NONBLOCK + fstat/fd 路径复核 + 限长读取 */
+function readMemoryFile(p, fileParam) {
+  const file = String(fileParam || "");
+  if (!file || file.length > 255 || file === ".md" || file === "." || file === ".." || path.basename(file) !== file || !MEM_NAME_RE.test(file)) {
+    return { status: 400, body: { error: "bad_name", message: tz("记忆文件名不合法") } };
+  }
+  const dir = safeMemoryDir(p);
+  if (!dir) return { status: 404, body: { error: "not_found", message: tz("记忆不存在") } };
+  const full = path.join(dir, file);
+  if (path.dirname(full) !== dir) return { status: 400, body: { error: "bad_name", message: tz("记忆文件名不合法") } };
+  let lst;
+  try { lst = fs.lstatSync(full); }
+  catch (e) {
+    if (e.code === "ENOENT") return { status: 404, body: { error: "not_found", message: tz("记忆不存在") } };
+    return { status: 500, body: { error: e.code || "io_error", message: e.code || e.message } };
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    return { status: 403, body: { error: "forbidden", message: tz("只允许查看普通记忆文件") } };
+  }
+  if (lst.size > MEM_MAX_BYTES) {
+    return { status: 413, body: { error: "too_large", message: tz("记忆文件太大了（超过 1 MB）") } };
+  }
+  const c = fs.constants;
+  let fd = null;
+  try {
+    fd = fs.openSync(full, c.O_RDONLY | (c.O_NOFOLLOW || 0) | (c.O_NONBLOCK || 0));
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile() || fst.nlink!==1 || fst.dev !== lst.dev || fst.ino !== lst.ino) {
+      return { status: 403, body: { error: "forbidden", message: tz("只允许查看普通记忆文件") } };
+    }
+    if (fst.size > MEM_MAX_BYTES) {
+      return { status: 413, body: { error: "too_large", message: tz("记忆文件太大了（超过 1 MB）") } };
+    }
+    let openedReal = null;
+    try { openedReal = fs.readlinkSync("/proc/self/fd/" + fd); } catch {}
+    if (openedReal && openedReal !== full) {
+      return { status: 403, body: { error: "forbidden", message: tz("只允许查看普通记忆文件") } };
+    }
+    const chunks = [];
+    let total = 0;
+    const buf = Buffer.allocUnsafe(Math.min(Math.max(fst.size, 4096), 65536));
+    while (true) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      total += n;
+      if (total > MEM_MAX_BYTES) {
+        return { status: 413, body: { error: "too_large", message: tz("记忆文件太大了（超过 1 MB）") } };
+      }
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
+    return {
+      status: 200,
+      body: {
+        file,
+        name: file.slice(0, -3),
+        isIndex: file === "MEMORY.md",
+        size: total,
+        mtime: Math.floor(fst.mtimeMs),
+        text: Buffer.concat(chunks, total).toString("utf8"),
+      },
+    };
+  } catch (e) {
+    if (e.code === "ENOENT") return { status: 404, body: { error: "not_found", message: tz("记忆不存在") } };
+    if (e.code === "ELOOP") return { status: 403, body: { error: "forbidden", message: tz("只允许查看普通记忆文件") } };
+    return { status: 500, body: { error: e.code || "io_error", message: e.code || e.message } };
+  } finally {
+    if (fd != null) try { fs.closeSync(fd); } catch {}
+  }
+}
 /** 顶层文件（目录在前），给项目页「文件」一栏 */
 function topFiles(p, max = 40) {
   let ents = [];
@@ -158,15 +254,15 @@ export async function routeProjects(req, res, u, p) {
     const r = real(proj.path);
     const sessions = listSessions(5000).filter((s) => s.cwd && (real(s.cwd) === r || real(s.cwd).startsWith(r + "/")))
       .map((s) => ({ id: s.id, title: s.title, mtime: s.mtime, pinned: s.pinned }));
-    return sendJson(res, 200, { project: one, sessions, files: topFiles(proj), mcp: [],
-      memory: [] });
+    return sendJson(res, 200, { project: one, sessions, files: topFiles(proj), mcp: mcpNames(),
+      memory: memoryEntries(proj) });
   }
   if (!sub && req.method === "PATCH") {
     const b = await readJsonObj(req, res);
     if (!b) return;
     const before = { name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
     if('provider' in b&&!['','follow','codex'].includes(b.provider))return sendJson(res,400,{error:'仅支持 Codex'});
-    if('perm' in b&&(b.perm==='workcopy'||!['','follow',...modes].includes(b.perm)))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
+    if('perm' in b&&(!['','follow',...modes].includes(b.perm)))return sendJson(res,400,{error:'权限模式无效'});
     const model='model' in b?(SAME.includes(b.model)?'':b.model):proj.model;
     const entry=identity.models.find(m=>m.id===(model||identity.model));
     if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});
@@ -198,6 +294,16 @@ export async function routeProjects(req, res, u, p) {
   }
   // 指令 = 项目目录里的 AGENTS.md。读写都不跟软链：克隆来的仓库可以把它做成指向密钥文件 / 设置文件的软链，
   // 读出来就进了界面，保存就把那个文件盖掉（审查 v0513b 低-13）
+  if (sub === "/memory") {
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+      return sendJson(res, 405, { error: "method_not_allowed", message: tz("记忆只读，不能在这里修改") });
+    }
+    const fileParam = u.searchParams.get("file");
+    if (fileParam === null) return sendJson(res, 200, { files: memoryEntries(proj) });
+    const r = readMemoryFile(proj, fileParam);
+    return sendJson(res, r.status, r.body);
+  }
   if (sub === "/instr") {
     const f = path.join(proj.path, "AGENTS.md");
     const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;

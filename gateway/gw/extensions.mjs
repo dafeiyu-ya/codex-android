@@ -1,3 +1,4 @@
+import {extensionAction} from './codex-extensions.mjs';
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -23,7 +24,7 @@ export function zipReadAsync(buf, max = 512 * 1024 * 1024) {
     const own = new Uint8Array(buf.byteLength);
     own.set(buf);
     let w;
-    try { w = new Worker(new URL("./zip-worker.mjs", import.meta.url), { workerData: { buf: own, max }, transferList: [own.buffer] }); }
+    try { w = new Worker(new URL("./zip-worker.mjs", import.meta.url), { execArgv: [], workerData: { buf: own, max }, transferList: [own.buffer] }); }
     catch (err) { return reject(err); }
     let done = false;
     w.once("message", (m) => {
@@ -329,9 +330,7 @@ export async function routeExtensions(req, res, u, p) {
     }
     try {
 
-      if(req.method==='GET' && p==='/api/ext/mcp')return sendJson(res,200,{items:[],supported:false});
-      if(req.method==='GET' && p==='/api/ext/plugins')return sendJson(res,200,{items:[],supported:false});
-      if(p.startsWith('/api/ext/mcp/')||p.startsWith('/api/ext/plugins/'))return sendJson(res,409,{ok:false,message:'当前仅支持 Codex 受审阅的工具，未启动外部插件或 MCP'});
+      if(/^\/api\/ext\/(mcp|plugins)(\/|$)/.test(p))return sendJson(res,200,await extensionAction(req,u,p,body));
       if (req.method === "POST" && p === "/api/ext/skills/mode") return sendJson(res, 200, await setSkillMode(String(body.dir || ""), String(body.mode || "")));
       if (req.method === "GET" && p === "/api/ext/off") { const o = extOff(); return sendJson(res, 200, { comp: o.comp, mod: o.mod }); }
       if (req.method === "POST" && p === "/api/ext/off") return sendJson(res, 200, await setOff(String(body.kind || ""), String(body.id || ""), !!body.on));

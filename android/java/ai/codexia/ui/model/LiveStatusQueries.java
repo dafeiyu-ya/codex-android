@@ -138,15 +138,7 @@ public final class LiveStatusQueries {
     }
 
     public static String permissionModeLabel(String mode) {
-        if(mode!=null&&(DocumentModes.ALL.contains(mode)||mode.equals("workcopy")||mode.equals("follow")))return DocumentModes.title(mode);
-        return switch (UiBlock.safe(mode)) {
-            case "acceptEdits" -> "自动接受编辑";
-            case "plan" -> "只做计划";
-            case "auto" -> "自动判断";
-            case "dontAsk" -> "不询问";
-            case "bypassPermissions" -> "全部放行";
-            default -> "逐项确认";
-        };
+        return DocumentModes.title(UiBlock.safe(mode));
     }
 
     public static boolean allSimpleBatchAllowable(List<LiveStatusModels.PendingPermInfo> list) {

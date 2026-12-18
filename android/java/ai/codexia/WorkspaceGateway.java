@@ -101,11 +101,21 @@ final class WorkspaceGateway {
     private WorkspaceGateway(Context app, Consumer<String> progress) {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
         RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
+        Map<String,String> dev=new java.util.HashMap<>();env.apply(dev);
+        for(String k:new String[]{"PREFIX","HOME","TMPDIR","TERM","LANG","CCAPP_EXEC","CCAPP_LD","CCAPP_LOADER_BIN",
+                "CCAPP_LOADER_RUN","CCAPP_SHELL","CCAPP_BIONIC_PRELOAD","CCAPP_GLIBC_LIB","CCAPP_GLIBC_PRELOAD",
+                "ANDROID__BUILD_VERSION_SDK","TERMUX_APP__DATA_DIR","TERMUX_APP__LEGACY_DATA_DIR",
+                "TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE","NODE_OPTIONS","GOROOT"})
+            if(dev.containsKey(k))runtime.nativeTools.put(k,dev.get(k));
+        String loaders=dev.get("CCAPP_LOADER_BIN");
+        runtime.nativeTools.put("PATH",(loaders==null?"":loaders+":")+dev.get("PATH"));
+        runtime.nativeTools.put("SHELL",loaders==null?dev.get("SHELL"):new File(loaders,"bash").getPath());
+        File cert=new File(env.usr,"etc/tls/cert.pem");
+        if(cert.isFile())for(String key:new String[]{"SSL_CERT_FILE","GIT_SSL_CAINFO","CURL_CA_BUNDLE"})runtime.nativeTools.put(key,cert.getPath());
         actions=new WorkbenchActions(app,env);
         reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
         session=new Session(runtime,true,this::update);
-        session.vmFactory(()->new LinuxVm(name->app.getAssets().open(name),new File(env.nativeLib),new File(app.getNoBackupFilesDir(),"guest-linux")));
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
@@ -180,7 +190,10 @@ final class WorkspaceGateway {
                 if(!line.startsWith("@pocket ")||line.length()>180000)continue;
                 JSONObject m=new JSONObject(line.substring(8));
                 switch(m.optString("op")) {
-                    case "native": actions.handle(m,this::write);break;
+                    case "native":
+                        if("codexPlugins".equals(m.optString("action")))session.pluginAction(m);
+                        else actions.handle(m,this::write);
+                        break;
                     case "workIsland": actions.frame(m.optJSONObject("frame"));break;
                     case "taskEnded": if(!visible)actions.notifyTask(false);break;
                     case "maintenance": canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;

@@ -208,7 +208,7 @@ public final class ProjectDialogs {
         };
         showList[0] = () -> {
             dlg.setTitle(NativeTheme.t("记忆")); LinearLayout b = dlg.body(); b.removeAllViews(); setFoot.accept(null, null);
-            b.addView(subTv(ctx, t, NativeTheme.t("只读") + " · " + NativeTheme.t("Codex 在这个项目里记下的事")), llp(MP, WC, 0, 0, 0, t.dp(10)));
+            b.addView(subTv(ctx, t, NativeTheme.t("只读") + " · " + NativeTheme.t("项目 memory 目录里的 Markdown 笔记")), llp(MP, WC, 0, 0, 0, t.dp(10)));
             PageShellKit.CardList card = new PageShellKit.CardList(ctx, t);
             List<ProjectModels.MemoryEntry> list = cached[0];
             if (list == null || list.isEmpty()) card.addRow(noticeTv(ctx, t, NativeTheme.t("没有")));

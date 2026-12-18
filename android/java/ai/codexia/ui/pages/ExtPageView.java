@@ -201,7 +201,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
             addActBtn(acts, ctx, theme, NativeTheme.t("卸载"), "ghost", !dis, () -> showConfirm(NativeTheme.t("卸载"), NativeTheme.f("卸载插件 {0}？", p.id()), NativeTheme.t("卸载"), "danger", () -> runPluginOp("uninstall", p.id())));
             row.addView(acts, llp(MP, WC, 0, theme.dp(6), 0, 0)); pluginList.addRow(row);
         }
-        if (shown == 0) addNoticeRow(pluginList, ctx, theme, NativeTheme.t("当前工作台不加载其他代理的插件。开发工具请在模块和组件中安装。"));
+        if (shown == 0) addNoticeRow(pluginList, ctx, theme, NativeTheme.t("没有匹配的 Codex 已安装插件。"));
     }
     private void runPluginOp(String op, String id) {
         if (!pluginBusy.add(id)) return;

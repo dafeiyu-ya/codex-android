@@ -22,7 +22,6 @@ final class ProjectReview {
         void cancel();
         default boolean committing(){return false;}
         void preview(List<Change> changes);
-        default void reviewCandidate(WorkCandidate candidate,String scope,Consumer<String> done){done.accept("declined");}
         default Ui scope(String sid,String run,String cwd){return this;}
         default void review(List<Change> changes,Consumer<String> done){done.accept("deferred");}
         default void load(java.util.concurrent.Callable<Read> job,Consumer<Read> done){
@@ -51,13 +50,13 @@ final class ProjectReview {
     private int accessEpoch;
     void configure(String mode,boolean projectScope,Grant session){
         this.mode=mode;this.projectScope=projectScope;
-        if("sessionRead".equals(mode))grant=session;else session.clear();
+        if("sessionRead".equals(mode)||"plan".equals(mode))grant=session;else session.clear();
     }
     void revoke(){
         accessEpoch++;grant.clear();
-        if(grouped())mode="default";
+        if(grouped()&&!"plan".equals(mode))mode="default";
     }
-    private boolean grouped(){return mode.equals("sessionRead")||mode.equals("turnRead");}
+    private boolean grouped(){return mode.equals("sessionRead")||mode.equals("plan")||mode.equals("turnRead");}
     private final Path root;
     private final Ui ui;
     private final Consumer<Runnable> schedule;
@@ -134,12 +133,12 @@ final class ProjectReview {
                 }));
             });
             if(batch){
-                boolean session="sessionRead".equals(mode);
+                boolean session=!"turnRead".equals(mode);
                 if(deniedScope){finish(c,false,"User denied project access this turn");return;}
                 if(grant.matches(root,identity)){decide.accept(true);return;}
                 String term=session?"本会话":"本轮";
                 String detail="项目："+root+"\n首次请求："+what+" · "+c.path+"\n\n允许后，"+term+"可在该项目中列目录、搜索并读取符合规则的文本文件，不再逐个询问。文件名、匹配行和正文可能发送给模型服务。"
-                    +"\n\n只授权读取，不包含保存或命令。切换模式可撤销连读授权。";
+                    +"\n\n只授权读取，不包含保存或命令。切换模式可撤销授权。";
                 ui.askScope("允许"+term+"连续读取项目？",detail,session,decide);
             }else{
                 if(grouped())hint+="\n尚未绑定独立项目，不会授权整个工作区。";

@@ -83,7 +83,8 @@ final class ExtMcpCmdsSection {
     private void syncStaticCopy() {
         cmdsHeader.setTitle(NativeTheme.t("常用指令")); cmdsHeader.setAction(NativeTheme.t("新建指令"), () -> openCommandDialog(null));
         cmdsHeader.setSubtitle(NativeTheme.t("常发的长提示存成一条指令，输入框里打 / 就能选。/指令名 后面跟的话会填进正文里的 $ARGUMENTS，发给 Codex 时由网关自动展开。"));
-        mcpHeader.setTitle(NativeTheme.t("MCP 服务器")); mcpHeader.setSubtitle(NativeTheme.t("当前只读工作台不启动外部 MCP 服务。"));
+        mcpHeader.setTitle(NativeTheme.t("MCP 服务器")); mcpHeader.setSubtitle(NativeTheme.t("新增或修改后需启用。仅完全访问时连接，请仅使用可信服务。"));
+        mcpHeader.setAction(NativeTheme.t("添加服务"), () -> openMcpFormDialog(null));
         mcpSearchBox.setHint(NativeTheme.t("搜索"));
     }
 
@@ -225,7 +226,7 @@ final class ExtMcpCmdsSection {
 
     private void renderMcp() {
         mcpList.clearRows(); NativeTheme t = page.theme; Context ctx = page.getContext();
-        if (!mcpLoaded) { ExtPageView.addNoticeRow(mcpList, ctx, t, NativeTheme.t("查询中…（要逐个试连，稍等几秒）")); return; }
+        if (!mcpLoaded) { ExtPageView.addNoticeRow(mcpList, ctx, t, NativeTheme.t("读取配置…")); return; }
         if (!mcpErr.isEmpty() && mcpItems.isEmpty()) { ExtPageView.addNoticeRow(mcpList, ctx, t, mcpErr); mcpFilterStrip.setVisibility(View.GONE); return; }
 
         int ok = 0, bad = 0, off = 0, cloud = 0, local = 0, remote = 0;
@@ -272,7 +273,7 @@ final class ExtMcpCmdsSection {
             ExtPageView.WrapRow acts = new ExtPageView.WrapRow(ctx, t.dp(6), t.dp(6));
             boolean dis = mcpBusy.contains(m.name()) || mcpSaving;
             if (m.disabled()) {
-                ExtPageView.addActBtn(acts, ctx, t, NativeTheme.t("启用"), "primary", !dis, () -> page.showConfirm(NativeTheme.t("启用"), NativeTheme.f("启用 MCP 服务器 {0}？会加回这条：{1}", m.name(), m.target().isEmpty() ? "?" : m.target()), NativeTheme.t("启用"), "primary", () -> runMcpAction("enable", m.name())));
+                ExtPageView.addActBtn(acts, ctx, t, NativeTheme.t("启用"), "primary", !dis, () -> page.showConfirm(NativeTheme.t("启用"), NativeTheme.f("启用 {0}？完全访问时可运行程序或将数据发送至：{1}", m.name(), m.target().isEmpty() ? "?" : m.target()), NativeTheme.t("启用"), "primary", () -> runMcpAction("enable", m.name())));
                 ExtPageView.addActBtn(acts, ctx, t, NativeTheme.t("编辑"), "ghost", !dis, () -> openMcpEdit(m.name()));
                 ExtPageView.addActBtn(acts, ctx, t, NativeTheme.t("移除"), "ghost", !dis, () -> page.showConfirm(NativeTheme.t("移除"), NativeTheme.f("删掉停用着的 MCP 服务器 {0}？删了就不能一键启用了。", m.name()), NativeTheme.t("移除"), "danger", () -> runMcpAction("forget", m.name())));
             } else {
@@ -317,12 +318,12 @@ final class ExtMcpCmdsSection {
 
         if (isEdit) ExtPageView.addLine(b, t, 12f, t.okColor, NativeTheme.f("正在编辑 {0}：留空 = 保留原值，点 × 删掉，填新的替换", editing.name()), 0);
         FormControlsKit.SegmentedBar trBar = new FormControlsKit.SegmentedBar(ctx, t);
-        trBar.setOptions(new String[] { "stdio", "http", "sse" }, new String[] { "stdio", "http", "sse" });
+        trBar.setOptions(new String[] { "stdio", "http" }, new String[] { "stdio", "http" });
         trBar.setSelected(curTr[0]);
         b.addView(trBar, ExtPageView.llp(MP, WC, 0, t.dp(isEdit ? 8 : 0), 0, 0));
 
         EditText nameEt = ExtPageView.styledEdit(ctx, t, NativeTheme.t("名字（字母、数字、- _ .）"), true, 1);
-        EditText targetEt = ExtPageView.styledEdit(ctx, t, NativeTheme.t("命令（stdio）或网址（http / sse）"), true, 1);
+        EditText targetEt = ExtPageView.styledEdit(ctx, t, NativeTheme.t("工具名及参数（stdio）或 HTTPS 地址"), true, 1);
         PageShellKit.BannerView ipBanner = new PageShellKit.BannerView(ctx, t, "info", ""); ipBanner.setVisibility(View.GONE);
         EditText envEt = ExtPageView.styledEdit(ctx, t, "", true, 3);
         LinearLayout curSecretsBox = ExtPageView.vBox(ctx); curSecretsBox.setVisibility(View.GONE);

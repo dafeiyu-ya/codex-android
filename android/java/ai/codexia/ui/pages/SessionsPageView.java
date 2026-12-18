@@ -269,7 +269,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             }
             mb[4] = addModeBtn(row, "subtle", () -> { mode = Mode.LIST; exportedResult = null; renderAll(); });
         } else if (mode == Mode.TRASH) {
-            if (!trashItems.isEmpty()) mb[1] = addModeBtn(row, "danger", () -> confirmPurge(List.of(), true, NativeTheme.t("清空回收站"), NativeTheme.f("彻底删除回收站里全部 {0} 个会话？不可恢复。", trashItems.size()), NativeTheme.t("全部删除")));
+            if (!trashItems.isEmpty()) mb[1] = addModeBtn(row, "danger", () -> confirmPurge(List.of(), true, NativeTheme.t("清空回收站"), NativeTheme.f("清除回收站中全部 {0} 条本地记录？无法恢复，不删除官方线程。", trashItems.size()), NativeTheme.t("全部删除")));
             mb[2] = addModeBtn(row, "ghost", this::toggleTrashMode);
         }
         modeBar.addView(hsv, new LinearLayout.LayoutParams(MP, WC));
@@ -303,7 +303,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             runIo(() -> { SessionsPageLogic.ImportResult r = NativeDrawerClient.importSessionsZip(appCtx, uris[0]); postUi(() -> {
                 importing = false; int n = r.imported().size(), skip = r.skipped().size();
                 if (r.ok()) {
-                    toast(skip > 0 ? NativeTheme.f("已导入 {0} 个会话，跳过 {1} 个已存在的", n, skip) : NativeTheme.f("已导入 {0} 个会话", n));
+                    toast(skip > 0 ? NativeTheme.f("已导入 {0} 个会话，跳过 {1} 个未能导入的记录", n, skip) : NativeTheme.f("已导入 {0} 个会话", n));
                     if (r.titleWarning()) toast(NativeTheme.t("会话已导入，但自定义标题没保存上（存储满了或没有权限），重启后会显示原来的标题"));
                 } else toast(n > 0 ? NativeTheme.f("已导入 {0} 个，后面的失败：{1}", n, r.error()) : NativeTheme.f("导入失败：{0}", r.error()));
                 if (host != null && (r.ok() || n > 0)) host.onDataMutated("/api/sessions/import");

@@ -1,3 +1,5 @@
+import {ensureLoaderBin} from './terminal.mjs';
+import {activeServers} from './codex-extensions.mjs';
 import {currentMode,modes} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
@@ -15,7 +17,7 @@ import { RUNS, identity, getSession, listSessions, persist, setScope } from './r
 import { publish,dropAccountReplay } from './bus.mjs';
 import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
-const guestMode=mode=>mode==='linux'||mode==='workcopy';
+const exclusive=m=>m==='fullAccess';
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
 function steer(r,text,key){
   const ticket=crypto.randomUUID();
@@ -57,12 +59,12 @@ function begin(){
   if(!identity.ready||!identity.loggedIn)return;
   while(RUNS.size<parallelLimit()){
     const active=[...RUNS.values()];
-    if(active.some(r=>r.taskId||guestMode(r.permMode)))return;
-    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!guestMode(currentMode(getSession(q.sessionId)))))&&!active.some(r=>r.sessionId===q.sessionId));
+    if(active.some(r=>r.taskId||exclusive(r.permMode)))return;
+    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!exclusive(currentMode(getSession(q.sessionId)))))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
-    if(!r.taskId && r.isolated!==(currentMode(s)==='workcopy')){
+    if(!r.taskId && (!!r.fullAccess!==(currentMode(s)==='fullAccess'))){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
     Object.assign(r,{permMode:r.taskId?'dontAsk':currentMode(s),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
@@ -72,8 +74,14 @@ function begin(){
     }
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
-    command({op:'turn',id:r.id,mode:r.permMode,devThread:!!s.devThread,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
-      cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+    let mcp={};
+    if(r.permMode==='fullAccess'){
+      try{ensureLoaderBin();mcp=activeServers()}catch{end(r,{error:'MCP 或工具配置不可用，请在扩展中检查'});return}
+    }
+    if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
+    if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
+    command({op:'turn',mcp,dirs:r.permMode==='fullAccess'?(SETTINGS.addDirs||[]):[],id:r.id,mode:SETTINGS.safeMode&&r.permMode==='default'?'strict':r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+      cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
 function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
@@ -94,7 +102,7 @@ function end(r,m){
   if(extra){emit(r,{type:'note',text:extra,kind:m.error?'error':'info'});}
   if(s){
     record(r,s);
-    s.turns.push({...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
+    s.turns.push({...(r.agents?{agents:r.agents}:{}),...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
     s.mtime=Date.now();
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
   }
@@ -126,8 +134,8 @@ export function onHost(m){
   const r=RUNS.get(m.id);if(!r)return;
   const s=getSession(r.sessionId);
   if(m.op==='thread') {
-    if(!s || !m.thread || (s.threadId && s.threadId!==m.thread))return;
-    if(r.permMode==='workcopy')s.devThread=true;
+    if(!s || !m.thread || (!s.devThread && s.threadId && s.threadId!==m.thread))return;
+    if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
     s.threadId=m.thread;s.model=m.model||s.model;
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
@@ -157,10 +165,25 @@ export function onHost(m){
   if(m.op==='resolved'){resolve(r,m.token,!!m.accepted);return;}
   if(m.op==='note'){note(r,String(m.text||'').slice(0,400));return;}
   if(m.op==='plan'){note(r,'计划\n'+String(m.text||'').slice(0,3600));return;}
+  if(m.op==='agent'){
+    const a=r.agents??=[];if(a.length>70)return;
+    const id=String(m.agent).slice(0,128),at=Date.now();
+    let spawn=a.find(x=>x.id===id&&x.k==='spawn');
+    if(!spawn){spawn={id,k:'spawn',name:'Codex · '+id.slice(0,8),tool:r.id+':'+m.key,at,text:m.prompt};a.push(spawn)}
+    if(m.status==='running'||m.status==='pendingInit'){
+      if(m.action==='resumeAgent')a.push({id,tool:spawn.tool,k:'resume',at});
+    }else a.push({id,tool:spawn.tool,k:'done',at,status:m.status==='completed'?'done':m.status,why:String(m.summary||'').slice(0,200),text:m.summary});
+    return;
+  }
   if(m.op==='tool'){
     const key=r.id+':'+String(m.key||'').slice(0,160);
-    const name=String(m.name||'Tool').slice(0,100),text=String(m.text||'').slice(0,180);
-    const input=typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:{};
+    const name=String(m.name||'Tool').slice(0,100),summary=String(m.text||'').slice(0,300);
+    const keep=exclusive(r.permMode)&&['Bash','Edit'].includes(name)&&m.done&&m.display;
+    const preview=keep?summary+'\n'+String(m.display).slice(0,name==='Edit'?12000:4096):summary;
+    const clean=preview.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
+    const text=(r.savedChars||0)+clean.length<48000?clean:summary;
+    if(m.done)r.savedChars=(r.savedChars||0)+text.length;
+    const input=name==='Bash'&&typeof m.input?.command==='string'?{command:m.input.command.slice(0,600)}:typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:m.input?.description?{description:String(m.input.description).slice(0,300)}:{};
     if(!m.done){
       r.toolCount=(r.toolCount||0)+1;
       timeline(r,{kind:'tool',key,name,input});
@@ -169,10 +192,10 @@ export function onHost(m){
       if(row)Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
       else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
     }
-    const shell=guestMode(r.permMode)&&name==='Bash';
-    const preview=shell&&m.display?text+'\n'+String(m.display).slice(0,1400):text;
+    const shell=exclusive(r.permMode)&&name==='Bash';
+
     const detail=shell?{command:String(m.input?.command||'').slice(0,600)}:input;
-    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:preview,ok:!m.failed}
+    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed}
         :{type:'tool_use',id:key,name,input:detail});return;
   }
   if(m.op==='end')end(r,m);
@@ -224,6 +247,7 @@ export async function routeQueue(req,res,u,p){
   if(b.follow&&!sid)return sendJson(res,409,{error:'无法确认跟随会话，请重试'});
   let s=sid&&getSession(sid);
   if(sid&&(!s||s.deleted))return sendJson(res,404,{error:'会话不存在'});
+  if(text==='/compact'&&(!s?.threadId||s.devThread||b.attachments?.length||b.mode==='inject'||b.mode==='interrupt'))return sendJson(res,409,{error:'请在已有会话中单独发送 /compact'});
   const attachments=[];
   if(b.attachments!==undefined) {
     if(!Array.isArray(b.attachments)||b.attachments.length>8)return sendJson(res,400,{error:'最多选择 8 个附件'});
@@ -237,10 +261,7 @@ export async function routeQueue(req,res,u,p){
   const project=b.projectId&&projectById(b.projectId);
   if(b.projectId&&!project)return sendJson(res,404,{error:'项目不存在'});
   const cwd=s?.cwd||project?.path||CFG.workspace;
-  const requestedMode=s?currentMode(s):b.pin?.perm;
-  if((b.pin?.perm==='workcopy'||s?.devThread||requestedMode==='workcopy')&&(SETTINGS.safeMode||cwd===CFG.workspace))return sendJson(res,409,{error:'请先关闭安全模式并从独立项目开启隔离开发'});
-  if(s?.threadId&&(requestedMode==='workcopy'&&!s.devThread||s.devThread&&!guestMode(requestedMode)))return sendJson(res,409,{error:'请为隔离开发新建独立会话'});
-  if(requestedMode==='workcopy'&&attachments.length)return sendJson(res,400,{error:'请先将附件存入目标项目，隔离开发只接收项目快照'});
+  if(SETTINGS.safeMode&&(b.pin?.perm==='fullAccess'||s?.docMode==='fullAccess'))return sendJson(res,409,{error:'安全模式下不能完全访问，请切换会话权限'});
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
   if(text.startsWith('/')&&!SETTINGS.safeMode){
     try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
@@ -264,10 +285,10 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,isolated:currentMode(s)==='workcopy',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,attachments,fullAccess:currentMode(s)==='fullAccess',idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!guestMode(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||guestMode(r.permMode)),injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||!exclusive(currentMode(s)))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||exclusive(r.permMode)),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }
@@ -286,7 +307,10 @@ export function launchScheduled(task) {
     if(!persist(s))return null;
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:s.id,cid:'schedule',taskId:task.id,text:task.prompt,at:Date.now(),held:false});
+  const prev=task.carryLast&&task.session!=='same'?getSession(task.lastSid):null;
+  const context=prev&&!prev.deleted&&prev.cwd===cwd?prev.turns?.at(-1)?.answer||'':'';
+  const prompt=context?task.prompt+'\n\n上次执行结果（仅作参考）：\n'+context.slice(0,Math.max(0,11900-task.prompt.length)):task.prompt;
+  pending.push({id,sessionId:s.id,cid:'schedule',taskId:task.id,text:prompt,at:Date.now(),held:false});
   begin();return {id,sid:s.id};
 }
 export function interruptScheduled(id){if(RUNS.get(id)?.taskId)command({op:'stop',id});}

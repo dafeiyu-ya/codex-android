@@ -92,6 +92,10 @@ final class NativeWorkspaceComposerRouter {
             composer.draftStore().dropLost(host.currentSessionId(), idem);
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;
         }
+        if((atts==null||atts.isEmpty())&&("/plan".equals(typed)||"/default".equals(typed)||"/full".equals(typed))){
+            onChangePermMode("/full".equals(typed)?"fullAccess":typed.substring(1));
+            if(onAccepted!=null)onAccepted.run();return;
+        }
         if("/undo".equals(typed)) {
             ai.codexia.NativeHostBridge.undoCodex(act,host.currentSessionId());
             if(onAccepted!=null)onAccepted.run();return;
@@ -319,9 +323,6 @@ final class NativeWorkspaceComposerRouter {
     void onChangePermMode(String mode) {
         String sid=host.currentSessionId();
         if(sid.isEmpty()){
-            if("workcopy".equals(mode)&&metaSync.pendingProjectIdForSend(sid)==null){
-                host.toast("请从项目页新建对话，再选隔离开发");return;
-            }
             metaSync.setDraftMode(mode);host.syncStripsAndDrawer();
             host.toast("新会话："+LiveStatusModels.permissionModeLabel(mode));return;
         }
@@ -330,7 +331,7 @@ final class NativeWorkspaceComposerRouter {
             ui.post(()->{
                 if(host.isDestroyed()||!sid.equals(host.currentSessionId()))return;
                 if(!result.ok()){
-                    host.toast("workcopy".equals(mode)?"隔离开发须从项目页新建专用对话，不会替换原线程":"切换失败："+result.error());return;
+                    host.toast("切换失败："+result.error());return;
                 }
                 metaSync.refreshSessionModel(true);
                 host.toast("本会话："+LiveStatusModels.permissionModeLabel(result.mode())+(host.activeRunForCurrent()!=null?" · 下轮生效":""));

@@ -23,6 +23,8 @@ final class RuntimeFiles {
     final File binary, host, bwrap, base, home, cwd, tools, tmp;
     final String shell, path;
     private File roots;
+    // Only the explicitly authorized thread gets this environment via its child-shell policy.
+    final Map<String,String> nativeTools=new java.util.LinkedHashMap<>();
 
     RuntimeFiles(File libs, File data, String sh, String systemPath) {
         binary = new File(libs, "libcodex.so");

@@ -15,10 +15,11 @@ final class CodexTurn {
     private boolean ended, first = true;
     final boolean scheduled;
     final String mode;
-    final boolean development,devThread;
+    final JSONObject mcp;
+    final String serverNames,extraDirs;
     boolean projectScope;
     boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
-    boolean vmMode(){return development||mode.equals("linux");}
+    boolean fullAccess(){return !scheduled&&mode.equals("fullAccess");}
     final int autoCompactWindow;
     private final org.json.JSONArray attachments;
     private final org.json.JSONArray prepared=new org.json.JSONArray();
@@ -27,10 +28,12 @@ final class CodexTurn {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
-            case "turnRead","sessionRead","plan","dontAsk","linux","workcopy" -> m.optString("mode");
+            case "fullAccess","plan","dontAsk","strict" -> m.optString("mode");
             default -> "default";
         };
-        development=mode.equals("workcopy");devThread=m.optBoolean("devThread");
+        mcp=fullAccess()&&m.optJSONObject("mcp")!=null?m.optJSONObject("mcp"):new JSONObject();
+        extraDirs=fullAccess()&&m.optJSONArray("dirs")!=null&&m.optJSONArray("dirs").length()>0?m.optJSONArray("dirs").toString():"";
+        serverNames=mcp.length()==0?"":mcp.names().toString();
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
@@ -114,18 +117,49 @@ final class CodexTurn {
             return;
         }
         if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
+        if(kind.equals("fileChange")){
+            org.json.JSONArray changes=i.optJSONArray("changes");StringBuilder patch=new StringBuilder();String firstFile="";
+            int count=changes==null?0:changes.length();
+            for(int n=0;n<count&&n<48&&patch.length()<12000;n++){
+                JSONObject change=changes.optJSONObject(n);if(change==null)continue;
+                String path=change.optString("path");if(path.startsWith(cwd+"/"))path=path.substring(cwd.length()+1);
+                if(path.isEmpty())continue;
+                boolean secret=java.util.Arrays.stream(path.split("/")).anyMatch(WorkspaceFiles::denied);
+                if(secret){patch.append("[敏感文件，未展示差异]\n");continue;}
+                if(firstFile.isEmpty())firstFile=path;
+                JSONObject op=change.optJSONObject("kind");String action=op==null?"update":op.optString("type");
+                patch.append(switch(action){case "add"->"新增 ";case "delete"->"删除 ";default->"修改 ";}).append(Wire.clip(path,512));
+                if(op!=null&&!op.isNull("movePath"))patch.append(" → ").append(Wire.clip(op.optString("movePath"),512));
+                patch.append('\n');if(done)patch.append(Wire.clip(change.optString("diff"),8000)).append('\n');
+            }
+            String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined");
+            out.accept(obj("op","tool","id",id,"key",key,"name","Edit","done",done,"input",obj("path",firstFile),
+                "text",(failed?"未完成":done?"已处理":"编辑中")+" · "+count+" 个文件","display",Wire.clip(patch.toString(),12000),"failed",failed));return;
+        }
+        if(kind.equals("collabAgentToolCall")){
+            String tool=i.optString("tool"),state=i.optString("status");
+            org.json.JSONArray agents=i.optJSONArray("receiverThreadIds");JSONObject states=i.optJSONObject("agentsStates");
+            if(done&&agents!=null)for(int n=0;n<Math.min(agents.length(),24);n++){
+                String agent=agents.optString(n);if(agent.isEmpty())continue;
+                JSONObject info=states==null?null:states.optJSONObject(agent);String st=info==null?state:info.optString("status");
+                out.accept(obj("op","agent","id",id,"key",key,"agent",agent,"action",tool,"status",st,
+                    "prompt",i.isNull("prompt")?"":Wire.clip(i.optString("prompt"),1000),"summary",info==null||info.isNull("message")?"":Wire.clip(info.optString("message"),2500)));
+            }
+            out.accept(obj("op","tool","id",id,"key",key,"name","Agent","input",obj("description",tool),"done",done,"text",tool+" · "+state,"failed",state.equals("failed")));return;
+        }
         if(kind.equals("webSearch")||kind.equals("mcpToolCall")||kind.equals("contextCompaction")){
             String name=kind.equals("webSearch")?"WebSearch":kind.equals("mcpToolCall")?"MCP":"上下文压缩";
-            out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",i.optString("status","已完成"),"failed",i.optString("status").equals("failed")));return;
+            String detail=kind.equals("mcpToolCall")?i.optString("server")+" · "+i.optString("tool"):i.optString("query","");
+            out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"input",obj("description",Wire.clip(detail,300)),"text",detail+" · "+i.optString("status","已完成"),"failed",i.optString("status").equals("failed")));return;
         }
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution")&&!kind.equals("fileChange"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):kind.equals("fileChange")?"Edit":"Bash";
         String state=i.optString("status");
-        if(kind.equals("commandExecution")&&vmMode()){
+        if(kind.equals("commandExecution")&&fullAccess()){
             int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
-            String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),1400):"";
+            String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),4096):"";
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);
-            String label=empty?"Linux · 未找到匹配 · exit 1":state.equals("declined")?"Linux · 已拒绝":exit<0?state:"Linux · exit "+exit;
+            String label=empty?"本机 · 未找到匹配 · exit 1":state.equals("declined")?"本机 · 已拒绝":exit<0?state:"本机 · exit "+exit;
             out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,"rawStatus",state,"exitCode",exit,
                 "input",obj("command",Wire.clip(i.optString("command"),600)),"display",detail,
                 "text",label,"failed",done&&!empty&&(exit>0||state.equals("failed")||state.equals("declined"))));

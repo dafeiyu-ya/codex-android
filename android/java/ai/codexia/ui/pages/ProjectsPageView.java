@@ -360,7 +360,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         addPickRow(ctx, card, proj.id(), NativeTheme.t("思考强度"), proj.effort(), proj.effort().isEmpty() ? follow : proj.effort(), eo, "effort", false);
         List<ProjectDialogs.PickOption> pmo = new ArrayList<>(); pmo.add(new ProjectDialogs.PickOption("", follow)); for (String k : ProjectModels.PERM_MODES) pmo.add(new ProjectDialogs.PickOption(k, NativeTheme.t(ProjectModels.permShortKey(k))));
         addPickRow(ctx, card, proj.id(), NativeTheme.t("权限模式"), proj.perm(), proj.perm().isEmpty() ? follow : NativeTheme.t(ProjectModels.permShortKey(proj.perm())), pmo, "perm", false);
-        String mcpDesc = detail.mcpServers().isEmpty() ? NativeTheme.t("没有 .mcp.json；用的是全局的") : NativeTheme.f("项目自己的 .mcp.json：{0}", String.join(NativeTheme.t("、"), detail.mcpServers()));
+        String mcpDesc = detail.mcpServers().isEmpty() ? NativeTheme.t("尚未启用服务，可在扩展中配置") : NativeTheme.f("完全访问可用：{0}", String.join(NativeTheme.t("、"), detail.mcpServers()));
         ImageView ch = null; if (detail.hasMcpFile()) { ch = ProjectDialogs.iv(ctx); ThemeIcons.applyTo(ch, "ic_chev_right", theme.tokens.fg3Decor); ch.setLayoutParams(new LinearLayout.LayoutParams(theme.dp(16), theme.dp(16))); }
         LinearLayout mcpRow = ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.t("MCP 服务器"), true, mcpDesc, ch);
         if (detail.hasMcpFile()) ProjectDialogs.clickable(mcpRow).setOnClickListener(v -> { if (host != null) host.openPath(detail.mcpFile()); });
@@ -387,7 +387,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
     private void buildMemoryAndSessionsAndSched(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
         PageShellKit.CardList mem = addSecCard(ctx, root, "ic_bookmark", NativeTheme.t("记忆"), null, null, null);
-        mem.addRow(ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.f("{0} 条", detail.memoryCount()), true, NativeTheme.t("Codex 在这个项目里记下的事"),
+        mem.addRow(ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.f("{0} 条", detail.memoryCount()), true, NativeTheme.t("项目 memory 目录里的 Markdown 笔记"),
             detail.memoryCount() > 0 ? PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("查看"), "ghost", true, () -> openMemoryDialog(proj)) : null));
         List<ProjectModels.ProjectSession> ss = detail.sessions();
         PageShellKit.CardList sc = addSecCard(ctx, root, "ic_sessions", NativeTheme.t("对话"), NativeTheme.f("{0} 个", ss.size()), null, null);
