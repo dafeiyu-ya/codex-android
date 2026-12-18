@@ -10,6 +10,10 @@ final class GwRuntime {
         if (!ctx.getPackageName().equals(pin.getString("target"))) throw new java.io.IOException("网关运行库包名不匹配");
         JSONObject libs = pin.getJSONObject("gw");
         if (!libs.has("libworknode.so")) throw new java.io.IOException("缺少 Node 运行库");
+        JSONObject shims = new JSONObject(AppFiles.assetText(ctx, "native-devkit.json"));
+        for (java.util.Iterator<String> it=shims.keys();it.hasNext();) {
+            String name=it.next(); RuntimeFiles.verify(new File(env.nativeLib,name),shims.getString(name));
+        }
         java.util.Iterator<String> keys = libs.keys();
         while (keys.hasNext()) {
             String name = keys.next();

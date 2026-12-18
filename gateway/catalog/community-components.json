@@ -1,0 +1,5988 @@
+{
+ "schema": 1,
+ "source": "dafeiyu-ya/gemini-components",
+ "generated": "2026-12-16T16:07:57.693Z",
+ "mirroredFrom": "greyoak111/cccodroid-components",
+ "components": {
+  "android-build": {
+   "name": {
+    "zh": "安卓构建（Gradle）",
+    "en": "Android build (Gradle)"
+   },
+   "desc": {
+    "zh": "在手机上用 Gradle 构建安卓工程：带 Gradle 9.9.1、SDK 引导脚本和构建包装。SDK（android.jar / build-tools）因谷歌许可不随组件分发，用户自己下载 command-line tools 并接受许可；组件负责把 aapt2 指向底座的版本。",
+    "en": "Build Android projects on the phone with Gradle: ships Gradle 9.9.1, an SDK bootstrap and a build wrapper. The SDK (android.jar / build-tools) is not redistributed because of Google's license; the user downloads the command-line tools and accepts the license. The wrapper points AGP's aapt2 at the base toolkit build."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://gradle.org",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1:9.9.3-r1",
+     "upstream": "1:9.9.3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/android-build-1_9.9.3-r1-for-2bb52baec317.tar.gz",
+     "asset": "android-build-1_9.9.3-r1-for-2bb52baec317.tar.gz",
+     "sha256": "86bd94d92d2cf35a5826dcf74010dc1bba78b051eafb5d8ebae4a1f3c462181a",
+     "bytes": 134703245,
+     "installed": 154234880,
+     "bin": [
+      "android-build"
+     ],
+     "skill": "usr/share/cccodroid/components/android-build/skill",
+     "selftest": "android-build selftest",
+     "packages": 1,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "alsa-plugins",
+      "ca-certificates",
+      "ca-certificates-java",
+      "dbus",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libc++",
+      "libexpat",
+      "libflac",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libsndfile",
+      "libsoxr",
+      "libvorbis",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "littlecms",
+      "openjdk-21",
+      "pulseaudio",
+      "speexdsp",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "86bd94d92d2cf35a5826dcf74010dc1bba78b051eafb5d8ebae4a1f3c462181a",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== gradle=OK java=OK build=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "android-test-build": {
+   "name": {
+    "zh": "安卓测试构建",
+    "en": "Android test build"
+   },
+   "desc": {
+    "zh": "在授权的 Android 工程中构建独立测试 APK：独立测试签名、检查应用包名、Manifest 组件与签名，不修改正式签名材料。",
+    "en": "Build a separately installable test APK from an authorized Android project with a dedicated test key; inspect its package ID, manifest components and signature without touching release signing material."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://github.com/greyoak111/cccodroid-components",
+   "category": "dev",
+   "maintainers": [
+    "luoyueshang"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [
+    "android-build"
+   ],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1:9.9.3-r1",
+     "upstream": "1:9.9.3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/android-test-build-1_9.9.3-r1-for-2bb52baec317.tar.gz",
+     "asset": "android-test-build-1_9.9.3-r1-for-2bb52baec317.tar.gz",
+     "sha256": "b2e95b461852ed66423edb40497557eea79df99a235245ef9b799ac145d88cd3",
+     "bytes": 134704940,
+     "installed": 154234880,
+     "bin": [
+      "android-test-build"
+     ],
+     "skill": "usr/share/cccodroid/components/android-test-build/skill",
+     "selftest": "android-test-build selftest",
+     "packages": 1,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "alsa-plugins",
+      "ca-certificates",
+      "ca-certificates-java",
+      "dbus",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libc++",
+      "libexpat",
+      "libflac",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libsndfile",
+      "libsoxr",
+      "libvorbis",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "littlecms",
+      "openjdk-21",
+      "pulseaudio",
+      "speexdsp",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "b2e95b461852ed66423edb40497557eea79df99a235245ef9b799ac145d88cd3",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== aapt2=SKIP dex=OK test-sign=SKIP signature-verify=SKIP inspect=SKIP",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "apk-tools": {
+   "name": {
+    "zh": "APK 检查工具（apktool + dex2jar）",
+    "en": "APK inspection tools (apktool + dex2jar)"
+   },
+   "desc": {
+    "zh": "在设备上检查 APK：apktool 解码资源、Manifest、smali，改完可重建；dex2jar 把 classes.dex 转成 JAR，交给 Java 反编译工具查看。只用于自己开发或已获授权的应用，不用于破解或重新分发。",
+    "en": "Inspect APKs on the device: apktool decodes resources, the manifest and smali and can rebuild; dex2jar converts classes.dex to a JAR for Java decompilers. Intended for your own apps or apps you are authorized to inspect, not for cracking or redistribution."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://apktool.org/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.0.3-r1",
+     "upstream": "3.0.3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/apk-tools-3.0.3-r1-for-2bb52baec317.tar.gz",
+     "asset": "apk-tools-3.0.3-r1-for-2bb52baec317.tar.gz",
+     "sha256": "83da50a6da65774f8ca2899f2ae4ed4242fe0b1559dbfc8394e3f53354a5631d",
+     "bytes": 24988350,
+     "installed": 27004928,
+     "bin": [
+      "apktool",
+      "d2j-dex2jar"
+     ],
+     "skill": "usr/share/cccodroid/components/apk-tools/skill",
+     "selftest": "apk-tools-selftest",
+     "packages": 2,
+     "baseDeps": [
+      "aapt2",
+      "abseil-cpp",
+      "alsa-lib",
+      "alsa-plugins",
+      "ca-certificates",
+      "ca-certificates-java",
+      "dbus",
+      "fmt",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libc++",
+      "libexpat",
+      "libflac",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libpng",
+      "libprotobuf",
+      "libsndfile",
+      "libsoxr",
+      "libvorbis",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libzopfli",
+      "littlecms",
+      "openjdk-21",
+      "pulseaudio",
+      "speexdsp",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "83da50a6da65774f8ca2899f2ae4ed4242fe0b1559dbfc8394e3f53354a5631d",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== apktool=OK dex2jar=OK dex-to-jar=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "backup": {
+   "name": {
+    "zh": "备份与同步（restic + age + rsync）",
+    "en": "Backup and sync (restic + age + rsync)"
+   },
+   "desc": {
+    "zh": "用 restic 做加密、去重的增量备份（本地、SFTP、S3 等），age 加密单个文件，rsync 做本地/SSH 同步。带 ccbackup 包装：初始化仓库、备份、校验、恢复、清理旧快照；密码只由用户自己保存。",
+    "en": "Encrypted, deduplicated incremental backups with restic (local, SFTP, S3 and more), file encryption with age, and local/SSH sync with rsync. The ccbackup wrapper covers init, backup, check, restore and forget; the password stays with the user."
+   },
+   "kind": "termux",
+   "license": "BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later",
+   "homepage": "https://restic.net",
+   "category": "net",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.20.0-r1",
+     "upstream": "0.20.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/backup-0.20.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "backup-0.20.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "8cc6d0945d5b9c6232bac0bbb1f5a6d7dedab1346008f0af65f7469954fef038",
+     "bytes": 21030468,
+     "installed": 65515520,
+     "bin": [
+      "ccbackup",
+      "restic",
+      "age",
+      "rsync"
+     ],
+     "skill": "usr/share/cccodroid/components/backup/skill",
+     "selftest": "ccbackup selftest",
+     "packages": 5,
+     "baseDeps": [
+      "ca-certificates",
+      "krb5",
+      "ldns",
+      "libandroid-glob",
+      "libandroid-support",
+      "libc++",
+      "libdb",
+      "libedit",
+      "libiconv",
+      "liblz4",
+      "liblzma",
+      "libresolv-wrapper",
+      "libunistring",
+      "ncurses",
+      "openssh",
+      "openssh-sftp-server",
+      "openssl",
+      "openssl-tool",
+      "readline",
+      "resolv-conf",
+      "termux-auth",
+      "xxhash",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "8cc6d0945d5b9c6232bac0bbb1f5a6d7dedab1346008f0af65f7469954fef038",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== restic=OK age=OK rsync=OK repo=PASS restore=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "bili-groups": {
+   "name": {
+    "zh": "B 站关注分组",
+    "en": "Bilibili follow groups"
+   },
+   "desc": {
+    "zh": "让 Claude 帮你整理 B 站关注：列分组、建分组、批量把人移进分组、查某人在哪个组，另带「按近期投稿重新分组」的脚本。会改你账号里的分组。装好后自动注册为 MCP 服务 bili-groups；先在终端跑 bili-groups login 扫码。作者 chenshi723。",
+    "en": "Lets Claude organize your Bilibili followings: list and create follow groups, move people into groups in bulk, see which group someone is in, plus scripts to regroup by recent uploads. It changes the groups on your account. Registered as the MCP server bili-groups on install; run bili-groups login in a terminal first to sign in by QR code. By chenshi723."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "",
+   "category": "mcp",
+   "mcp": {
+    "name": "bili-groups",
+    "bin": "bili-groups-mcp"
+   },
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.0-r1",
+     "upstream": "1.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/bili-groups-1.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "bili-groups-1.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "177ad81956c8f01be3bac5e74f7a5fc31e3f282f882c34f5a506ef5a1cd20f5f",
+     "bytes": 86849,
+     "installed": 297462,
+     "bin": [
+      "bili-groups",
+      "bili-groups-mcp"
+     ],
+     "skill": "usr/share/cccodroid/components/bili-groups/skill",
+     "selftest": "bili-groups --help",
+     "packages": 1,
+     "baseDeps": [
+      "ca-certificates",
+      "gdbm",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "liblzma",
+      "libsqlite",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "python",
+      "readline",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 29, shared 0; skill bili-groups installed; selftest exit 0: 登录二维码默认写到 /sdcard/cccodroid/bili-login-qr.png；数据在 ~/.bili-groups/data，登录凭据在 ~/.bili_cookies.json（0600）; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "bilibili-mcp": {
+   "name": {
+    "zh": "B 站 MCP（bilibili-mcp）",
+    "en": "Bilibili MCP (bilibili-mcp)"
+   },
+   "desc": {
+    "zh": "让 Claude 读 B 站：查视频信息、简介、章节、评论、字幕，搜视频和 UP 主，看收藏夹。只读，不发评论不点赞。装好后自动注册为 MCP 服务 bilibili；要看登录才有的内容时在终端跑 bilibili-mcp setup 扫码。来自 XZXZZX-Ai/bilibili-mcp。",
+    "en": "Lets Claude read Bilibili: video info, descriptions, chapters, comments and subtitles, video and creator search, favorites. Read-only, never posts or likes. Registered as the MCP server bilibili on install; run bilibili-mcp setup in a terminal to sign in by QR code for login-only content. From XZXZZX-Ai/bilibili-mcp."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://github.com/XZXZZX-Ai/bilibili-mcp",
+   "category": "mcp",
+   "mcp": {
+    "name": "bilibili",
+    "bin": "bilibili-mcp"
+   },
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.14.6-r1",
+     "upstream": "1.14.6",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/bilibili-mcp-1.14.6-r1-for-2bb52baec317.tar.gz",
+     "asset": "bilibili-mcp-1.14.6-r1-for-2bb52baec317.tar.gz",
+     "sha256": "5a60f1d6c01c8fc34cef713531d1aafb3ca9912a5af5b2d989af276eb922ceaf",
+     "bytes": 5137697,
+     "installed": 20241231,
+     "bin": [
+      "bilibili-mcp"
+     ],
+     "skill": "usr/share/cccodroid/components/bilibili-mcp/skill",
+     "selftest": "bilibili-mcp --version",
+     "packages": 100,
+     "baseDeps": [
+      "c-ares",
+      "ca-certificates",
+      "libc++",
+      "libffi",
+      "libicu",
+      "libsqlite",
+      "nodejs",
+      "openssl",
+      "resolv-conf",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "5a60f1d6c01c8fc34cef713531d1aafb3ca9912a5af5b2d989af276eb922ceaf",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: 1.14.6",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "blender": {
+   "name": {
+    "zh": "Blender 4.3.2（无头合成/渲染）",
+    "en": "Blender 4.3.2 (headless compositing & rendering)"
+   },
+   "desc": {
+    "zh": "在设备上原生跑 Blender 4.3.2 的无头命令行（没有图形界面，也不需要），用 Python（bpy）驱动：合成器节点做多层动效、关键帧、透明叠加、发光模糊，出 PNG 序列 / H.264 MP4 / GIF；也能读现成视频当素材、跑 3D 渲染（EEVEE 走本机 Adreno GPU：Vulkan 1.4 的补丁版 Turnip，随首次安装一起取）、批量处理图片。Blender 官方没有 Linux arm64 构建，所以 Blender 本体与依赖是首次使用时从 Debian 官方仓库取的，GPU 用的补丁版 Mesa 从其 GitHub 发布页取（共约 278 MB，逐个核对 SHA256，装在应用私有目录，不碰系统分区）。",
+    "en": "Runs Blender 4.3.2's headless CLI natively on device (no GUI, none needed), driven from Python (bpy): multi-layer motion graphics with compositor nodes, keyframes, alpha over, glow/blur, rendered to PNG sequences / H.264 MP4 / GIF; can also read existing video as footage, render 3D (EEVEE on the on-device Adreno GPU via a patched Vulkan 1.4 Turnip, fetched with the first-run install) and batch-process images. Blender ships no Linux arm64 build, so the engine and its dependencies are fetched from the official Debian archive on first use, plus a patched Mesa build for the GPU from its GitHub releases (~278 MB total, every file verified against its SHA256, installed into the app's private storage — nothing is written to system partitions)."
+   },
+   "kind": "glibc",
+   "license": "GPL-2.0-or-later",
+   "homepage": "https://www.blender.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "4.3.2-r4",
+     "upstream": "4.3.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/blender-4.3.2-r4-for-2bb52baec317.tar.gz",
+     "asset": "blender-4.3.2-r4-for-2bb52baec317.tar.gz",
+     "sha256": "db347217bc9d3985a38d4bb1fd24b5d3439367a2264eca18467f15689d3cd6a2",
+     "bytes": 21430,
+     "installed": 0,
+     "bin": [
+      "blender",
+      "blender-run"
+     ],
+     "skill": "usr/share/cccodroid/components/blender/skill",
+     "selftest": "blender --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 8, shared 0; skill blender installed; selftest exit 0: ===== 总结 ===== 合成=OK 输出=PNG+MP4 帧数=12 版本=4.3.2; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "cloudflare": {
+   "name": {
+    "zh": "Cloudflare（wrangler）",
+    "en": "Cloudflare (wrangler)"
+   },
+   "desc": {
+    "zh": "Cloudflare 官方命令行 wrangler：部署 Workers / Pages，管 R2、KV、D1；wrangler dev 在手机上本地跑 Worker。另带 cf（直接调 API 管 DNS、SSL）。用 cf-login 粘贴令牌登录。",
+    "en": "Cloudflare's official wrangler CLI: deploy Workers and Pages, manage R2, KV and D1, and run Workers locally with wrangler dev. Also includes cf for the REST API (DNS, SSL). Sign in by pasting a token into cf-login."
+   },
+   "kind": "termux",
+   "license": "(MIT OR Apache-2.0) AND Apache-2.0",
+   "homepage": "https://developers.cloudflare.com/workers/wrangler/",
+   "category": "net",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "4.151.1-r4",
+     "upstream": "4.151.1",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/cloudflare-4.151.1-r4-for-2bb52baec317.tar.gz",
+     "asset": "cloudflare-4.151.1-r4-for-2bb52baec317.tar.gz",
+     "sha256": "cd8c8d22d6cd56d0be698a569c00b3a373417f696644daa4e9c6b339eb974e89",
+     "bytes": 55872023,
+     "installed": 197280243,
+     "bin": [
+      "wrangler",
+      "cf",
+      "cf-login",
+      "workerd"
+     ],
+     "skill": "usr/share/cccodroid/components/cloudflare/skill",
+     "selftest": "cf --selftest",
+     "packages": 36,
+     "baseDeps": [
+      "c-ares",
+      "ca-certificates",
+      "libc++",
+      "libffi",
+      "libicu",
+      "libsqlite",
+      "nodejs",
+      "openssl",
+      "resolv-conf",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "cd8c8d22d6cd56d0be698a569c00b3a373417f696644daa4e9c6b339eb974e89",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== wrangler=4.151.1 workerd=2026-10-12 dev=OK 请求=40/40",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "clvk-glibc": {
+   "name": {
+    "zh": "OpenCL 组件（clvk，glibc）",
+    "en": "OpenCL component (clvk, glibc)"
+   },
+   "desc": {
+    "zh": "让 glibc（Linux arm64）程序在本机 Adreno GPU 上跑 OpenCL：kernel 由内嵌的 clspv 编成 SPIR-V，走本机 Turnip（Vulkan）执行。llama.cpp 的 OpenCL 后端、自己写的 kernel 都能用。厂商的 OpenCL 驱动是 bionic 库，glibc 程序加载不了 —— glibc 侧要用 OpenCL 只能装它（还要先装 glibc 的 GPU 组件，Vulkan 加载器与 Turnip 在那边）。",
+    "en": "Runs OpenCL on the device's Adreno GPU for glibc (Linux arm64) programs: kernels are compiled to SPIR-V by the embedded clspv and executed on Turnip (Vulkan). The vendor's OpenCL driver is a bionic library that glibc processes cannot load, so this is the only way to get OpenCL on the glibc side (it also needs the glibc GPU component, which ships the Vulkan loader and Turnip)."
+   },
+   "kind": "glibc",
+   "license": "Apache-2.0",
+   "homepage": "https://github.com/kpet/clvk",
+   "category": "gpu",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": "adreno"
+   },
+   "requires": [
+    "gpu-driver-glibc"
+   ],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2026.10.15-r2",
+     "upstream": "2026.10.15",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/clvk-glibc-2026.10.15-r2-for-2bb52baec317.tar.gz",
+     "asset": "clvk-glibc-2026.10.15-r2-for-2bb52baec317.tar.gz",
+     "sha256": "82745c128db70726276daeda2a7d590092e86ed4a7af9ab3b8e4347df7644483",
+     "bytes": 45958436,
+     "installed": 106451129,
+     "bin": [
+      "clvk-info"
+     ],
+     "skill": "usr/share/cccodroid/components/clvk-glibc/skill",
+     "selftest": "clvk-info",
+     "packages": 5,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-10-18",
+      "device": "Lenovo TB320FC / Android 15",
+      "app": "cccodroid 0.1.11 (gateway d969186)",
+      "by": "greyoak111",
+      "checks": "相对 2026.10.15-r1 只改了 SKILL.md（加「运行链路」）与 revision，包内程序与脚本未变，沿用其真机验证。 原记录：installed from signed community index; refused before gpu-driver-glibc was installed; same-origin files already on device (placed 0, shared 10); clvk-info: OpenCL 3.0 CLVK on Turnip Adreno, vector add PASS (0/4096 wrong); removed cleanly, devkit base unchanged",
+      "carriedFrom": "2026.10.15-r1",
+      "inherited": {
+       "from": "13ba8abc3e53",
+       "fromTag": "devkit-2026.10.14.2",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "code-quality": {
+   "name": {
+    "zh": "代码质量（shellcheck + shfmt + ruff）",
+    "en": "Code quality (shellcheck + shfmt + ruff)"
+   },
+   "desc": {
+    "zh": "检查并格式化 shell 和 Python：shellcheck 找引用/ quoting 错误，shfmt 统一 shell 缩进，ruff 检查并格式化 Python。带一个非交互的统一入口 code-quality，默认只报不改。",
+    "en": "Lint and format shell and Python: shellcheck for quoting and reference bugs, shfmt for shell formatting, ruff for Python linting and formatting. Ships a non-interactive wrapper, code-quality, that reports by default and never rewrites files unless asked."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later AND BSD-3-Clause AND MIT",
+   "homepage": "https://www.shellcheck.net/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.12.0-r1",
+     "upstream": "0.12.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/code-quality-0.12.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "code-quality-0.12.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "3bf5e2de678baf145fe5d26d107dd8eb30ae72ef1d09feab356172a2bf5082fa",
+     "bytes": 15918590,
+     "installed": 46735360,
+     "bin": [
+      "code-quality"
+     ],
+     "skill": "usr/share/cccodroid/components/code-quality/skill",
+     "selftest": "code-quality selftest",
+     "packages": 4,
+     "baseDeps": [
+      "libandroid-posix-semaphore",
+      "libc++",
+      "libffi",
+      "libgmp",
+      "libiconv"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "3bf5e2de678baf145fe5d26d107dd8eb30ae72ef1d09feab356172a2bf5082fa",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== shellcheck=OK shfmt=OK ruff=OK check=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "csound": {
+   "name": {
+    "zh": "Csound 6.18（算法作曲 / 声音合成）",
+    "en": "Csound 6.18 (algorithmic composition & synthesis)"
+   },
+   "desc": {
+    "zh": "用文本写声音：一份 .csd 乐谱（乐器定义 + 事件列表）渲染成 WAV。正弦、FM、采样、粒子、物理模型、混响、滤波器都有；可以逐样本算、按时间算，也可以读 MIDI/OSC。没有图形界面，也不需要 —— 声音就是文本，改一行重渲染一次。首次运行从 Debian 官方仓库取 Csound 及其依赖（34 个包，下载约 15 MB，解开约 35 MB，逐个核对 SHA256），装在应用私有目录，不碰系统分区。",
+    "en": "Sound from plain text: a .csd score (instrument definitions plus an event list) is rendered to WAV. Sine, FM, sampling, granular, physical models, reverb and filters are all there; work per sample, per control period, or from MIDI/OSC. No GUI, and none is needed — the sound is text, so you edit a line and re-render. On first use it fetches Csound and its dependencies from the official Debian archive (34 packages, about 15 MB download / 35 MB unpacked, each verified against its SHA256) into the app's private storage — nothing is written to system partitions."
+   },
+   "kind": "glibc",
+   "license": "LGPL-2.1-or-later",
+   "homepage": "https://csound.com",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "6.18.1-r1",
+     "upstream": "6.18.1",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/csound-6.18.1-r1-for-2bb52baec317.tar.gz",
+     "asset": "csound-6.18.1-r1-for-2bb52baec317.tar.gz",
+     "sha256": "9a7161f7a230756d15239b3fefbf7a40663999b2266ecca004a979e67a7a700f",
+     "bytes": 11867,
+     "installed": 0,
+     "bin": [
+      "csound"
+     ],
+     "skill": "usr/share/cccodroid/components/csound/skill",
+     "selftest": "csound --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 4, shared 2; skill csound installed; selftest exit 0: ===== 总结 ===== csound=OK wav=OK 版本=6.18; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "data-tools": {
+   "name": {
+    "zh": "数据工具（CSV/XML）",
+    "en": "Data tools (CSV/XML)"
+   },
+   "desc": {
+    "zh": "在本机处理 CSV/TSV/JSON 和 XML：miller（mlr）做流式表格转换、连接、统计，xmlstarlet 和 xmllint 做 XPath 查询与校验。适合查看、清洗、合并导出数据和调试接口返回的 XML。",
+    "en": "Process CSV/TSV/JSON and XML on the device: miller (mlr) for streaming table conversion, joins and stats, xmlstarlet and xmllint for XPath queries and validation. Useful for inspecting, cleaning and merging exported data and debugging XML API responses."
+   },
+   "kind": "termux",
+   "license": "BSD-2-Clause AND GPL-2.0-or-later AND MIT",
+   "homepage": "https://miller.readthedocs.io/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "6.24.0-r1",
+     "upstream": "6.24.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/data-tools-6.24.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "data-tools-6.24.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "927888cb34c1992d9352542c5c158f78b301492c6593ef05a8fc563ff4af7029",
+     "bytes": 7465741,
+     "installed": 23863296,
+     "bin": [
+      "mlr",
+      "xmlstarlet",
+      "xmllint"
+     ],
+     "skill": "usr/share/cccodroid/components/data-tools/skill",
+     "selftest": "data-tools-selftest",
+     "packages": 6,
+     "baseDeps": [
+      "libandroid-glob",
+      "libandroid-support",
+      "libiconv",
+      "libxml2",
+      "ncurses",
+      "readline",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "927888cb34c1992d9352542c5c158f78b301492c6593ef05a8fc563ff4af7029",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== miller=OK xmlstarlet=OK xmllint=OK csv=PASS xpath=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "databases": {
+   "name": {
+    "zh": "本机数据库（Valkey）",
+    "en": "Local database (Valkey)"
+   },
+   "desc": {
+    "zh": "在本机起一个只听 127.0.0.1 的 Valkey（Redis 兼容）键值库：初始化、启动、停止、看状态、跑 valkey-cli 命令，数据放在 ~/.cccodroid/databases/。当前版本只带 Valkey；PostgreSQL 因底座的 libicu 版本与仓库 postgresql 不匹配，等工具包更新后再加。",
+    "en": "Runs a local Valkey (Redis-compatible) key-value store bound to 127.0.0.1: init, start, stop, status and valkey-cli, with data under ~/.cccodroid/databases/. This version ships Valkey only; PostgreSQL is held back by the base toolkit's libicu version not matching the packaged postgresql, and will be added after a toolkit update."
+   },
+   "kind": "termux",
+   "license": "BSD-3-Clause",
+   "homepage": "https://valkey.io",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "20b9dd9386cac9141f0433ccd8f114c5cdd25b46422559b98870b11dc74e3d8b",
+     "baseTag": "devkit-2026.11.21",
+     "version": "9.2.0-r1",
+     "upstream": "9.2.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/databases-9.2.0-r1-for-20b9dd9386ca.tar.gz",
+     "asset": "databases-9.2.0-r1-for-20b9dd9386ca.tar.gz",
+     "sha256": "7b598bc04029b9c8decfd9683e7b71a45a05d6338496b10d5a84d0b8c7739121",
+     "bytes": 2076170,
+     "installed": 5210112,
+     "bin": [
+      "ccdb",
+      "valkey-server",
+      "valkey-cli"
+     ],
+     "skill": "usr/share/cccodroid/components/databases/skill",
+     "selftest": "ccdb selftest",
+     "packages": 1,
+     "baseDeps": [
+      "libandroid-execinfo",
+      "libandroid-glob"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-21",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21",
+      "gzSha256": "7b598bc04029b9c8decfd9683e7b71a45a05d6338496b10d5a84d0b8c7739121",
+      "checks": "ci-verify-base on devkit-2026.11.21: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== valkey=9.2.0 start=PASS set=PASS get=PASS stop=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "diagrams": {
+   "name": {
+    "zh": "图表与 UML（Graphviz + PlantUML）",
+    "en": "Diagrams and UML (Graphviz + PlantUML)"
+   },
+   "desc": {
+    "zh": "用文本画图和 UML：Graphviz 的 dot 从 .dot 生成流程图、结构图，PlantUML 从 .puml 生成时序图、类图等，都能输出 SVG / PNG；支持中文标签。",
+    "en": "Text-based diagrams and UML: Graphviz dot renders flowcharts and structural diagrams from .dot, PlantUML renders sequence and class diagrams from .puml, both to SVG/PNG, with Chinese label support."
+   },
+   "kind": "termux",
+   "license": "EPL-2.0 AND GPL-3.0-or-later AND GPL-2.0-with-classpath-exception",
+   "homepage": "https://plantuml.com/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.2026.9-r3",
+     "upstream": "1.2026.9",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/diagrams-1.2026.9-r3-for-2bb52baec317.tar.gz",
+     "asset": "diagrams-1.2026.9-r3-for-2bb52baec317.tar.gz",
+     "sha256": "f48fc2131c7b4163ac9dfc8a49ced56f62517206e9f05df76222e78b83123b2b",
+     "bytes": 39734862,
+     "installed": 44199936,
+     "bin": [
+      "plantuml"
+     ],
+     "skill": "usr/share/cccodroid/components/diagrams/skill",
+     "selftest": "diagrams-selftest",
+     "packages": 4,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "alsa-plugins",
+      "brotli",
+      "ca-certificates",
+      "ca-certificates-java",
+      "dbus",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "graphviz",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libde265",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libgd",
+      "libgraphite",
+      "libgts",
+      "libheif",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "librsvg",
+      "libsndfile",
+      "libsoxr",
+      "libsqlite",
+      "libtiff",
+      "libvorbis",
+      "libwebp",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjdk-21",
+      "openssl",
+      "pango",
+      "pcre2",
+      "pulseaudio",
+      "python",
+      "readline",
+      "resolv-conf",
+      "speexdsp",
+      "svt-av1",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "f48fc2131c7b4163ac9dfc8a49ced56f62517206e9f05df76222e78b83123b2b",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== graphviz=OK plantuml=OK fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "fontforge": {
+   "name": {
+    "zh": "FontForge（造字 / 改字 / 字体转换）",
+    "en": "FontForge (type design & font conversion)"
+   },
+   "desc": {
+    "zh": "用脚本造字和改字：从零画字形生成 TTF/OTF/WOFF，改字体名、字重、度量，批量把 SFD 转成 TTF，或把现成字体拆开看轮廓。FontForge 自己的脚本语言和 Python（`-lang=py`）都能无头跑。这是 Debian 的 fontforge-nox（不带 GTK 的无头版），首次运行从 Debian 官方仓库取 48 个包（下载约 20 MB，解开约 72 MB，逐个核对 SHA256），装在应用私有目录，不碰系统分区。",
+    "en": "Scripted type design and editing: draw glyphs from scratch and generate TTF/OTF/WOFF, rename or reweight a font, change metrics, batch-convert SFD to TTF, or open an existing font and inspect its outlines. Both FontForge's own script language and Python (`-lang=py`) run headless. This is Debian's fontforge-nox (the GTK-free headless build); on first use it fetches 48 packages from the official Debian archive (about 20 MB download / 72 MB unpacked, each verified against its SHA256) into the app's private storage — nothing is written to system partitions."
+   },
+   "kind": "glibc",
+   "license": "GPL-3.0-or-later AND BSD-3-Clause",
+   "homepage": "https://fontforge.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "20230101-r1",
+     "upstream": "20230101",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/fontforge-20230101-r1-for-2bb52baec317.tar.gz",
+     "asset": "fontforge-20230101-r1-for-2bb52baec317.tar.gz",
+     "sha256": "4b6ccf9f1bf2919e653cd8052eb21c83ddd09a3765569dd2d004b08052a99b4e",
+     "bytes": 13103,
+     "installed": 0,
+     "bin": [
+      "fontforge"
+     ],
+     "skill": "usr/share/cccodroid/components/fontforge/skill",
+     "selftest": "fontforge --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 4, shared 2; skill fontforge installed; selftest exit 0: ===== 总结 ===== fontforge=OK ttf=OK 版本=20230101; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "freecad": {
+   "name": {
+    "zh": "FreeCAD 1.0（freecadcmd：Python 建模 → STEP / STL）",
+    "en": "FreeCAD 1.0 (freecadcmd: Python modelling to STEP / STL)"
+   },
+   "desc": {
+    "zh": "用 Python 写零件：FreeCAD 的 Part / PartDesign / Mesh / Draft 模块都能在命令行里调，造盒子、拉伸、倒角、布尔运算、装配，导出 STEP / IGES / STL / OBJ，也能读入现成模型改。没有图形界面（freecadcmd 是无头入口），参数和几何全都写在脚本里，改一行重新生成。Termux 官方仓库没有 FreeCAD，这是 Debian trixie 的 freecad 1.0.0 无头运行：首次运行从 Debian 官方仓库取 338 个包（下载约 367 MB，解开约 1.6 GB，逐个核对 SHA256）装到应用私有目录，glibc 用工具包自带的。包装脚本处理了 FreeCAD 用 /proc/self/exe 定位自身目录的问题（经 glibc 加载器启动会找错地方），并把 Python 扩展目录补回 sys.path。",
+    "en": "Write parts in Python: FreeCAD's Part / PartDesign / Mesh / Draft modules all work from the command line — build boxes, extrude, fillet, boolean, assemble, export STEP / IGES / STL / OBJ, or load an existing model and modify it. There is no GUI (freecadcmd is the headless entry point); geometry and parameters live in the script, so edit a line and regenerate. FreeCAD is not in the official Termux repository, so this is a headless run of Debian trixie's freecad 1.0.0: on first use it fetches 338 packages from the official Debian archive (about 367 MB download / 1.6 GB unpacked, each verified against its SHA256) into the app's private storage, using the toolkit's glibc. The wrapper works around FreeCAD locating itself via /proc/self/exe (which points at the glibc loader when started that way) and restores the Python extension directory to sys.path."
+   },
+   "kind": "glibc",
+   "license": "LGPL-2.1-or-later",
+   "homepage": "https://www.freecad.org",
+   "category": "cad",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.0.0-r1",
+     "upstream": "1.0.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/freecad-1.0.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "freecad-1.0.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "f09b679d3a76aa434e47a6464c63f414a7ee2bba16afb4016204ca0d4b0358f7",
+     "bytes": 36090,
+     "installed": 0,
+     "bin": [
+      "freecadcmd"
+     ],
+     "skill": "usr/share/cccodroid/components/freecad/skill",
+     "selftest": "freecadcmd --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 4, shared 2; skill freecad installed; selftest exit 0: ===== 总结 ===== freecadcmd=OK step=OK stl=OK 版本=1.0.0; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gh": {
+   "name": {
+    "zh": "GitHub CLI（gh）",
+    "en": "GitHub CLI (gh)"
+   },
+   "desc": {
+    "zh": "GitHub 官方命令行：开 PR、看 Issue、管 Release、跑 Actions。登录后 git 的 https 推送也直接可用。",
+    "en": "GitHub's official command line: pull requests, issues, releases and Actions. Once signed in, git pushes over https work too."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://cli.github.com",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.106.1-r2",
+     "upstream": "2.106.1",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gh-2.106.1-r2-for-2bb52baec317.tar.gz",
+     "asset": "gh-2.106.1-r2-for-2bb52baec317.tar.gz",
+     "sha256": "f31fde2123b7b29c3ebdd02b26501f265e131ca2ebbd0bbdcfd1a2f02e3ab182",
+     "bytes": 14626576,
+     "installed": 43814912,
+     "bin": [
+      "gh"
+     ],
+     "skill": "usr/share/cccodroid/components/gh/skill",
+     "selftest": "gh --version",
+     "packages": 1,
+     "baseDeps": [],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "f31fde2123b7b29c3ebdd02b26501f265e131ca2ebbd0bbdcfd1a2f02e3ab182",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: https://github.com/cli/cli/releases/tag/v2.106.1",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gimp": {
+   "name": {
+    "zh": "GIMP 3.2（无头批处理 / Python-Fu）",
+    "en": "GIMP 3.2 (headless batch & Python-Fu)"
+   },
+   "desc": {
+    "zh": "GIMP 3 的无头批处理：AI 写 Python-Fu 脚本，读一张图、裁切/改尺寸/调色/加文字/合成图层，导出 PNG/JPEG/TIFF。图像编辑器里的「重活」交给它，底座 ImageMagick 做不了的复杂图层和选区操作都能做。带 gimp-batch 包装命令：把脚本喂给 GIMP 的批处理解释器，自动加 -i -d -f --quit，跑完就退，不会像直接调 gimp 那样留在后台。没有图形界面，也不需要。",
+    "en": "GIMP 3's headless batch mode: the AI writes a Python-Fu script that opens an image, crops / resizes / colour-corrects / adds text / composites layers and exports PNG/JPEG/TIFF. It handles the heavier image-editing work that the base ImageMagick cannot do — real layers, selections and GIMP filters. Ships gimp-batch, which feeds a script to GIMP's batch interpreter with -i -d -f --quit so the process exits instead of lingering in the background. No GUI, and none needed."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://www.gimp.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.2.8-r1",
+     "upstream": "3.2.8",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gimp-3.2.8-r1-for-2bb52baec317.tar.gz",
+     "asset": "gimp-3.2.8-r1-for-2bb52baec317.tar.gz",
+     "sha256": "2462948b74ad0d91e84944e131fed9a3585e866e248d3ddda4eb8798ea6bdc0b",
+     "bytes": 64037158,
+     "installed": 237973504,
+     "bin": [
+      "gimp",
+      "gimp-batch"
+     ],
+     "skill": "usr/share/cccodroid/components/gimp/skill",
+     "selftest": "gimp-batch --selftest",
+     "packages": 67,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "curl",
+      "dbus",
+      "ffmpeg",
+      "fftw",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "game-music-emu",
+      "gdbm",
+      "gdk-pixbuf",
+      "ghostscript",
+      "giflib",
+      "glib",
+      "glslang",
+      "harfbuzz",
+      "highway",
+      "imath",
+      "jbig2dec",
+      "json-c",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-stub",
+      "libandroid-support",
+      "libaom",
+      "libarchive",
+      "libass",
+      "libbluray",
+      "libbs2b",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdav1d",
+      "libde265",
+      "libdrm",
+      "libdvdnav",
+      "libdvdread",
+      "libevent",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libheif",
+      "libiconv",
+      "libidn",
+      "libjasper",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "liblzma",
+      "liblzo",
+      "libmp3lame",
+      "libmpg123",
+      "libmysofa",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libogg",
+      "libopencore-amr",
+      "libopenmpt",
+      "libopus",
+      "libpixman",
+      "libplacebo",
+      "libpng",
+      "librav1e",
+      "libraw",
+      "librsvg",
+      "libsamplerate",
+      "libsndfile",
+      "libsodium",
+      "libsoxr",
+      "libsqlite",
+      "libsrt",
+      "libssh",
+      "libssh2",
+      "libtheora",
+      "libtiff",
+      "libudfread",
+      "libunistring",
+      "libv4l",
+      "libvidstab",
+      "libvmaf",
+      "libvo-amrwbenc",
+      "libvorbis",
+      "libvpx",
+      "libwayland",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "libzimg",
+      "libzmq",
+      "littlecms",
+      "mesa",
+      "mesa-vulkan-icd-swrast",
+      "ncurses",
+      "ncurses-ui-libs",
+      "ocl-icd",
+      "openexr",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "rubberband",
+      "svt-av1",
+      "ttf-dejavu",
+      "vulkan-icd",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "xvidcore",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "2462948b74ad0d91e84944e131fed9a3585e866e248d3ddda4eb8798ea6bdc0b",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== gimp=OK python-fu=OK png=OK 版本=3.2.8",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gis": {
+   "name": {
+    "zh": "GIS（GDAL）",
+    "en": "GIS (GDAL)"
+   },
+   "desc": {
+    "zh": "GDAL 3.13 命令行：gdalinfo / gdal_translate / gdalwarp / gdaltransform / gdalsrsinfo 处理栅格，ogrinfo / ogr2ogr 处理矢量，含 GeoTIFF、GeoJSON、Shapefile、PostGIS 等格式驱动。坐标转换由 PROJ 完成；国内地图的 GCJ-02 偏移不处理。",
+    "en": "GDAL 3.13 command line: gdalinfo / gdal_translate / gdalwarp / gdaltransform / gdalsrsinfo for rasters, ogrinfo / ogr2ogr for vectors, with drivers for GeoTIFF, GeoJSON, Shapefile, PostGIS and more. Coordinate transforms use PROJ; mainland China's GCJ-02 offset is not handled."
+   },
+   "kind": "termux",
+   "license": "MIT AND LGPL-2.1-or-later AND GPL-2.0-or-later AND Apache-2.0 AND BSD-3-Clause AND Zlib AND PostgreSQL",
+   "homepage": "https://gdal.org",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.13.3-2-r1",
+     "upstream": "3.13.3-2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gis-3.13.3-2-r1-for-2bb52baec317.tar.gz",
+     "asset": "gis-3.13.3-2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "31087c86fcd6f8bd459b6a10a2cb2a9aa81835a3a8cfe7e04e93545e6e568707",
+     "bytes": 31326941,
+     "installed": 95477760,
+     "bin": [
+      "gdalinfo",
+      "gdal_translate",
+      "gdalwarp",
+      "gdaltransform",
+      "gdalsrsinfo",
+      "ogrinfo",
+      "ogr2ogr"
+     ],
+     "skill": "usr/share/cccodroid/components/gis/skill",
+     "selftest": "gis-selftest",
+     "packages": 11,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "curl",
+      "gdbm",
+      "giflib",
+      "glib",
+      "highway",
+      "imath",
+      "json-c",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libcurl",
+      "libexpat",
+      "libffi",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "libjxl",
+      "liblzma",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpng",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libwebp",
+      "libxml2",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openexr",
+      "openjpeg",
+      "openssl",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "sqlite",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-23",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "31087c86fcd6f8bd459b6a10a2cb2a9aa81835a3a8cfe7e04e93545e6e568707",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== GDAL 3.13.3 raster=PASS transform=PASS vector=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gis-lite": {
+   "name": {
+    "zh": "地理信息基础（PROJ + GEOS + SpatiaLite）",
+    "en": "GIS essentials (PROJ + GEOS + SpatiaLite)"
+   },
+   "desc": {
+    "zh": "坐标转换与投影（proj、cs2cs、cct、gie、projinfo）、几何运算（geosop、libgeos），以及 SQLite 空间扩展 mod_spatialite（spatialite 入口自动加载）。不含 GDAL 的栅格/矢量格式工具；国内地图的 GCJ-02 偏移不处理。",
+    "en": "Coordinate transforms and projections (proj, cs2cs, cct, gie, projinfo), geometry operations (geosop, libgeos), and SQLite's spatial extension mod_spatialite (auto-loaded by the spatialite entry point). No GDAL raster/vector format tools; mainland China's GCJ-02 offset is not handled."
+   },
+   "kind": "termux",
+   "license": "MIT AND LGPL-2.1-or-later AND GPL-2.0-or-later",
+   "homepage": "https://proj.org",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "9.9.0-r1",
+     "upstream": "9.9.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gis-lite-9.9.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "gis-lite-9.9.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "8e4fc6a625316ed0691305bae4f9f6b1cba1921ea76944547c4498b0205397d2",
+     "bytes": 12529889,
+     "installed": 41435136,
+     "bin": [
+      "proj",
+      "cs2cs",
+      "cct",
+      "gie",
+      "projinfo",
+      "geosop",
+      "spatialite"
+     ],
+     "skill": "usr/share/cccodroid/components/gis-lite/skill",
+     "selftest": "gis-lite-selftest",
+     "packages": 6,
+     "baseDeps": [
+      "ca-certificates",
+      "libandroid-glob",
+      "libandroid-support",
+      "libc++",
+      "libcurl",
+      "libexpat",
+      "libiconv",
+      "libjpeg-turbo",
+      "liblzma",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libxml2",
+      "ncurses",
+      "openssl",
+      "readline",
+      "sqlite",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-23",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "8e4fc6a625316ed0691305bae4f9f6b1cba1921ea76944547c4498b0205397d2",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== PROJ=OK GEOS=OK SpatiaLite=5.1.0",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gleam": {
+   "name": {
+    "zh": "Gleam 语言（含 Erlang/BEAM 运行时）",
+    "en": "Gleam (with Erlang/BEAM runtime)"
+   },
+   "desc": {
+    "zh": "类型安全的函数式语言 Gleam，支持编译到 Erlang/BEAM（随组件安装）与 JavaScript（使用底座 Node.js）。",
+    "en": "Type-safe functional language Gleam targeting both Erlang/BEAM (bundled) and JavaScript (via base Node.js)."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://gleam.run/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.19.2-r1",
+     "upstream": "1.19.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gleam-1.19.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "gleam-1.19.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "3eb2a5590adf048dbc73be3ad59487656387bd8595ad5608b9a7e867fd3d657b",
+     "bytes": 67299158,
+     "installed": 151533448,
+     "bin": [
+      "gleam",
+      "erl",
+      "escript"
+     ],
+     "skill": "usr/share/cccodroid/components/gleam/skill",
+     "selftest": "gleam-selftest",
+     "packages": 2,
+     "baseDeps": [
+      "ca-certificates",
+      "libc++",
+      "ncurses",
+      "openssl",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "3eb2a5590adf048dbc73be3ad59487656387bd8595ad5608b9a7e867fd3d657b",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== gleam=gleam 1.19.2 beam=42",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gnucap": {
+   "name": {
+    "zh": "gnucap（电路仿真）",
+    "en": "gnucap (circuit simulation)"
+   },
+   "desc": {
+    "zh": "另一套电路仿真器：自己一套命令语言（命令要带点前缀、探针要写在分析前面），跑瞬态 / 工作点 / 直流扫描 / 交流分析。命令行批处理，没有图形界面（要画波形就让 Claude 生成 SVG）。",
+    "en": "A second circuit simulator with its own command language (dot-prefixed commands, probes declared before the analysis). Runs transient / operating-point / DC sweep / AC analyses. Command-line batch only (no GUI; ask Claude to draw an SVG for waveforms)."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://www.gnu.org/software/gnucap/gnucap.html",
+   "category": "eda",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "20210107-4-r2",
+     "upstream": "20210107-4",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gnucap-20210107-4-r2-for-2bb52baec317.tar.gz",
+     "asset": "gnucap-20210107-4-r2-for-2bb52baec317.tar.gz",
+     "sha256": "7253f74d25113830ec69499b522da6db1a67b9704593dea8d74b0bb55e70c983",
+     "bytes": 876059,
+     "installed": 2576384,
+     "bin": [
+      "gnucap",
+      "gnucap-run"
+     ],
+     "skill": "usr/share/cccodroid/components/gnucap/skill",
+     "selftest": "gnucap-run --selftest",
+     "packages": 1,
+     "baseDeps": [
+      "libandroid-support",
+      "libc++",
+      "ncurses",
+      "readline"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 72, shared 0; skill gnucap installed; selftest exit 0: ===== 总结 ===== 瞬态=OK 末值=4.9663V; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "godot": {
+   "name": {
+    "zh": "Godot 引擎（无头跑 / 导出 Android APK）",
+    "en": "Godot engine (headless run / Android export)"
+   },
+   "desc": {
+    "zh": "Godot 4 游戏引擎（Termux 的 bionic 原生构建）：无头跑工程、导入资源、把工程导出成 Android APK。没有图形界面（编辑器要屏幕，本组件不带）。带 godot-run 包装命令，导出前自动把 Android SDK 垫片和编辑器设置备好；导出模板（官方 1.28 GB 的包）不随组件发，用 godot-templates 按需装。",
+    "en": "Godot 4 game engine (Termux's bionic build): run projects headless, import assets, export a project to an Android APK. No GUI (the editor needs a display). godot-run prepares the Android SDK shim and editor settings before an export; the official 1.28 GB export templates are not bundled - install them on demand with godot-templates."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://godotengine.org",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "4.7.2-r2",
+     "upstream": "4.7.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/godot-4.7.2-r2-for-2bb52baec317.tar.gz",
+     "asset": "godot-4.7.2-r2-for-2bb52baec317.tar.gz",
+     "sha256": "693b938dc3440c6a8bf5d235e9de443b182dbe07d72c04a9d61b97e834082872",
+     "bytes": 96829282,
+     "installed": 242470912,
+     "bin": [
+      "godot",
+      "godot-run",
+      "godot-templates"
+     ],
+     "skill": "usr/share/cccodroid/components/godot/skill",
+     "selftest": "godot-run --selftest",
+     "packages": 28,
+     "baseDeps": [
+      "abseil-cpp",
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "dbus",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-stub",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libpixman",
+      "libpng",
+      "libsndfile",
+      "libsoxr",
+      "libsqlite",
+      "libtheora",
+      "libtiff",
+      "libvorbis",
+      "libvpx",
+      "libwayland",
+      "libwebp",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pango",
+      "pcre2",
+      "pulseaudio",
+      "python",
+      "readline",
+      "resolv-conf",
+      "speexdsp",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "693b938dc3440c6a8bf5d235e9de443b182dbe07d72c04a9d61b97e834082872",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== 全部通过",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gpu-bench": {
+   "name": {
+    "zh": "GPU 信息与跑分（clinfo / vkmark / clpeak）",
+    "en": "GPU info & benchmarks (clinfo / vkmark / clpeak)"
+   },
+   "desc": {
+    "zh": "看 GPU 信息和跑分：clinfo 列 OpenCL 设备、vkmark 跑 Vulkan 基准、clpeak 跑 OpenCL 峰值算力和带宽。都是离屏跑，不需要屏幕。带 gpu-bench 包装命令，挡住三个工具静默出错的情况。",
+    "en": "GPU info and benchmarks: clinfo lists OpenCL devices, vkmark runs Vulkan benchmarks, clpeak measures OpenCL peak compute and bandwidth. All off-screen, no display needed, with a gpu-bench wrapper that guards against silent wrong results."
+   },
+   "kind": "termux",
+   "license": "CC0-1.0 AND GPL-3.0-or-later AND GPL-2.0-or-later",
+   "homepage": "https://github.com/vkmark/vkmark",
+   "category": "gpu",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": "adreno"
+   },
+   "requires": [
+    "gpu-driver"
+   ],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.1.26.09.26-r3",
+     "upstream": "3.1.26.09.26",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gpu-bench-3.1.26.09.26-r3-for-2bb52baec317.tar.gz",
+     "asset": "gpu-bench-3.1.26.09.26-r3-for-2bb52baec317.tar.gz",
+     "sha256": "f6366af757c60d6a6ed3a8a0efab6c55047efc1804bf0cf7647939c599179930",
+     "bytes": 5591374,
+     "installed": 16351232,
+     "bin": [
+      "clinfo",
+      "vkmark",
+      "clpeak",
+      "gpu-bench"
+     ],
+     "skill": "usr/share/cccodroid/components/gpu-bench/skill",
+     "selftest": "gpu-bench --selftest",
+     "packages": 5,
+     "baseDeps": [
+      "libandroid-glob",
+      "libandroid-support",
+      "libc++",
+      "libexpat",
+      "libffi",
+      "libiconv",
+      "libwayland",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxml2",
+      "ocl-icd",
+      "vulkan-loader-generic",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "device",
+      "date": "2026-11-22",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.15",
+      "checks": "installed from signed index; placed 165, shared 0; skill gpu-bench installed; selftest exit 0: ===== 总结 ===== 全部通过; removed cleanly; devkit base unchanged",
+      "by": "greyoak111"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gpu-driver": {
+   "name": {
+    "zh": "GPU 驱动（高通 Adreno）",
+    "en": "GPU driver (Qualcomm Adreno)"
+   },
+   "desc": {
+    "zh": "让命令行程序用上本机 Adreno GPU：开源的 Turnip Vulkan 1.4 驱动 + Mesa zink（OpenGL/GLES），免 root、进程级生效，不动系统分区。可跑 Vulkan 计算与渲染（llama.cpp、vkmark 之类）、离屏 OpenGL（无显示服务器），并让 OpenCL 程序用上厂商驱动。",
+    "en": "Puts the on-device Adreno GPU to work from the command line: the open-source Turnip Vulkan 1.4 driver plus Mesa zink for OpenGL/GLES. No root, per-process only, nothing on the system partition is touched. Runs Vulkan compute and rendering (llama.cpp, vkmark, …), offscreen OpenGL without a display server, and lets OpenCL programs use the vendor driver."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://mesa3d.org",
+   "category": "gpu",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": "adreno"
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "26.3.2-r4",
+     "upstream": "26.3.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gpu-driver-26.3.2-r4-for-2bb52baec317.tar.gz",
+     "asset": "gpu-driver-26.3.2-r4-for-2bb52baec317.tar.gz",
+     "sha256": "9b8091965df9a23e1a0c9cbebf5e19ddf369ceea1b6cddaa9f44d44798e2b489",
+     "bytes": 3227814,
+     "installed": 15888384,
+     "bin": [
+      "gpu-run",
+      "gpu-info"
+     ],
+     "skill": "usr/share/cccodroid/components/gpu-driver/skill",
+     "selftest": "gpu-info",
+     "packages": 2,
+     "baseDeps": [
+      "libandroid-glob",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libc++",
+      "libdrm",
+      "libexpat",
+      "libffi",
+      "libglvnd",
+      "libiconv",
+      "libllvm",
+      "liblzma",
+      "libwayland",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxml2",
+      "libxshmfence",
+      "libxxf86vm",
+      "mesa",
+      "ncurses",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": null,
+     "compat": true
+    }
+   ]
+  },
+  "gpu-driver-glibc": {
+   "name": {
+    "zh": "GPU 驱动（glibc / Linux arm64）",
+    "en": "GPU driver (glibc / Linux arm64)"
+   },
+   "desc": {
+    "zh": "让 glibc（Linux arm64）程序用上本机 Adreno GPU：glibc 侧的 Turnip（Vulkan，Mesa 26.2.7 资产，支持 Adreno 8xx）+ 命令行包装器 lgpu-run（拼对 glibc 运行时与 ICD，经 ld-linux 启动）。给 Debian 包、Blender 这类 glibc 程序用；OpenGL 走 zink（需自备 glibc 版 Mesa），OpenCL 走 clvk。",
+    "en": "Puts the on-device Adreno GPU to work from glibc (Linux arm64) programs: a glibc-side Turnip (Vulkan, Mesa 26.2.7 asset with Adreno 8xx support) plus the lgpu-run wrapper, which wires up the glibc runtime, the ICD and launches through ld-linux. For Debian-packaged and other glibc binaries; OpenGL via zink (bring your own glibc Mesa), OpenCL via clvk."
+   },
+   "kind": "glibc",
+   "license": "MIT",
+   "homepage": "https://mesa3d.org",
+   "category": "gpu",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": "adreno"
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "26.2.7-r1",
+     "upstream": "26.2.7",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gpu-driver-glibc-26.2.7-r1-for-2bb52baec317.tar.gz",
+     "asset": "gpu-driver-glibc-26.2.7-r1-for-2bb52baec317.tar.gz",
+     "sha256": "d5ed8b3a87d69ae0e6ad12c4d137c5d8d03cebc790d681e21ed74f0539545d49",
+     "bytes": 79510487,
+     "installed": 324135094,
+     "bin": [
+      "lgpu-run",
+      "lgpu-info",
+      "lgpu-cc"
+     ],
+     "skill": "usr/share/cccodroid/components/gpu-driver-glibc/skill",
+     "selftest": "lgpu-info",
+     "packages": 29,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 258, shared 8427; skill gpu-driver-glibc installed; selftest exit 0: ===== 总结 ===== Turnip=OK zink-Mesa=未就位; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "gpu-driver-mali": {
+   "name": {
+    "zh": "GPU 驱动（ARM Mali / 天玑）",
+    "en": "GPU driver (ARM Mali / Dimensity)"
+   },
+   "desc": {
+    "zh": "用设备自带的 Mali GPU 驱动：通过 Android 系统 loader 把厂商 Vulkan / GLES 接进 Termux 程序，免 root、只在进程内生效，不动系统分区。可跑 Vulkan 计算与离屏渲染、无显示服务器的 EGL/GLES 离屏渲染。仅适用于 bionic（Termux）程序；不提供 OpenCL，也不支持 glibc 程序。",
+    "en": "Uses the device's own Mali GPU driver: the Android system loader brings the vendor Vulkan / GLES driver into Termux programs. No root, per-process only, nothing on the system partition is touched. Runs Vulkan compute and offscreen rendering, plus EGL/GLES offscreen rendering without a display server. Bionic (Termux) programs only; no OpenCL, and glibc programs are not supported."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "",
+   "category": "gpu",
+   "maintainers": [],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": "mali"
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.0.0-r1",
+     "upstream": "1.0.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/gpu-driver-mali-1.0.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "gpu-driver-mali-1.0.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "0469e1c23c5814e588b62e92bbca6f76e86e11da5139c2884feef5e244f91668",
+     "bytes": 7847,
+     "installed": 0,
+     "bin": [
+      "gpu-run",
+      "gl-run",
+      "mali-info"
+     ],
+     "skill": "usr/share/cccodroid/components/gpu-driver-mali/skill",
+     "selftest": "mali-info",
+     "packages": 0,
+     "baseDeps": [
+      "ca-certificates",
+      "gdbm",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "liblzma",
+      "libsqlite",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "python",
+      "readline",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-10-28",
+      "device": "vivo V2502A / Android 16",
+      "app": "cccodroid 0.3.2",
+      "checks": "维护者决定沿用：devkit-2026.10.28 只加了 Go / Node.js 两个可选模块（整包不放）、升了 16 个底座包，没动可选组件，沿用 f41102448255 上的真机验证。原记录：installed from signed index; placed 7, shared 0; skill gpu-driver-mali installed; selftest exit 0: ===== 总结 ===== Mali=OK Vulkan=1.3.305 GL=Mali-G1-Ultra MC12 render=PASS; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "carriedFromBase": "f41102448255",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "hugo": {
+   "name": {
+    "zh": "Hugo 静态网站",
+    "en": "Hugo static sites"
+   },
+   "desc": {
+    "zh": "用 Hugo 从 Markdown 生成静态网站：新建站点、套主题、本地预览、构建压缩后的 public/ 成品。不需要数据库或后端。",
+    "en": "Build static websites from Markdown with Hugo: create a site, use a theme, preview locally, and generate a minified public/ directory. No database or backend required."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://gohugo.io/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.172.0-r2",
+     "upstream": "0.172.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/hugo-0.172.0-r2-for-2bb52baec317.tar.gz",
+     "asset": "hugo-0.172.0-r2-for-2bb52baec317.tar.gz",
+     "sha256": "7f7dc50a8aeabee8ef1b8865af765228177109b1d14286956c6b793d68516b6e",
+     "bytes": 21721523,
+     "installed": 68825088,
+     "bin": [
+      "hugo"
+     ],
+     "skill": "usr/share/cccodroid/components/hugo/skill",
+     "selftest": "hugo-selftest",
+     "packages": 1,
+     "baseDeps": [
+      "libc++"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "7f7dc50a8aeabee8ef1b8865af765228177109b1d14286956c6b793d68516b6e",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== hugo=OK build=OK fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "inkscape": {
+   "name": {
+    "zh": "Inkscape 1.4（SVG 精修 / 导出）",
+    "en": "Inkscape 1.4 (SVG editing & export)"
+   },
+   "desc": {
+    "zh": "把 SVG 精修成成品：无头导出 PNG / PDF / SVG，支持按尺寸、按 DPI、只导出选中对象；和 diagrams 组件互补 —— graphviz / PlantUML 出结构，Inkscape 调细节、加渐变和文字。没有窗口，命令行驱动。组件带 inkscape-run 包装命令；x11 这版 Inkscape 按 ICU 79 构建而工具包是 78，所以组件自带一份从 Termux 官方 libicu 79.1 包提取的 ICU 库（来源与 SHA256 见 NOTICE），工具包升级到 79 后自动改用底座的。",
+    "en": "Turns SVGs into finished artwork: headless export to PNG / PDF / SVG, by size, by DPI, or selection only. Complements the diagrams component — graphviz / PlantUML for structure, Inkscape for gradients, text and detail. No window, command-line driven. Ships an inkscape-run wrapper; this x11 build of Inkscape is linked against ICU 79 while the toolkit ships ICU 78, so the component bundles ICU 79.1 extracted from the official Termux package (source and SHA256 in NOTICE) and switches back to the toolkit's copy once it catches up."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-or-later",
+   "homepage": "https://inkscape.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.4.4-5-r1",
+     "upstream": "1.4.4-5",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/inkscape-1.4.4-5-r1-for-2bb52baec317.tar.gz",
+     "asset": "inkscape-1.4.4-5-r1-for-2bb52baec317.tar.gz",
+     "sha256": "2ee5e58fbe76169185e81e4432727388dcc08d022d3f08b01805a3683116b319",
+     "bytes": 74020142,
+     "installed": 270300147,
+     "bin": [
+      "inkscape-run"
+     ],
+     "skill": "usr/share/cccodroid/components/inkscape/skill",
+     "selftest": "inkscape-run --selftest",
+     "packages": 58,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "dbus",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdrm",
+      "libevent",
+      "libexpat",
+      "libffi",
+      "libgc",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjasper",
+      "libjpeg-turbo",
+      "libllvm",
+      "liblzma",
+      "liblzo",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libunistring",
+      "libwayland",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "littlecms",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "2ee5e58fbe76169185e81e4432727388dcc08d022d3f08b01805a3683116b319",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== inkscape=OK png=OK pdf=OK 版本=Inkscape 1.4.4 (dcaf3e7d9e, 2026-05-05)",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "iverilog": {
+   "name": {
+    "zh": "Icarus Verilog（Verilog 仿真）",
+    "en": "Icarus Verilog (simulation)"
+   },
+   "desc": {
+    "zh": "Verilog 仿真：编译 RTL 和 testbench、跑仿真、看 $display 输出、导出 VCD 波形并画成时序图。命令行批处理，没有图形界面。",
+    "en": "Verilog simulation: compile RTL with a testbench, run it, read $display output, dump VCD waveforms and render them as timing diagrams. Command-line batch only (no GUI)."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-or-later",
+   "homepage": "https://steveicarus.github.io/iverilog/",
+   "category": "eda",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "13.0-r3",
+     "upstream": "13.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/iverilog-13.0-r3-for-2bb52baec317.tar.gz",
+     "asset": "iverilog-13.0-r3-for-2bb52baec317.tar.gz",
+     "sha256": "2334cc28b65e049274562dba568b34b4c7e55d8cd3718596c611ace570700fde",
+     "bytes": 2407270,
+     "installed": 6160384,
+     "bin": [
+      "iverilog",
+      "vvp",
+      "iverilog-run",
+      "vcd2svg"
+     ],
+     "skill": "usr/share/cccodroid/components/iverilog/skill",
+     "selftest": "iverilog-run --selftest && vcd2svg --selftest",
+     "packages": 1,
+     "baseDeps": [
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "ncurses",
+      "readline",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 54, shared 0; skill iverilog installed; selftest exit 0: ===== 总结 ===== 全部通过; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "kicad": {
+   "name": {
+    "zh": "KiCad 9.0（kicad-cli：PCB → Gerber / 钻孔 / SVG / DRC）",
+    "en": "KiCad 9.0 (kicad-cli: PCB to Gerber / drill / SVG / DRC)"
+   },
+   "desc": {
+    "zh": "把 .kicad_pcb / .kicad_sch 工程变成工厂文件：Gerber、Excellon 钻孔、SVG/PDF/DXF 图纸、STEP 装配、网表、BOM，也能跑 ERC/DRC。全部走 kicad-cli，无头、不需要图形界面。AI 可以直接手写板子文件让 kicad-cli 出图，或检查现成工程的设计规则。Termux 官方仓库没有 KiCad，这是 Debian trixie 的 kicad 9.0.2 无头运行：首次运行从 Debian 官方仓库取 264 个包（下载约 181 MB，解开约 817 MB，逐个核对 SHA256）装到应用私有目录，glibc 用工具包自带的。只装主程序和依赖，不带体积巨大的符号库 / 封装库 / 3D 模型库（需要时另下，技能文档里写了怎么指）。包装脚本处理了 KiCad 用 /proc/self/exe 找 kiface 的问题，并把它编译死的 /usr/share/kicad 数据目录指到 debroot。",
+    "en": "Turn .kicad_pcb / .kicad_sch projects into fabrication files: Gerber, Excellon drill, SVG/PDF/DXF plots, STEP assemblies, netlists and BOMs, plus ERC/DRC. Everything runs through kicad-cli, headless, with no GUI. The AI can hand-write a board file and have kicad-cli plot it, or check an existing project against design rules. KiCad is not in the official Termux repository, so this is a headless run of Debian trixie's kicad 9.0.2: on first use it fetches 264 packages from the official Debian archive (about 181 MB download / 817 MB unpacked, each verified against its SHA256) into the app's private storage, using the toolkit's glibc. Only the main program and its dependencies are installed — not the bulky symbol / footprint / 3D-model libraries (the skill explains how to point at them if needed). The wrapper works around KiCad finding kifaces via /proc/self/exe and redirects its compiled-in /usr/share/kicad data directory into the private root."
+   },
+   "kind": "glibc",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://www.kicad.org",
+   "category": "eda",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "9.0.2-r1",
+     "upstream": "9.0.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/kicad-9.0.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "kicad-9.0.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "af59c9c0fd04be5b8e601b16fb2395ef0537d6b2d267cfbc20f18afa293b3867",
+     "bytes": 31407,
+     "installed": 0,
+     "bin": [
+      "kicad-cli"
+     ],
+     "skill": "usr/share/cccodroid/components/kicad/skill",
+     "selftest": "kicad-cli --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 4, shared 2; skill kicad installed; selftest exit 0: ===== 总结 ===== kicad-cli=OK gerber=OK drill=OK 版本=9.0.2; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "kiwix": {
+   "name": {
+    "zh": "Kiwix（离线 ZIM 知识库）",
+    "en": "Kiwix (offline ZIM knowledge bases)"
+   },
+   "desc": {
+    "zh": "离线 ZIM 知识库工具：kiwix-serve 在设备上提供阅读服务，kiwix-manage 管理库文件，kiwix-search 做全文检索；另带一个默认只监听 127.0.0.1 的 kiwix-serve-local。ZIM 文件由用户自己下载。",
+    "en": "Tools for offline ZIM knowledge bases: kiwix-serve serves them on the device, kiwix-manage manages the library and kiwix-search does full-text search, plus kiwix-serve-local which listens on 127.0.0.1 by default. ZIM files are downloaded by the user."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0",
+   "homepage": "https://github.com/kiwix/kiwix-tools",
+   "category": "other",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.8.2-r2",
+     "upstream": "3.8.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/kiwix-3.8.2-r2-for-2bb52baec317.tar.gz",
+     "asset": "kiwix-3.8.2-r2-for-2bb52baec317.tar.gz",
+     "sha256": "9f180b82e3ebc791c9381e7168855713a1e5c0639f7fee883ba1d0cf6d8b2ca0",
+     "bytes": 6310962,
+     "installed": 19132416,
+     "bin": [
+      "kiwix-serve",
+      "kiwix-serve-local",
+      "kiwix-manage",
+      "kiwix-search"
+     ],
+     "skill": "usr/share/cccodroid/components/kiwix/skill",
+     "selftest": "kiwix-selftest",
+     "packages": 14,
+     "baseDeps": [
+      "ca-certificates",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libc++",
+      "libcurl",
+      "libevent",
+      "libffi",
+      "libgmp",
+      "libiconv",
+      "libicu",
+      "liblzma",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libssh2",
+      "libunistring",
+      "openssl",
+      "resolv-conf",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-24",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "9f180b82e3ebc791c9381e7168855713a1e5c0639f7fee883ba1d0cf6d8b2ca0",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== kiwix-serve=3.8.2 kiwix-manage=3.8.2 kiwix-search=OK",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "latex": {
+   "name": {
+    "zh": "LaTeX 编译（Tectonic）",
+    "en": "LaTeX (Tectonic)"
+   },
+   "desc": {
+    "zh": "用 Tectonic 把 .tex 编译成 PDF：自带 XeTeX 引擎，支持 ctex / xeCJK 中文和 beamer 幻灯片。首次编译会按需从官方资源站下载 TeX 资源包并缓存，之后可以离线使用。",
+    "en": "Compile .tex to PDF with Tectonic, an XeTeX engine with ctex/xeCJK Chinese support and beamer slides. The first compile downloads TeX resource files from the official bundle server and caches them; later compiles work offline."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://tectonic-typesetting.github.io/",
+   "category": "office",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.17.0-r1",
+     "upstream": "0.17.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/latex-0.17.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "latex-0.17.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "7f860dcfad313ac3b71bfe9b2778b8339c1fd6fdb3220c027a86edf5997c3ed7",
+     "bytes": 6626970,
+     "installed": 17117184,
+     "bin": [
+      "tectonic"
+     ],
+     "skill": "usr/share/cccodroid/components/latex/skill",
+     "selftest": "latex-selftest",
+     "packages": 1,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "gdbm",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "liblzma",
+      "liblzo",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxrender",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "7f860dcfad313ac3b71bfe9b2778b8339c1fd6fdb3220c027a86edf5997c3ed7",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== tectonic=OK offline=skip fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "libreoffice": {
+   "name": {
+    "zh": "LibreOffice（无头）",
+    "en": "LibreOffice (headless)"
+   },
+   "desc": {
+    "zh": "LibreOffice 无头模式：把 Office 文档（docx / xlsx / pptx / odt / ods / fodt…）转成 PDF 或别的格式。没有图形界面，只能命令行转换。",
+    "en": "Headless LibreOffice: converts Office documents (docx / xlsx / pptx / odt / ods / fodt …) to PDF and other formats. No GUI, command line conversion only."
+   },
+   "kind": "termux",
+   "license": "MPL-2.0 AND LGPL-3.0",
+   "homepage": "https://www.libreoffice.org",
+   "category": "office",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "26.8.3.1-2-r3",
+     "upstream": "26.8.3.1-2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/libreoffice-26.8.3.1-2-r3-for-2bb52baec317.tar.gz",
+     "asset": "libreoffice-26.8.3.1-2-r3-for-2bb52baec317.tar.gz",
+     "sha256": "2180127a981127188ff82ae824e61d54fd99a603f9ea5850a347e74c8311928c",
+     "bytes": 224852697,
+     "installed": 531325939,
+     "bin": [
+      "office-convert"
+     ],
+     "skill": "usr/share/cccodroid/components/libreoffice/skill",
+     "selftest": "office-convert --selftest",
+     "packages": 75,
+     "baseDeps": [
+      "abseil-cpp",
+      "brotli",
+      "ca-certificates",
+      "curl",
+      "dbus",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdrm",
+      "libevent",
+      "libexpat",
+      "libffi",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "libllvm",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libunistring",
+      "libwayland",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "littlecms",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "sqlite",
+      "ttf-dejavu",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "which",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "2180127a981127188ff82ae824e61d54fd99a603f9ea5850a347e74c8311928c",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== 转换=OK 输出=PDF 中文=缺字体",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "lilypond": {
+   "name": {
+    "zh": "LilyPond（制谱/作曲）",
+    "en": "LilyPond (music engraving)"
+   },
+   "desc": {
+    "zh": "用文本写乐谱：一段 .ly 代码排版成出版级的 PDF 乐谱，也能出 PNG / SVG / MIDI。多声部、歌词、和弦指法图、鼓谱、早期音乐记谱都支持。没有图形界面，也不需要 —— 乐谱就是纯文本，改一个音符重排一次；成品 PDF 在应用内查看器里就能看。带 lilypond-book（嵌进 LaTeX/HTML 文档）、musicxml2ly / midi2ly / abc2ly（把别的格式转成 .ly）、convert-ly（旧版本语法升级）。",
+    "en": "Music notation from plain text: a .ly file is engraved into a publication-grade PDF, or PNG / SVG / MIDI. Multiple voices, lyrics, chord diagrams, drum notation and early music are supported. No GUI, and none is needed — the score is plain text, so you edit a note and re-engrave; the PDF opens in the app's viewer. Includes lilypond-book (embed scores in LaTeX/HTML), musicxml2ly / midi2ly / abc2ly (import other formats into .ly) and convert-ly (upgrade older syntax)."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://lilypond.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.26.0-r3",
+     "upstream": "2.26.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/lilypond-2.26.0-r3-for-2bb52baec317.tar.gz",
+     "asset": "lilypond-2.26.0-r3-for-2bb52baec317.tar.gz",
+     "sha256": "f7a39d7541b9754f171087c02252141d6fb89b9b2dfa86b6e153aef5ef678901",
+     "bytes": 6166210,
+     "installed": 17686528,
+     "bin": [
+      "lilypond",
+      "lilypond-run",
+      "lilypond-book",
+      "musicxml2ly",
+      "midi2ly",
+      "abc2ly",
+      "convert-ly"
+     ],
+     "skill": "usr/share/cccodroid/components/lilypond/skill",
+     "selftest": "lilypond-run --selftest",
+     "packages": 2,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "ghostscript",
+      "giflib",
+      "glib",
+      "guile",
+      "harfbuzz",
+      "jbig2dec",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libgc",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libidn",
+      "libjpeg-turbo",
+      "liblzma",
+      "liblzo",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libtiff",
+      "libunistring",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxrender",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 363, shared 0; skill lilypond installed; selftest exit 0: ===== 总结 ===== 排版=OK 输出=PDF+MIDI 版本=2.26.0; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "llama-cpp": {
+   "name": {
+    "zh": "llama.cpp（本地大模型推理）",
+    "en": "llama.cpp (local LLM inference)"
+   },
+   "desc": {
+    "zh": "本地跑大语言模型：命令行推理、量 tokens/s、起 OpenAI 兼容的本地 API 服务。CPU 和 Vulkan 两个后端。模型不随组件走，要自己下。",
+    "en": "Run LLMs locally: command-line inference, tokens/s, and an OpenAI-compatible local API server. CPU and Vulkan backends. Models are not bundled — bring your own GGUF."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://github.com/ggml-org/llama.cpp",
+   "category": "ai",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "models": [
+    {
+     "fam": "Qwen3",
+     "params": 0.6,
+     "repo": "bartowski/Qwen_Qwen3-0.6B-GGUF",
+     "file": "Qwen_Qwen3-0.6B-Q4_K_M.gguf",
+     "bytes": 484220320,
+     "sha256": "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14",
+     "tag": "think"
+    },
+    {
+     "fam": "Qwen3",
+     "params": 1.7,
+     "repo": "bartowski/Qwen_Qwen3-1.7B-GGUF",
+     "file": "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+     "bytes": 1282439584,
+     "sha256": "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb",
+     "tag": "think"
+    },
+    {
+     "fam": "Qwen3",
+     "params": 4,
+     "repo": "Qwen/Qwen3-4B-GGUF",
+     "file": "Qwen3-4B-Q4_K_M.gguf",
+     "bytes": 2497280256,
+     "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+     "tag": "think",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen3",
+     "params": 8.2,
+     "repo": "Qwen/Qwen3-8B-GGUF",
+     "file": "Qwen3-8B-Q4_K_M.gguf",
+     "bytes": 5027783488,
+     "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+     "tag": "think",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen3",
+     "params": 14.8,
+     "repo": "Qwen/Qwen3-14B-GGUF",
+     "file": "Qwen3-14B-Q4_K_M.gguf",
+     "bytes": 9001752960,
+     "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
+     "tag": "think",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen2.5",
+     "params": 0.5,
+     "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+     "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+     "bytes": 491400032,
+     "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen2.5",
+     "params": 1.5,
+     "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+     "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+     "bytes": 1117320736,
+     "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen2.5",
+     "params": 3.1,
+     "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+     "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+     "bytes": 2104932768,
+     "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+     "ms": 1
+    },
+    {
+     "fam": "Qwen2.5",
+     "params": 7.6,
+     "repo": "bartowski/Qwen2.5-7B-Instruct-GGUF",
+     "file": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+     "bytes": 4683074240,
+     "sha256": "65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423"
+    },
+    {
+     "fam": "Qwen2.5",
+     "params": 14.8,
+     "repo": "bartowski/Qwen2.5-14B-Instruct-GGUF",
+     "file": "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+     "bytes": 8988110976,
+     "sha256": "e47ad95dad6ff848b431053b375adb5d39321290ea2c638682577dafca87c008"
+    },
+    {
+     "fam": "Qwen2.5 Coder",
+     "params": 1.5,
+     "repo": "bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+     "file": "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+     "bytes": 986048800,
+     "sha256": "f530705d447660a4336c329981af164b471b60b974b1d808d57e8ec9fe23b239",
+     "tag": "code"
+    },
+    {
+     "fam": "Qwen2.5 Coder",
+     "params": 7.6,
+     "repo": "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+     "file": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+     "bytes": 4683074336,
+     "sha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+     "tag": "code"
+    },
+    {
+     "fam": "DeepSeek-R1 Distill",
+     "params": 1.8,
+     "repo": "bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF",
+     "file": "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+     "bytes": 1117320800,
+     "sha256": "1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f",
+     "tag": "think"
+    },
+    {
+     "fam": "DeepSeek-R1 Distill",
+     "params": 7.6,
+     "repo": "bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF",
+     "file": "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf",
+     "bytes": 4683073504,
+     "sha256": "731ece8d06dc7eda6f6572997feb9ee1258db0784827e642909d9b565641937b",
+     "tag": "think"
+    },
+    {
+     "fam": "Llama 3",
+     "params": 1.2,
+     "repo": "bartowski/Llama-3.2-1B-Instruct-GGUF",
+     "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+     "bytes": 807694464,
+     "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83"
+    },
+    {
+     "fam": "Llama 3",
+     "params": 3.2,
+     "repo": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+     "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+     "bytes": 2019377696,
+     "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
+    },
+    {
+     "fam": "Llama 3",
+     "params": 8,
+     "repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+     "file": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+     "bytes": 4920739232,
+     "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c"
+    },
+    {
+     "fam": "Gemma 3",
+     "params": 1,
+     "repo": "bartowski/google_gemma-3-1b-it-GGUF",
+     "file": "google_gemma-3-1b-it-Q4_K_M.gguf",
+     "bytes": 806058496,
+     "sha256": "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d"
+    },
+    {
+     "fam": "Gemma 3",
+     "params": 4,
+     "repo": "bartowski/google_gemma-3-4b-it-GGUF",
+     "file": "google_gemma-3-4b-it-Q4_K_M.gguf",
+     "bytes": 2489758112,
+     "sha256": "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94"
+    },
+    {
+     "fam": "Gemma 3",
+     "params": 12,
+     "repo": "bartowski/google_gemma-3-12b-it-GGUF",
+     "file": "google_gemma-3-12b-it-Q4_K_M.gguf",
+     "bytes": 7300575264,
+     "sha256": "fc57f67efa46d711c346e587cbef7d049e95f3df8db2eb2271153343ef0acc7b"
+    },
+    {
+     "fam": "Phi-4",
+     "params": 3.8,
+     "repo": "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+     "file": "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+     "bytes": 2491874688,
+     "sha256": "01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2"
+    },
+    {
+     "fam": "Phi-4",
+     "params": 14.7,
+     "repo": "bartowski/phi-4-GGUF",
+     "file": "phi-4-Q4_K_M.gguf",
+     "bytes": 9053114816,
+     "sha256": "009aba717c09d4a35890c7d35eb59d54e1dba884c7c526e7197d9c13ab5911d9"
+    },
+    {
+     "fam": "Mistral",
+     "params": 7.2,
+     "repo": "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
+     "file": "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+     "bytes": 4372812000,
+     "sha256": "1270d22c0fbb3d092fb725d4d96c457b7b687a5f5a715abe1e818da303e562b6"
+    },
+    {
+     "fam": "GLM-4",
+     "params": 9.4,
+     "repo": "bartowski/THUDM_GLM-4-9B-0414-GGUF",
+     "file": "THUDM_GLM-4-9B-0414-Q4_K_M.gguf",
+     "bytes": 6166574464,
+     "sha256": "2b95f0b88eca423bfb874c4f8e7b9574ec76acab2befd272076e8a8dce31216a"
+    },
+    {
+     "fam": "Granite",
+     "params": 2.5,
+     "repo": "bartowski/ibm-granite_granite-3.3-2b-instruct-GGUF",
+     "file": "ibm-granite_granite-3.3-2b-instruct-Q4_K_M.gguf",
+     "bytes": 1545303616,
+     "sha256": "555b91485955bc96eb445b57dd4bbf8809aa7d8cce7c313f4f8bc5b2340896b4"
+    },
+    {
+     "fam": "SmolLM2",
+     "params": 1.7,
+     "repo": "bartowski/SmolLM2-1.7B-Instruct-GGUF",
+     "file": "SmolLM2-1.7B-Instruct-Q4_K_M.gguf",
+     "bytes": 1055609824,
+     "sha256": "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7"
+    }
+   ],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.1.1-2-r3",
+     "upstream": "1.1.1-2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/llama-cpp-1.1.1-2-r3-for-2bb52baec317.tar.gz",
+     "asset": "llama-cpp-1.1.1-2-r3-for-2bb52baec317.tar.gz",
+     "sha256": "02f433bf59d615067c909db78c9ca9a65263b1977a77a51b4ae2441e8439831f",
+     "bytes": 19252369,
+     "installed": 50499584,
+     "bin": [
+      "llama-cli",
+      "llama-server",
+      "llama-bench",
+      "llama-run"
+     ],
+     "skill": "usr/share/cccodroid/components/llama-cpp/skill",
+     "selftest": "llama-run --selftest",
+     "packages": 2,
+     "baseDeps": [
+      "ca-certificates",
+      "libandroid-spawn",
+      "libc++",
+      "libcurl",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libssh2",
+      "openssl",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "02f433bf59d615067c909db78c9ca9a65263b1977a77a51b4ae2441e8439831f",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== 全部通过",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "lmms": {
+   "name": {
+    "zh": "LMMS 1.2.2（写 .mmp 工程 → 渲染 WAV）",
+    "en": "LMMS 1.2.2 (.mmp project to WAV)"
+   },
+   "desc": {
+    "zh": "把一首曲子写成 XML 工程（.mmp），用 LMMS 的合成器、采样器、鼓机和效果器渲染成 WAV/OGG/MP3。工程里可以放 TripleOscillator/Monstro 等内置乐器、AudioFileProcessor 采样、自动化包络和 FX 链；命令行渲染不需要图形界面。Termux 官方仓库没有 LMMS，这是 Debian trixie 的 lmms 1.2.2 无头运行：首次运行从 Debian 官方仓库取 183 个包（下载约 109 MB，解开约 417 MB，逐个核对 SHA256）装到应用私有目录，glibc 用工具包自带的。包装脚本把 Debian 的多架构插件目录指给 LMMS（不指的话乐器一个都加载不了，渲染出来全是静音），Qt 走 offscreen，不需要屏幕。",
+    "en": "Write a piece as an XML project (.mmp) and render it to WAV/OGG/MP3 with LMMS's synths, samplers, drum machine and effects. Projects can use built-in instruments such as TripleOscillator/Monstro, AudioFileProcessor samples, automation envelopes and FX chains; command-line rendering needs no GUI. LMMS is not in the official Termux repository, so this is a headless run of Debian trixie's lmms 1.2.2: on first use it fetches 183 packages from the official Debian archive (about 109 MB download / 417 MB unpacked, each verified against its SHA256) into the app's private storage, using the toolkit's glibc. The wrapper points LMMS at Debian's multiarch plugin directory (without it no instrument plugin loads and every render comes out silent) and runs Qt offscreen — no screen required."
+   },
+   "kind": "glibc",
+   "license": "GPL-2.0-or-later",
+   "homepage": "https://lmms.io",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.2.2-r1",
+     "upstream": "1.2.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/lmms-1.2.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "lmms-1.2.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "a1f95bad48751823130c44f0d60210e7130d6ce686334285430f0f4ff1e3fa3f",
+     "bytes": 26063,
+     "installed": 0,
+     "bin": [
+      "lmms"
+     ],
+     "skill": "usr/share/cccodroid/components/lmms/skill",
+     "selftest": "lmms --selftest",
+     "packages": 0,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 4, shared 2; skill lmms installed; selftest exit 0: ===== 总结 ===== lmms=OK wav=OK 版本=LMMS 1.2.2; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "lua": {
+   "name": {
+    "zh": "Lua 与 LuaJIT",
+    "en": "Lua & LuaJIT"
+   },
+   "desc": {
+    "zh": "轻量脚本语言 Lua 5.4（含字节码编译器 luac5.4）与高性能即时编译运行时 LuaJIT。",
+    "en": "Lightweight scripting language Lua 5.4 (with bytecode compiler luac5.4) and high-performance LuaJIT runtime."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://www.lua.org/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "5.4.9-r1",
+     "upstream": "5.4.9",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/lua-5.4.9-r1-for-2bb52baec317.tar.gz",
+     "asset": "lua-5.4.9-r1-for-2bb52baec317.tar.gz",
+     "sha256": "c4fbf93200e6498023163945d7b8148e922fc86df3f1abd3656348c6aa9e756a",
+     "bytes": 1093763,
+     "installed": 2428928,
+     "bin": [
+      "lua5.4",
+      "luac5.4",
+      "luajit"
+     ],
+     "skill": "usr/share/cccodroid/components/lua/skill",
+     "selftest": "lua5.4 -e 'assert(6*7==42); print(\"lua=\".._VERSION)' && luajit -e 'assert(6*7==42); print(\"luajit=\"..jit.version)'",
+     "packages": 2,
+     "baseDeps": [],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "c4fbf93200e6498023163945d7b8148e922fc86df3f1abd3656348c6aa9e756a",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: luajit=LuaJIT 2.1.1795119671",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "math-min": {
+   "name": {
+    "zh": "数学小工具（计算/数论/单位/作图）",
+    "en": "Math toolbox (calculate/number theory/units/plot)"
+   },
+   "desc": {
+    "zh": "四个常用的命令行数学工具：qalc 做带单位的精确计算和换算，PARI/GP 做数论与代数计算，units 做单位换算，gnuplot 无头出图（PNG/SVG）。适合手边算题、验证公式、做课程或文档里的图。",
+    "en": "Four command-line math tools: qalc for exact calculation with units, PARI/GP for number theory and algebra, units for unit conversion, and gnuplot for headless plots (PNG/SVG). Useful for quick calculations, checking formulas, and making figures for notes or documents."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-or-later AND GPL-3.0-or-later AND gnuplot",
+   "homepage": "https://qalculate.github.io/",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "5.13.2-r1",
+     "upstream": "5.13.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/math-min-5.13.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "math-min-5.13.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "4d0a354f4523c7d112be868667428c17587e609d04a56b80017761d33dfa3afe",
+     "bytes": 10798904,
+     "installed": 29036544,
+     "bin": [
+      "qalc",
+      "gp",
+      "units",
+      "gnuplot"
+     ],
+     "skill": "usr/share/cccodroid/components/math-min/skill",
+     "selftest": "math-min-selftest",
+     "packages": 4,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "gzip",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdav1d",
+      "libde265",
+      "libexpat",
+      "libffi",
+      "libgd",
+      "libgmp",
+      "libgraphite",
+      "libheif",
+      "libiconv",
+      "libjpeg-turbo",
+      "liblzma",
+      "liblzo",
+      "libmpfr",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "svt-av1",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-24",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "4d0a354f4523c7d112be868667428c17587e609d04a56b80017761d33dfa3afe",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== qalc=OK pari=OK units=OK gnuplot=OK png=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "melt": {
+   "name": {
+    "zh": "MLT / melt 7.42（.mlt XML → 视频）",
+    "en": "MLT / melt 7.42 (.mlt XML to video)"
+   },
+   "desc": {
+    "zh": "AI 写 .mlt XML 工程，melt 渲染成 MP4/WebM/WAV：多轨、图片序列、文字、转场、滤镜、关键帧，底层是 Kdenlive 同款 MLT 引擎（不带 KDE 全家）。适合把一组图片/视频片段/字幕合成成片，或用 qimage/qtext 做程序化动画。组件带 melt-run 包装命令；x11 这版 MLT/Qt 按 ICU 79 构建而工具包是 78，所以组件自带一份从 Termux 官方 libicu 79.1 包提取的 ICU 库（来源与 SHA256 见 NOTICE）；Qt 模块要求 X11，包装命令自动起一个 Xvfb，渲染完关掉。",
+    "en": "The AI writes an .mlt XML project and melt renders it to MP4/WebM/WAV: multiple tracks, image sequences, text, transitions, filters and keyframes on the same MLT engine Kdenlive uses (without the KDE stack). Good for assembling clips, stills and titles into a finished video, or for procedural animation with qimage/qtext. Ships a melt-run wrapper; this x11 build of MLT/Qt is linked against ICU 79 while the toolkit ships ICU 78, so the component bundles ICU 79.1 extracted from the official Termux package (source and SHA256 in NOTICE), and starts a temporary Xvfb because the Qt modules need X11 — shut down after rendering."
+   },
+   "kind": "termux",
+   "license": "LGPL-2.1-or-later",
+   "homepage": "https://www.mltframework.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "7.42.0-r1",
+     "upstream": "7.42.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/melt-7.42.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "melt-7.42.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "c29b9a0352be2d96cded1266d3bb5df20b2e4794f3375bda79fa2b8e13dafaea",
+     "bytes": 124754975,
+     "installed": 473420787,
+     "bin": [
+      "melt",
+      "melt-run"
+     ],
+     "skill": "usr/share/cccodroid/components/melt/skill",
+     "selftest": "melt-run --selftest",
+     "packages": 78,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "dbus",
+      "ffmpeg",
+      "fftw",
+      "file",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "game-music-emu",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "glslang",
+      "harfbuzz",
+      "highway",
+      "krb5",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libaom",
+      "libass",
+      "libbluray",
+      "libbs2b",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libdb",
+      "libdrm",
+      "libdvdnav",
+      "libdvdread",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libmagic",
+      "libmp3lame",
+      "libmpg123",
+      "libmysofa",
+      "libogg",
+      "libopencore-amr",
+      "libopenmpt",
+      "libopus",
+      "libpixman",
+      "libplacebo",
+      "libpng",
+      "librav1e",
+      "libresolv-wrapper",
+      "libsamplerate",
+      "libsndfile",
+      "libsodium",
+      "libsoxr",
+      "libsqlite",
+      "libsrt",
+      "libssh",
+      "libtheora",
+      "libtiff",
+      "libudfread",
+      "libunistring",
+      "libv4l",
+      "libvidstab",
+      "libvmaf",
+      "libvo-amrwbenc",
+      "libvorbis",
+      "libvpx",
+      "libwayland",
+      "libwebp",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "libzimg",
+      "libzmq",
+      "littlecms",
+      "make",
+      "mesa",
+      "mesa-vulkan-icd-swrast",
+      "ncurses",
+      "ncurses-ui-libs",
+      "ocl-icd",
+      "openssl",
+      "pango",
+      "pcre2",
+      "pulseaudio",
+      "python",
+      "python-pip",
+      "readline",
+      "resolv-conf",
+      "rubberband",
+      "speexdsp",
+      "svt-av1",
+      "ttf-dejavu",
+      "vulkan-icd",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "which",
+      "xorg-util-macros",
+      "xorgproto",
+      "xvidcore",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "device",
+      "date": "2026-11-22",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.15",
+      "checks": "installed from signed index; placed 11533, shared 7543; skill melt installed; selftest exit 0: ===== 总结 ===== melt=OK qimage=OK mp4=OK 版本=7.42.0; removed cleanly; devkit base unchanged",
+      "by": "greyoak111"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "minecraft-server": {
+   "name": {
+    "zh": "Minecraft 服务端（Paper）",
+    "en": "Minecraft server (Paper)"
+   },
+   "desc": {
+    "zh": "在手机上原生开 Minecraft Java 版服务器：Paper 1.21.11-132 跑在底座 Java 21 上，默认只监听 127.0.0.1；带控制台、白名单、世界备份和优雅停止。首次启动会从 Mojang 官方下载服务端并打补丁（约 54 MB，5–15 分钟），EULA 必须由用户自己接受。",
+    "en": "Run a native Minecraft Java server on the phone: Paper 1.21.11-132 on the base Java 21, loopback-only by default, with console, whitelist, world backups and graceful shutdown. The first start downloads the Mojang server and patches it (about 54 MB, 5–15 minutes); the user must accept the Minecraft EULA themselves."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0",
+   "homepage": "https://papermc.io/downloads/paper",
+   "category": "other",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.21.11-132-r1",
+     "upstream": "1.21.11-132",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/minecraft-server-1.21.11-132-r1-for-2bb52baec317.tar.gz",
+     "asset": "minecraft-server-1.21.11-132-r1-for-2bb52baec317.tar.gz",
+     "sha256": "254a6987e60751fb8b81f9ad0a0d4f514b09d59111e52f442f6f45889a491514",
+     "bytes": 54763450,
+     "installed": 54846016,
+     "bin": [
+      "minecraft-server"
+     ],
+     "skill": "usr/share/cccodroid/components/minecraft-server/skill",
+     "selftest": "minecraft-server selftest",
+     "packages": 1,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "alsa-plugins",
+      "ca-certificates",
+      "ca-certificates-java",
+      "dbus",
+      "gdbm",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "liblzma",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libsndfile",
+      "libsoxr",
+      "libsqlite",
+      "libvorbis",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjdk-21",
+      "openssl",
+      "pulseaudio",
+      "python",
+      "readline",
+      "speexdsp",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "254a6987e60751fb8b81f9ad0a0d4f514b09d59111e52f442f6f45889a491514",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== java=OK paper=OK paperclip=OK properties=OK",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "ml-tflite": {
+   "name": {
+    "zh": "TensorFlow Lite 推理",
+    "en": "TensorFlow Lite inference"
+   },
+   "desc": {
+    "zh": "在本机运行 TensorFlow Lite 模型：python-tflite-runtime 加载 .tflite 做 CPU 推理。自带 numpy，不依赖其他组件；另带一个 544 字节的 Apache-2.0 测试模型，用来离线验证运行时。用户自己的模型按需放到手机上。",
+    "en": "Run TensorFlow Lite models on the device: python-tflite-runtime loads .tflite files for CPU inference. numpy is bundled, so it has no component dependencies; a 544-byte Apache-2.0 test model is bundled to verify the runtime offline. User models are supplied separately."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0",
+   "homepage": "https://www.tensorflow.org/lite",
+   "category": "ai",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.22.0-r1",
+     "upstream": "2.22.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/ml-tflite-2.22.0-r1-for-2bb52baec317.tar.gz",
+     "asset": "ml-tflite-2.22.0-r1-for-2bb52baec317.tar.gz",
+     "sha256": "6d28e6f6a97aecde4d358567025d92ee0804dd88978bf314eae75c2c55293148",
+     "bytes": 13114926,
+     "installed": 40993312,
+     "bin": [
+      "ml-tflite"
+     ],
+     "skill": "usr/share/cccodroid/components/ml-tflite/skill",
+     "selftest": "ml-tflite selftest",
+     "packages": 4,
+     "baseDeps": [
+      "ca-certificates",
+      "gdbm",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "liblzma",
+      "libsqlite",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "python",
+      "python-pip",
+      "readline",
+      "zlib",
+      "zstd"
+     ],
+     "verified": null,
+     "compat": true
+    }
+   ]
+  },
+  "musescore": {
+   "name": {
+    "zh": "MuseScore 4.7（制谱 / MusicXML → PDF · PNG · MIDI）",
+    "en": "MuseScore 4.7 (music notation to PDF / PNG / MIDI)"
+   },
+   "desc": {
+    "zh": "所见即所得的制谱软件，无头跑：AI 写 MusicXML 或 MuseScore 的 .mscx 文本工程，MuseScore 排版成 PDF / PNG / SVG，也能导出 MIDI 给 music 组件渲染成音频。和 lilypond 互补 —— LilyPond 是纯文本雕刻，MuseScore 是 GUI 制谱器的渲染引擎，对 MusicXML 的兼容和版式更接近商业软件。组件带 musescore-run 包装命令；x11 这版 MuseScore/Qt 按 ICU 79 构建而工具包是 78，所以组件自带一份从 Termux 官方 libicu 79.1 包提取的 ICU 库（来源与 SHA256 见 NOTICE）；导出时自动起一个 Xvfb 显示，导完关掉，不需要用户有屏幕。",
+    "en": "A WYSIWYG notation editor, run headless: the AI writes MusicXML or MuseScore's plain-text .mscx project, and MuseScore engraves PDF / PNG / SVG and exports MIDI for the music component to render to audio. Complements lilypond — LilyPond is pure-text engraving, MuseScore is the rendering engine of a GUI notation app, with MusicXML compatibility and layout closer to commercial software. Ships a musescore-run wrapper; this x11 build of MuseScore/Qt is linked against ICU 79 while the toolkit ships ICU 78, so the component bundles ICU 79.1 extracted from the official Termux package (source and SHA256 in NOTICE), and starts a temporary Xvfb display for the export, shutting it down afterwards — no screen required."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://musescore.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "4.7.8-r1",
+     "upstream": "4.7.8",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/musescore-4.7.8-r1-for-2bb52baec317.tar.gz",
+     "asset": "musescore-4.7.8-r1-for-2bb52baec317.tar.gz",
+     "sha256": "221f9b3b0f69c7813713fa6713e5965d7714a57dc98c2ee6569c24671ca05f11",
+     "bytes": 145924175,
+     "installed": 503829491,
+     "bin": [
+      "musescore-run"
+     ],
+     "skill": "usr/share/cccodroid/components/musescore/skill",
+     "selftest": "musescore-run --selftest",
+     "packages": 41,
+     "baseDeps": [
+      "alsa-lib",
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "file",
+      "fontconfig",
+      "freetype",
+      "gdbm",
+      "glib",
+      "harfbuzz",
+      "krb5",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdb",
+      "libdrm",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "libllvm",
+      "liblzma",
+      "liblzo",
+      "libmagic",
+      "libmp3lame",
+      "libmpg123",
+      "libogg",
+      "libopus",
+      "libpixman",
+      "libpng",
+      "libresolv-wrapper",
+      "libsndfile",
+      "libsqlite",
+      "libvorbis",
+      "libwayland",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "make",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "which",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": null,
+     "compat": true
+    }
+   ]
+  },
+  "music": {
+   "name": {
+    "zh": "音乐生产工作流（MIDI → 音频 · 合成 · 后期）",
+    "en": "Music production toolchain (MIDI to audio, synthesis, mastering)"
+   },
+   "desc": {
+    "zh": "把「写出来的音乐」变成「能听的音频」，并反过来让 AI 看懂自己的成品。四件事：① fluidsynth 把 MIDI 按内置的 GeneralUser GS 音色库（GM，128 种乐器 + 鼓组）渲染成 WAV；② SuperCollider 从零合成音色、写算法作曲（NRT 离线渲染，不占声卡、不实时）；③ sox 做后期 —— 裁剪、拼接、淡入淡出、归一化、变速、转 mp3/ogg；④ aubio 做分析 —— 基频、节拍、音符起始点，用来核对成品是不是跑调了、节奏对不对。全部无头、命令行驱动，不需要图形界面，也不需要声卡。配合 lilypond 组件就是完整链路：.ly 乐谱 → PDF + MIDI → 音频 → 后期。",
+    "en": "Turns written music into audio you can listen to — and lets the model inspect its own output. Four things: (1) fluidsynth renders MIDI to WAV through the bundled GeneralUser GS bank (GM, 128 instruments plus drum kits); (2) SuperCollider synthesises sounds from scratch and writes algorithmic pieces (NRT offline rendering — no sound card, no realtime); (3) sox does the mastering pass: trim, join, fades, normalise, time-stretch, encode to mp3/ogg; (4) aubio analyses — pitch, beats and onsets, to check the result is in tune and in time. Everything is headless and command-line driven. Together with the lilypond component this is the full chain: .ly score to PDF + MIDI, then to audio, then mastered."
+   },
+   "kind": "termux",
+   "license": "LGPL-2.1-or-later AND GPL-3.0-or-later AND GPL-2.0-only AND LicenseRef-GeneralUser-GS-2.0",
+   "homepage": "https://www.fluidsynth.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.6.3-r3",
+     "upstream": "2.6.3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/music-2.6.3-r3-for-2bb52baec317.tar.gz",
+     "asset": "music-2.6.3-r3-for-2bb52baec317.tar.gz",
+     "sha256": "1ec8faa50fc65ce1e54a95a4572e70ed835b5b1abd5a028c4bbe01d506324aca",
+     "bytes": 41726235,
+     "installed": 68817073,
+     "bin": [
+      "music",
+      "fluidsynth",
+      "sclang",
+      "scsynth",
+      "sox",
+      "aubiopitch",
+      "aubioonset",
+      "aubiotrack",
+      "aubionotes"
+     ],
+     "skill": "usr/share/cccodroid/components/music/skill",
+     "selftest": "music --selftest",
+     "packages": 17,
+     "baseDeps": [
+      "abseil-cpp",
+      "alsa-lib",
+      "brotli",
+      "ca-certificates",
+      "dbus",
+      "ffmpeg",
+      "fftw",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "game-music-emu",
+      "gdbm",
+      "giflib",
+      "glib",
+      "glslang",
+      "harfbuzz",
+      "highway",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-stub",
+      "libandroid-support",
+      "libandroid-sysv-semaphore",
+      "libaom",
+      "libass",
+      "libbluray",
+      "libbs2b",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libdb",
+      "libdrm",
+      "libdvdnav",
+      "libdvdread",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libgraphite",
+      "libiconv",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libmagic",
+      "libmp3lame",
+      "libmpg123",
+      "libmysofa",
+      "libogg",
+      "libopencore-amr",
+      "libopenmpt",
+      "libopus",
+      "libpixman",
+      "libplacebo",
+      "libpng",
+      "librav1e",
+      "libsamplerate",
+      "libsndfile",
+      "libsodium",
+      "libsoxr",
+      "libsqlite",
+      "libsrt",
+      "libssh",
+      "libtheora",
+      "libtiff",
+      "libudfread",
+      "libunistring",
+      "libv4l",
+      "libvidstab",
+      "libvmaf",
+      "libvo-amrwbenc",
+      "libvorbis",
+      "libvpx",
+      "libwayland",
+      "libwebp",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libzimg",
+      "libzmq",
+      "littlecms",
+      "mesa-vulkan-icd-swrast",
+      "ncurses",
+      "ncurses-ui-libs",
+      "ocl-icd",
+      "openssl",
+      "pcre2",
+      "pulseaudio",
+      "python",
+      "readline",
+      "resolv-conf",
+      "rubberband",
+      "speexdsp",
+      "svt-av1",
+      "ttf-dejavu",
+      "vulkan-icd",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "xvidcore",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-23",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "1ec8faa50fc65ce1e54a95a4572e70ed835b5b1abd5a028c4bbe01d506324aca",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== 渲染=OK 合成=OK 后期=OK 分析=OK 超时=OK fluidsynth=2.6.3 scsynth=3.14.1",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "ngspice": {
+   "name": {
+    "zh": "ngspice（电路仿真）",
+    "en": "ngspice (circuit simulation)"
+   },
+   "desc": {
+    "zh": "SPICE 电路仿真：写网表，跑直流 / 瞬态 / 交流 / 噪声 / 工作点分析，读数值结果。命令行批处理，没有图形界面（要画波形就让 Claude 生成 SVG）。",
+    "en": "SPICE circuit simulation: write a netlist and run DC / transient / AC / noise / operating-point analyses, read the numbers. Command-line batch only (no GUI; ask Claude to draw an SVG for waveforms)."
+   },
+   "kind": "termux",
+   "license": "BSD-3-Clause AND LGPL-2.1-only",
+   "homepage": "https://ngspice.sourceforge.net/",
+   "category": "eda",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "47-r2",
+     "upstream": "47",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/ngspice-47-r2-for-2bb52baec317.tar.gz",
+     "asset": "ngspice-47-r2-for-2bb52baec317.tar.gz",
+     "sha256": "c6eb4bccd236b141ff988fac30971277eb9d934d0051d6630a99f32061cceadf",
+     "bytes": 3344047,
+     "installed": 7192576,
+     "bin": [
+      "ngspice",
+      "spice-run"
+     ],
+     "skill": "usr/share/cccodroid/components/ngspice/skill",
+     "selftest": "spice-run --selftest",
+     "packages": 1,
+     "baseDeps": [
+      "fftw",
+      "libandroid-support",
+      "libc++",
+      "ncurses",
+      "readline"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 36, shared 0; skill ngspice installed; selftest exit 0: ===== 总结 ===== 瞬态=OK 末值=4.96644607e+00 数据点=80; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "ocr": {
+   "name": {
+    "zh": "OCR 文字识别（中英文）",
+    "en": "OCR (Chinese and English)"
+   },
+   "desc": {
+    "zh": "把图片和扫描版 PDF 里的文字识别成可编辑文本：支持简体中文、繁体中文和英文，也能输出带文字层的可搜索 PDF。PDF 会自动逐页转图再识别。",
+    "en": "Turn text in images and scanned PDFs into editable text, with Simplified Chinese, Traditional Chinese and English models. Can also produce a searchable PDF with a text layer. Multi-page PDFs are rasterized page by page automatically."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0 AND GPL-2.0-or-later",
+   "homepage": "https://github.com/tesseract-ocr/tesseract",
+   "category": "office",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "5.5.5-r2",
+     "upstream": "5.5.5",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/ocr-5.5.5-r2-for-2bb52baec317.tar.gz",
+     "asset": "ocr-5.5.5-r2-for-2bb52baec317.tar.gz",
+     "sha256": "cdaa8269b576ba24847d29fddb6e2fcf7a154abb48edb98efe5df0c0739d0803",
+     "bytes": 35951625,
+     "installed": 88528283,
+     "bin": [
+      "ocr",
+      "tesseract"
+     ],
+     "skill": "usr/share/cccodroid/components/ocr/skill",
+     "selftest": "ocr-selftest",
+     "packages": 24,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libarchive",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libevent",
+      "libexpat",
+      "libffi",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "liblzma",
+      "liblzo",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libunistring",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "cdaa8269b576ba24847d29fddb6e2fcf7a154abb48edb98efe5df0c0739d0803",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== langs=OK image=OK pdf=OK searchable=OK fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "octave": {
+   "name": {
+    "zh": "GNU Octave",
+    "en": "GNU Octave"
+   },
+   "desc": {
+    "zh": "MATLAB 兼容的命令行数值计算：矩阵运算、解线性方程、特征值、无头画 PNG/SVG。自带 gnuplot；中文标题用 -dpngcairo。",
+    "en": "MATLAB-compatible numerical computing (CLI): matrix algebra, linear systems, eigenvalues, headless PNG/SVG plots. Bundles gnuplot; use -dpngcairo for Chinese labels."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later AND gnuplot",
+   "homepage": "https://octave.org",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "11.3.0-r2",
+     "upstream": "11.3.0",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/octave-11.3.0-r2-for-2bb52baec317.tar.gz",
+     "asset": "octave-11.3.0-r2-for-2bb52baec317.tar.gz",
+     "sha256": "db90438a737a64ef0e75c25fa22b6df45b261dd64d00b61933e6457ad8630ad7",
+     "bytes": 77420727,
+     "installed": 273412096,
+     "bin": [
+      "octave",
+      "octave-cli",
+      "gnuplot"
+     ],
+     "skill": "usr/share/cccodroid/components/octave/skill",
+     "selftest": "octave-selftest",
+     "packages": 14,
+     "baseDeps": [
+      "brotli",
+      "bzip2",
+      "ca-certificates",
+      "clang",
+      "fftw",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "ghostscript",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "highway",
+      "jbig2dec",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcompiler-rt",
+      "libcrypt",
+      "libcurl",
+      "libdav1d",
+      "libde265",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libgd",
+      "libgmp",
+      "libgraphite",
+      "libheif",
+      "libiconv",
+      "libidn",
+      "libjasper",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "liblzma",
+      "liblzo",
+      "libmp3lame",
+      "libmpfr",
+      "libmpg123",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libogg",
+      "libopus",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "libsndfile",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libvorbis",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "littlecms",
+      "lld",
+      "llvm",
+      "make",
+      "ncurses",
+      "ncurses-ui-libs",
+      "ndk-sysroot",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "svt-av1",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "db90438a737a64ef0e75c25fa22b6df45b261dd64d00b61933e6457ad8630ad7",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== octave=OK matrix=OK plot=OK fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "openscad": {
+   "name": {
+    "zh": "OpenSCAD（脚本建模）",
+    "en": "OpenSCAD (script modelling)"
+   },
+   "desc": {
+    "zh": "用代码建 3D 模型：写一段 .scad 脚本，导出 STL / OFF / AMF / CSG 或 2D 的 DXF / SVG，给 3D 打印或别的 CAD 用。带 MCAD 库（螺丝、齿轮、轴承、盒子）。这版是无头构建：没有图形界面，也不能导出 PNG。",
+    "en": "3D models from code: write a .scad script and export STL / OFF / AMF / CSG or 2D DXF / SVG for 3D printing or other CAD tools. Ships the MCAD library (screws, gears, bearings, boxes). Headless build: no GUI, and no PNG export."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-only",
+   "homepage": "https://openscad.org",
+   "category": "cad",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2021.01-r3",
+     "upstream": "2021.01",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/openscad-2021.01-r3-for-2bb52baec317.tar.gz",
+     "asset": "openscad-2021.01-r3-for-2bb52baec317.tar.gz",
+     "sha256": "2cee09e7f7290b30698cf2f3752382ed7790371fb82c1b30dff47aea1374ffee",
+     "bytes": 5195722,
+     "installed": 15783459,
+     "bin": [
+      "openscad",
+      "scad-export"
+     ],
+     "skill": "usr/share/cccodroid/components/openscad/skill",
+     "selftest": "scad-export --selftest",
+     "packages": 5,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "gdbm",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "liblzma",
+      "liblzo",
+      "libmpfr",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxml2",
+      "libxrender",
+      "libzip",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-16",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 116, shared 252; skill openscad installed; selftest exit 0: ===== 总结 ===== 导出=OK MCAD=OK 版本=2026.10.27; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "pandas": {
+   "name": {
+    "zh": "pandas 数据分析",
+    "en": "pandas data analysis"
+   },
+   "desc": {
+    "zh": "在设备上用 pandas 处理表格数据：读写 CSV/Excel/Parquet、筛选、分组聚合、缺失值、日期索引。自带 numpy，不依赖其他组件；适合中低数据量的清洗和分析。",
+    "en": "Work with tabular data on the device using pandas: read/write CSV/Excel/Parquet, filter, group and aggregate, handle missing values and date indexes. numpy is bundled, so it has no component dependencies; suitable for small to medium datasets."
+   },
+   "kind": "termux",
+   "license": "BSD-3-Clause",
+   "homepage": "https://pandas.pydata.org/",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.1.2-r1",
+     "upstream": "3.1.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/pandas-3.1.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "pandas-3.1.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "8b3e0fc34a5561612fc3792632a02fff42842c99efba8796298e50e3efea0844",
+     "bytes": 23361627,
+     "installed": 92717412,
+     "bin": [
+      "python3"
+     ],
+     "skill": "usr/share/cccodroid/components/pandas/skill",
+     "selftest": "pandas-selftest",
+     "packages": 5,
+     "baseDeps": [
+      "ca-certificates",
+      "gdbm",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "liblzma",
+      "libsqlite",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "python",
+      "python-pip",
+      "readline",
+      "zlib",
+      "zstd"
+     ],
+     "verified": null,
+     "compat": true
+    }
+   ]
+  },
+  "pandoc": {
+   "name": {
+    "zh": "Pandoc（文档格式互转）",
+    "en": "Pandoc (document converter)"
+   },
+   "desc": {
+    "zh": "在 Markdown、Word（docx）、HTML、EPUB、PDF 之间互转。支持目录、表格、代码块、图片和自定义 Word 样式模板；PDF 由底座的 typst 引擎生成，不需要 LaTeX。",
+    "en": "Convert between Markdown, Word (docx), HTML, EPUB and PDF, with tables of contents, tables, code blocks, images and custom Word reference styles. PDF output uses the bundled typst engine, so no LaTeX installation is needed."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-or-later",
+   "homepage": "https://pandoc.org",
+   "category": "office",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.14-r1",
+     "upstream": "3.14",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/pandoc-3.14-r1-for-2bb52baec317.tar.gz",
+     "asset": "pandoc-3.14-r1-for-2bb52baec317.tar.gz",
+     "sha256": "725da50f6dd0dc71473f9b413e90b8d3d50dcd42e224d50313f1d5b63b6cb9ce",
+     "bytes": 51548283,
+     "installed": 277237760,
+     "bin": [
+      "pandoc"
+     ],
+     "skill": "usr/share/cccodroid/components/pandoc/skill",
+     "selftest": "pandoc-selftest",
+     "packages": 3,
+     "baseDeps": [
+      "libandroid-posix-semaphore",
+      "libc++",
+      "libffi",
+      "libgmp",
+      "libiconv",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "725da50f6dd0dc71473f9b413e90b8d3d50dcd42e224d50313f1d5b63b6cb9ce",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== docx=OK html=OK pdf=OK",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "pdf-tools": {
+   "name": {
+    "zh": "PDF 工具箱",
+    "en": "PDF toolbox"
+   },
+   "desc": {
+    "zh": "处理 PDF：合并、拆分、旋转、加密解密、压缩、提取文字、页面转 PNG/JPEG、查看页数与元数据、提取内嵌图片。包含 qpdf、poppler（pdftotext / pdftoppm / pdfinfo / pdfimages）和 mupdf 的 mutool。",
+    "en": "Work with PDF files: merge, split, rotate, encrypt/decrypt, shrink, extract text, render pages to PNG/JPEG, inspect page count and metadata, and pull out embedded images. Bundles qpdf, poppler (pdftotext / pdftoppm / pdfinfo / pdfimages) and mupdf's mutool."
+   },
+   "kind": "termux",
+   "license": "Apache-2.0 AND GPL-2.0-or-later AND AGPL-3.0-or-later",
+   "homepage": "https://qpdf.sourceforge.net",
+   "category": "office",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "12.4.3-r2",
+     "upstream": "12.4.3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/pdf-tools-12.4.3-r2-for-2bb52baec317.tar.gz",
+     "asset": "pdf-tools-12.4.3-r2-for-2bb52baec317.tar.gz",
+     "sha256": "895e37a9c8cd28dca5915f57efbbf3c8433a9438738e55246ccd67ef21040b60",
+     "bytes": 66956074,
+     "installed": 134750208,
+     "bin": [
+      "qpdf",
+      "pdftotext",
+      "pdftoppm",
+      "pdfinfo",
+      "pdfimages",
+      "mutool",
+      "pdf-shrink"
+     ],
+     "skill": "usr/share/cccodroid/components/pdf-tools/skill",
+     "selftest": "pdf-selftest",
+     "packages": 23,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "jbig2dec",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libarchive",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libevent",
+      "libexpat",
+      "libffi",
+      "libgmp",
+      "libgraphite",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "liblzma",
+      "liblzo",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libunistring",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-12-10",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "895e37a9c8cd28dca5915f57efbbf3c8433a9438738e55246ccd67ef21040b60",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== qpdf=OK text=OK png=OK mutool=OK shrink=OK fonts=ASCII",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "photo-min": {
+   "name": {
+    "zh": "照片小工具（元数据/滤镜/描线/条码）",
+    "en": "Photo toolbox (metadata/filters/tracing/barcodes)"
+   },
+   "desc": {
+    "zh": "补底座 ImageMagick 之外的图片能力：exiv2 读写 EXIF/IPTC/XMP 并清除 GPS，G'MIC 做命令行滤镜与批处理，potrace 把位图描成 SVG，zbarimg 识别二维码和条码。适合整理照片隐私、批量处理图片、把 logo 转矢量、扫图里的码。",
+    "en": "Adds photo capabilities beyond the base ImageMagick: exiv2 reads/writes EXIF/IPTC/XMP and strips GPS, G'MIC applies command-line filters and batch processing, potrace traces bitmaps to SVG, and zbarimg decodes QR codes and barcodes. Useful for photo privacy, batch edits, vectorizing logos and scanning codes in images."
+   },
+   "kind": "termux",
+   "license": "GPL-2.0-or-later AND CECILL-2.1 AND LGPL-2.1-or-later",
+   "homepage": "https://exiv2.org/",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2:0.28.9-r1",
+     "upstream": "2:0.28.9",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/photo-min-2_0.28.9-r1-for-2bb52baec317.tar.gz",
+     "asset": "photo-min-2_0.28.9-r1-for-2bb52baec317.tar.gz",
+     "sha256": "44160db430bf8108fce61444758696f2e3ddbd242cc0aa1a445bcd3ebfdeec81",
+     "bytes": 5457639,
+     "installed": 11575296,
+     "bin": [
+      "exiv2",
+      "gmic",
+      "potrace",
+      "zbarimg"
+     ],
+     "skill": "usr/share/cccodroid/components/photo-min/skill",
+     "selftest": "photo-min-selftest",
+     "packages": 5,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "djvulibre",
+      "fftw",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "ghostscript",
+      "giflib",
+      "glib",
+      "graphviz",
+      "harfbuzz",
+      "highway",
+      "imagemagick",
+      "imath",
+      "jbig2dec",
+      "leptonica",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdav1d",
+      "libde265",
+      "libexpat",
+      "libffi",
+      "libgd",
+      "libgraphite",
+      "libgts",
+      "libheif",
+      "libiconv",
+      "libidn",
+      "libjasper",
+      "libjpeg-turbo",
+      "libjxl",
+      "liblqr",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libpixman",
+      "libpng",
+      "libraqm",
+      "librav1e",
+      "libraw",
+      "librsvg",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libzip",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openexr",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "svt-av1",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "44160db430bf8108fce61444758696f2e3ddbd242cc0aa1a445bcd3ebfdeec81",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== exiv2=OK gmic=OK potrace=OK zbar=OK exif=PASS svg=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "qq-bot": {
+   "name": {
+    "zh": "QQ 机器人（原生 NapCat）",
+    "en": "QQ bot (native NapCat)"
+   },
+   "desc": {
+    "zh": "在手机上原生跑 Linux 版 QQ 3.2.34 + NapCat 4.18.42，不使用 proot、不需要 root：QQ 跑在虚拟 X 显示里，NapCat 注入后提供 OneBot v11 接口，附一个只应答白名单会话、明确以 AI 身份回复的桥。QQ 客户端与 NapCat 在首次运行时由用户确认后下载（NapCat 官方已删库，安装器自动回退到公共档案镜像，SHA256 逐包校验）（约 74 MB Debian 依赖 + 198 MB QQ + 34 MB NapCat，装后约 1.1 GB），逐个核对 SHA256；组件本身只有脚本。非官方，与腾讯无关；可能违反 QQ 服务协议，登录的账号有被限制或封禁的风险，后果由使用者自负，建议用小号。",
+    "en": "Runs Linux QQ 3.2.34 + NapCat 4.18.42 natively on the phone — no proot, no root. QQ runs on a virtual X display, NapCat is injected to expose OneBot v11, and a small bridge replies only in allow-listed conversations, always as an AI. The QQ client and NapCat are downloaded on first run after the user consents (NapCat's official repo is gone, so the installer falls back to public archive mirrors; every file is SHA256-verified) (~74 MB Debian deps + 198 MB QQ + 34 MB NapCat; ~1.1 GB installed), each verified by SHA256. The component itself contains scripts only. Unofficial and not affiliated with Tencent: it may breach QQ's terms, and the account you log in with may be restricted or banned, at your own risk. Use a spare account."
+   },
+   "kind": "glibc",
+   "license": "Apache-2.0",
+   "homepage": "https://github.com/NapNeko/NapCatQQ",
+   "category": "net",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.2.34-r2",
+     "upstream": "3.2.34",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/qq-bot-3.2.34-r2-for-2bb52baec317.tar.gz",
+     "asset": "qq-bot-3.2.34-r2-for-2bb52baec317.tar.gz",
+     "sha256": "41c9b0bf57bba959f3df462941bc4a858d59cfc259f60e0c49157195ec2c8b0f",
+     "bytes": 2656212,
+     "installed": 11673600,
+     "bin": [
+      "qq-bot"
+     ],
+     "skill": "usr/share/cccodroid/components/qq-bot/skill",
+     "selftest": "qq-bot selftest",
+     "packages": 15,
+     "baseDeps": [
+      "brotli",
+      "c-ares",
+      "ca-certificates",
+      "freetype",
+      "gdbm",
+      "glibc",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libdrm",
+      "libexpat",
+      "libffi",
+      "libglvnd",
+      "libiconv",
+      "libicu",
+      "libllvm",
+      "liblzma",
+      "libpixman",
+      "libpng",
+      "libsqlite",
+      "libwayland",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxml2",
+      "libxshmfence",
+      "libxxf86vm",
+      "linux-api-headers-glibc",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "nodejs",
+      "openssl",
+      "patchelf",
+      "python",
+      "readline",
+      "resolv-conf",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "41c9b0bf57bba959f3df462941bc4a858d59cfc259f60e0c49157195ec2c8b0f",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== qq-bot=OK Xvfb=OK bridge=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "raw-photo": {
+   "name": {
+    "zh": "RAW 照片处理（darktable + RawTherapee）",
+    "en": "RAW photo pipeline (darktable + RawTherapee)"
+   },
+   "desc": {
+    "zh": "两个无头 RAW 引擎，配 photo-min（元数据/滤镜/描线/条码）用：darktable-cli 把 RAW（或 TIFF/JPEG）按默认或指定 XMP 参数导出 JPEG/TIFF/PNG，RawTherapee 的 rawtherapee-cli 做批量转换、改尺寸、调白平衡/曝光/锐化。适合整理相机照片、批量出片、把一组 RAW 统一转成可分享的 JPEG。组件带 raw-photo 包装命令；x11 这版 darktable 按 ICU 79 构建而工具包是 78，所以组件自带一份从 Termux 官方 libicu 79.1 包提取的 ICU 库（来源与 SHA256 见 NOTICE），工具包升级到 79 后自动改用底座的。",
+    "en": "Two headless RAW engines, alongside photo-min (metadata / filters / tracing / barcodes): darktable-cli exports RAW (or TIFF/JPEG) to JPEG/TIFF/PNG with default or supplied XMP settings, and RawTherapee's rawtherapee-cli does batch conversion, resizing, white balance, exposure and sharpening. Useful for organising camera photos, bulk exports and turning a folder of RAW files into shareable JPEGs. Ships a raw-photo wrapper; this x11 build of darktable is linked against ICU 79 while the toolkit ships ICU 78, so the component bundles ICU 79.1 extracted from the official Termux package (source and SHA256 in NOTICE) and switches back to the toolkit's copy once it catches up."
+   },
+   "kind": "termux",
+   "license": "GPL-3.0-or-later",
+   "homepage": "https://www.darktable.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "5.6.2-3-r1",
+     "upstream": "5.6.2-3",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/raw-photo-5.6.2-3-r1-for-2bb52baec317.tar.gz",
+     "asset": "raw-photo-5.6.2-3-r1-for-2bb52baec317.tar.gz",
+     "sha256": "b4dc46f22d06771c120b79297fa7864679c2cbe5e632252ce6bf558e33f17e43",
+     "bytes": 138401813,
+     "installed": 327668723,
+     "bin": [
+      "raw-photo"
+     ],
+     "skill": "usr/share/cccodroid/components/raw-photo/skill",
+     "selftest": "raw-photo --selftest",
+     "packages": 43,
+     "baseDeps": [
+      "abseil-cpp",
+      "argp",
+      "brotli",
+      "ca-certificates",
+      "coreutils",
+      "dbus",
+      "fftw",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "highway",
+      "imath",
+      "json-c",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-selinux",
+      "libandroid-shmem",
+      "libandroid-stub",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libcurl",
+      "libdav1d",
+      "libde265",
+      "libdrm",
+      "libdw",
+      "libelf",
+      "libexpat",
+      "libffi",
+      "libflac",
+      "libglvnd",
+      "libgmp",
+      "libgraphite",
+      "libheif",
+      "libiconv",
+      "libicu",
+      "libjasper",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libmp3lame",
+      "libmpg123",
+      "libnghttp2",
+      "libnghttp3",
+      "libngtcp2",
+      "libogg",
+      "libopus",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "libraw",
+      "librsvg",
+      "libsndfile",
+      "libsoxr",
+      "libsqlite",
+      "libssh2",
+      "libtiff",
+      "libvorbis",
+      "libwayland",
+      "libwebp",
+      "libwebrtc-audio-processing",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "littlecms",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openexr",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "pcre2",
+      "pulseaudio",
+      "python",
+      "readline",
+      "resolv-conf",
+      "speexdsp",
+      "svt-av1",
+      "ttf-dejavu",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "b4dc46f22d06771c120b79297fa7864679c2cbe5e632252ce6bf558e33f17e43",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== darktable=OK rawtherapee=OK jpeg=OK darktable版本=darktable 5.6.2 rt版本=5.13",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "rclone": {
+   "name": {
+    "zh": "rclone",
+    "en": "rclone"
+   },
+   "desc": {
+    "zh": "云存储同步与备份：本地目录、WebDAV、S3、Google Drive 等；copy / sync / check，先 --dry-run 看再做。",
+    "en": "Cloud storage sync and backup for local paths, WebDAV, S3, Google Drive and more; copy, sync, check, with --dry-run first."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://rclone.org",
+   "category": "net",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.75.2-r1",
+     "upstream": "1.75.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/rclone-1.75.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "rclone-1.75.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "e9b38a68d6ece53220b06e1854084dccb4e6e85c250b1430ac98029ad8d92689",
+     "bytes": 29908979,
+     "installed": 89776128,
+     "bin": [
+      "rclone"
+     ],
+     "skill": "usr/share/cccodroid/components/rclone/skill",
+     "selftest": "rclone-selftest",
+     "packages": 1,
+     "baseDeps": [],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "e9b38a68d6ece53220b06e1854084dccb4e6e85c250b1430ac98029ad8d92689",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== rclone=OK copy=OK check=OK dryrun=OK webdav=present",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "re-tools": {
+   "name": {
+    "zh": "逆向工具（rizin + binwalk）",
+    "en": "Reverse-engineering tools (rizin + binwalk)"
+   },
+   "desc": {
+    "zh": "二进制分析：rizin 看 ELF/so 信息、反汇编函数；binwalk 扫描固件里的 zip/gzip/文件系统签名。",
+    "en": "Binary analysis: rizin for ELF/.so info and function disassembly; binwalk for scanning firmware signatures such as zip, gzip and filesystems."
+   },
+   "kind": "termux",
+   "license": "LGPL-3.0-or-later AND MIT",
+   "homepage": "https://rizin.re",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.9.1-r1",
+     "upstream": "0.9.1",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/re-tools-0.9.1-r1-for-2bb52baec317.tar.gz",
+     "asset": "re-tools-0.9.1-r1-for-2bb52baec317.tar.gz",
+     "sha256": "3a18b6699cb24cc435df5371c8e8847f2b4f09685b28412b9579dd923e353021",
+     "bytes": 17826871,
+     "installed": 60469248,
+     "bin": [
+      "rizin",
+      "rz-bin",
+      "binwalk"
+     ],
+     "skill": "usr/share/cccodroid/components/re-tools/skill",
+     "selftest": "re-tools-selftest",
+     "packages": 4,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "libandroid-execinfo",
+      "libbz2",
+      "libexpat",
+      "liblz4",
+      "liblzma",
+      "libmagic",
+      "libpng",
+      "libzip",
+      "openssl",
+      "ttf-dejavu",
+      "xxhash",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "3a18b6699cb24cc435df5371c8e8847f2b4f09685b28412b9579dd923e353021",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== rizin=OK binwalk=OK scan=OK",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "ruby": {
+   "name": {
+    "zh": "Ruby 语言（含 gem / bundler）",
+    "en": "Ruby (with gem & bundler)"
+   },
+   "desc": {
+    "zh": "Ruby 运行时及标准开发工具：ruby、irb、gem、bundle、rake，可在手机上运行和开发 Ruby 脚本与工程。",
+    "en": "Ruby runtime and standard tooling (ruby, irb, gem, bundle, rake) for running and developing Ruby scripts and projects on Android."
+   },
+   "kind": "termux",
+   "license": "Ruby OR BSD-2-Clause",
+   "homepage": "https://www.ruby-lang.org/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "4.0.10-2-r1",
+     "upstream": "4.0.10-2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/ruby-4.0.10-2-r1-for-2bb52baec317.tar.gz",
+     "asset": "ruby-4.0.10-2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "7cc7bcf6085d50c70d5407768a596806dc35370ce7cdbb295dd8257c281568bb",
+     "bytes": 13427773,
+     "installed": 47517696,
+     "bin": [
+      "ruby",
+      "irb",
+      "gem",
+      "bundle",
+      "rake"
+     ],
+     "skill": "usr/share/cccodroid/components/ruby/skill",
+     "selftest": "ruby -rjson -e 'puts \"ruby=\" + RUBY_VERSION + \" ok=\" + JSON.generate({ok: true})'",
+     "packages": 2,
+     "baseDeps": [
+      "ca-certificates",
+      "libandroid-execinfo",
+      "libandroid-support",
+      "libc++",
+      "libffi",
+      "libgmp",
+      "ncurses",
+      "openssl",
+      "readline",
+      "zlib"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-24",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "7cc7bcf6085d50c70d5407768a596806dc35370ce7cdbb295dd8257c281568bb",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ruby=4.0.10 ok={\"ok\":true}",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "sci-python": {
+   "name": {
+    "zh": "科学计算 Python（numpy / scipy / matplotlib）",
+    "en": "Scientific Python (numpy / scipy / matplotlib)"
+   },
+   "desc": {
+    "zh": "数据分析与画图：numpy 数组与线性代数、scipy 拟合与信号处理、matplotlib 无头出 PNG/SVG/PDF、Pillow 读写图片、pyarrow 读写 Parquet。用 Termux 预编译包，不需要在手机上现场编译。",
+    "en": "Data analysis and plotting: numpy arrays and linear algebra, scipy fitting and signal processing, headless matplotlib output to PNG/SVG/PDF, Pillow image I/O, and pyarrow for Parquet files. Uses prebuilt Termux packages, so nothing is compiled on the phone."
+   },
+   "kind": "termux",
+   "license": "BSD-3-Clause AND PSF-2.0 AND MIT-CMU AND Apache-2.0",
+   "homepage": "https://numpy.org",
+   "category": "science",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.5.5-r2",
+     "upstream": "2.5.5",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/sci-python-2.5.5-r2-for-2bb52baec317.tar.gz",
+     "asset": "sci-python-2.5.5-r2-for-2bb52baec317.tar.gz",
+     "sha256": "2c8d7df4ed63d9c2263d45762f9f299792756cbeda86a604affaac9513356198",
+     "bytes": 60751168,
+     "installed": 206170810,
+     "bin": [
+      "python3"
+     ],
+     "skill": "usr/share/cccodroid/components/sci-python/skill",
+     "selftest": "sci-python-selftest",
+     "packages": 22,
+     "baseDeps": [
+      "abseil-cpp",
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "giflib",
+      "glib",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libexpat",
+      "libffi",
+      "libgraphite",
+      "libiconv",
+      "libjpeg-turbo",
+      "liblz4",
+      "liblzma",
+      "liblzo",
+      "libpixman",
+      "libpng",
+      "libprotobuf",
+      "libraqm",
+      "librav1e",
+      "libsqlite",
+      "libtiff",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxrender",
+      "littlecms",
+      "ncurses",
+      "ncurses-ui-libs",
+      "ninja",
+      "openjpeg",
+      "openssl",
+      "patchelf",
+      "pcre2",
+      "python",
+      "python-pip",
+      "readline",
+      "resolv-conf",
+      "svt-av1",
+      "ttf-dejavu",
+      "utf8proc",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "device",
+      "date": "2026-11-22",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.15",
+      "checks": "installed from signed index; placed 4933, shared 24; skill sci-python installed; selftest exit 0: ===== 总结 ===== numpy=OK scipy=OK matplotlib=OK pillow=OK pyarrow=OK fonts=CJK; removed cleanly; devkit base unchanged",
+      "by": "greyoak111"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "skia-video": {
+   "name": {
+    "zh": "Skia 视频帧渲染（ffmpeg 合成）",
+    "en": "Skia video frame renderer (ffmpeg compositing)"
+   },
+   "desc": {
+    "zh": "用 Skia 2D 引擎逐帧绘制文字、图形、图片和关键帧动画，配合底座的 ffmpeg 生成视频、在现有视频上叠加图层，或导出 PNG 静帧/序列。",
+    "en": "Draw text, shapes, images and keyframed animation with Skia, then use the bundled ffmpeg to generate video, overlay layers on existing video, or export stills and PNG sequences."
+   },
+   "kind": "termux",
+   "license": "BSD-3-Clause AND MIT",
+   "homepage": "https://skia.org",
+   "category": "media",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "3.119.4-r1",
+     "upstream": "3.119.4",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/skia-video-3.119.4-r1-for-2bb52baec317.tar.gz",
+     "asset": "skia-video-3.119.4-r1-for-2bb52baec317.tar.gz",
+     "sha256": "223ea2c9b5cdff1a7f66abebf1601ffaf589d96169e3f9cd64b21202548c6faf",
+     "bytes": 3595957,
+     "installed": 8998912,
+     "bin": [
+      "skia-render",
+      "skia-video"
+     ],
+     "skill": "usr/share/cccodroid/components/skia-video/skill",
+     "selftest": "skia-render selftest",
+     "packages": 1,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "freetype",
+      "gdbm",
+      "giflib",
+      "libandroid-posix-semaphore",
+      "libandroid-support",
+      "libbz2",
+      "libc++",
+      "libcrypt",
+      "libexpat",
+      "libffi",
+      "libglvnd",
+      "libjpeg-turbo",
+      "liblzma",
+      "libpng",
+      "libsqlite",
+      "libtiff",
+      "libwebp",
+      "libx11",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "python",
+      "readline",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 7, shared 5; skill skia-video installed; selftest exit 0: ===== 总结 ===== Skia=119.0 render=PASS png=PASS; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "snowluma": {
+   "name": {
+    "zh": "QQ 机器人（原生 SnowLuma）",
+    "en": "QQ bot (native SnowLuma)"
+   },
+   "desc": {
+    "zh": "在手机上原生跑 Linux 版 QQ 3.2.34 + SnowLuma 2.4.2，不使用 proot、不需要 root：QQ 跑在虚拟 X 显示里，SnowLuma 作为独立进程注入 QQ 后提供 OneBot v11 接口，附一个只应答白名单会话、明确以 AI 身份回复的桥。QQ 客户端与 SnowLuma 在首次运行时由用户确认后下载（SnowLuma 官方仓库因律师函已消失，安装器按序回退到三个公共档案镜像，SHA256 逐包校验）（约 74 MB Debian 依赖 + 198 MB QQ + 50 MB SnowLuma，装后约 1.2 GB）；组件本身只有脚本。非官方，与腾讯/SnowLuma 无关；可能违反 QQ 服务协议，登录的账号有被限制或封禁的风险，后果由使用者自负，建议用小号。",
+    "en": "Runs Linux QQ 3.2.34 + SnowLuma 2.4.2 natively on the phone — no proot, no root. QQ runs on a virtual X display, SnowLuma runs as its own process and injects QQ to expose OneBot v11, and a small bridge replies only in allow-listed conversations, always as an AI. The QQ client and SnowLuma are downloaded on first run after the user consents (SnowLuma's official repo is gone due to a takedown notice, so the installer falls back through three public archive mirrors; every file is SHA256-verified) (~74 MB Debian deps + 198 MB QQ + 50 MB SnowLuma; ~1.2 GB installed). The component itself contains scripts only. Unofficial and not affiliated with Tencent or SnowLuma: it may breach QQ's terms, and the account you log in with may be restricted or banned, at your own risk. Use a spare account."
+   },
+   "kind": "glibc",
+   "license": "Apache-2.0 (component scripts); SnowLuma Source-Available Non-Commercial License 1.0 + EULA (runtime, downloaded at install time)",
+   "homepage": "https://github.com/XingYunStar/snowluma",
+   "category": "net",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "2.4.2-r1",
+     "upstream": "2.4.2",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/snowluma-2.4.2-r1-for-2bb52baec317.tar.gz",
+     "asset": "snowluma-2.4.2-r1-for-2bb52baec317.tar.gz",
+     "sha256": "c14fb3a2381303700b163d01328aed529a36879fa81570700ac0afafcb0e5e60",
+     "bytes": 3424441,
+     "installed": 13750272,
+     "bin": [
+      "snowluma"
+     ],
+     "skill": "usr/share/cccodroid/components/snowluma/skill",
+     "selftest": "snowluma selftest",
+     "packages": 20,
+     "baseDeps": [
+      "brotli",
+      "c-ares",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "glibc",
+      "harfbuzz",
+      "highway",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-support",
+      "libaom",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libde265",
+      "libdrm",
+      "libexpat",
+      "libffi",
+      "libglvnd",
+      "libgraphite",
+      "libheif",
+      "libiconv",
+      "libicu",
+      "libjpeg-turbo",
+      "libjxl",
+      "libllvm",
+      "liblzma",
+      "liblzo",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "librsvg",
+      "libsqlite",
+      "libtiff",
+      "libwayland",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxfixes",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "libxshmfence",
+      "libxxf86vm",
+      "linux-api-headers-glibc",
+      "mesa",
+      "ncurses",
+      "ncurses-ui-libs",
+      "nodejs",
+      "openjpeg",
+      "openssl",
+      "pango",
+      "patchelf",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "ttf-dejavu",
+      "vulkan-loader",
+      "vulkan-loader-generic",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "c14fb3a2381303700b163d01328aed529a36879fa81570700ac0afafcb0e5e60",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== snowluma=OK Xvfb=OK scrot=OK bridge=PASS",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "speech": {
+   "name": {
+    "zh": "语音转写与朗读（sherpa-onnx）",
+    "en": "Speech to text and text to speech (sherpa-onnx)"
+   },
+   "desc": {
+    "zh": "用 sherpa-onnx 在本机做语音转文字和文字转语音：Whisper small 中英混合转写，可输出纯文本、SRT 字幕或 JSON；MeloTTS zh_en 把文字朗读成 WAV。模型按需下载，不随组件走。",
+    "en": "On-device speech to text and text to speech with sherpa-onnx: Whisper small transcribes mixed Chinese/English to text, SRT subtitles or JSON; MeloTTS zh_en reads text aloud to WAV. Models are downloaded on demand and are not bundled."
+   },
+   "kind": "glibc",
+   "license": "Apache-2.0",
+   "homepage": "https://github.com/k2-fsa/sherpa-onnx",
+   "category": "ai",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "1.13.8-r1",
+     "upstream": "1.13.8",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/speech-1.13.8-r1-for-2bb52baec317.tar.gz",
+     "asset": "speech-1.13.8-r1-for-2bb52baec317.tar.gz",
+     "sha256": "0fbbbc49b20f34b51b8a796f68f46deaefc8387109aa85f8538ef4058cd38bb8",
+     "bytes": 58096651,
+     "installed": 193148704,
+     "bin": [
+      "speech"
+     ],
+     "skill": "usr/share/cccodroid/components/speech/skill",
+     "selftest": "speech selftest",
+     "packages": 2,
+     "baseDeps": [
+      "glibc",
+      "linux-api-headers-glibc"
+     ],
+     "verified": {
+      "kind": "inherited",
+      "date": "2026-11-15",
+      "device": "HONOR PNM-AN10 / Android 17",
+      "app": "cccodroid 0.7.6",
+      "checks": "installed from signed index; placed 10, shared 53; skill speech installed; selftest exit 0: ===== 总结 ===== sherpa-onnx=1.13.8 engine=PASS asr=MISSING tts=MISSING; removed cleanly; devkit base unchanged",
+      "by": "greyoak111",
+      "inherited": {
+       "from": "3768afcf79a7",
+       "fromTag": "devkit-2026.10.28",
+       "why": "component packages are unchanged and baseDeps have no ABI-breaking changes"
+      }
+     },
+     "compat": true
+    }
+   ]
+  },
+  "yosys": {
+   "name": {
+    "zh": "Yosys（Verilog 综合）",
+    "en": "Yosys (Verilog synthesis)"
+   },
+   "desc": {
+    "zh": "Verilog / SystemVerilog 综合与形式化：把 RTL 综合成门级网表，看资源占用、写网表文件、做等价检查和 SAT 求解。命令行批处理，没有图形界面。",
+    "en": "Verilog / SystemVerilog synthesis and formal: synthesise RTL to a gate-level netlist, report resource usage, write netlists, and run equivalence and SAT checks. Command-line batch only (no GUI)."
+   },
+   "kind": "termux",
+   "license": "ISC",
+   "homepage": "https://yosyshq.net/yosys/",
+   "category": "eda",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.71-r4",
+     "upstream": "0.71",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/yosys-0.71-r4-for-2bb52baec317.tar.gz",
+     "asset": "yosys-0.71-r4-for-2bb52baec317.tar.gz",
+     "sha256": "455b46c36a4afbf85183949420d59df6ef334d3a7eb9e3cfdca3d5a23f5d7380",
+     "bytes": 32163735,
+     "installed": 85721088,
+     "bin": [
+      "yosys",
+      "yosys-run"
+     ],
+     "skill": "usr/share/cccodroid/components/yosys/skill",
+     "selftest": "yosys-run --selftest",
+     "packages": 2,
+     "baseDeps": [
+      "brotli",
+      "ca-certificates",
+      "fontconfig",
+      "freetype",
+      "fribidi",
+      "gdbm",
+      "gdk-pixbuf",
+      "giflib",
+      "glib",
+      "graphviz",
+      "harfbuzz",
+      "libandroid-execinfo",
+      "libandroid-glob",
+      "libandroid-posix-semaphore",
+      "libandroid-shmem",
+      "libandroid-spawn",
+      "libandroid-support",
+      "libaom",
+      "libavif",
+      "libbz2",
+      "libc++",
+      "libcairo",
+      "libcrypt",
+      "libdav1d",
+      "libde265",
+      "libexpat",
+      "libffi",
+      "libgd",
+      "libgraphite",
+      "libgts",
+      "libheif",
+      "libiconv",
+      "libjpeg-turbo",
+      "libltdl",
+      "liblzma",
+      "liblzo",
+      "libpixman",
+      "libpng",
+      "librav1e",
+      "librsvg",
+      "libsqlite",
+      "libtiff",
+      "libwebp",
+      "libx11",
+      "libx264",
+      "libx265",
+      "libxau",
+      "libxcb",
+      "libxdmcp",
+      "libxext",
+      "libxft",
+      "libxml2",
+      "libxrender",
+      "ncurses",
+      "ncurses-ui-libs",
+      "openssl",
+      "pango",
+      "pcre2",
+      "python",
+      "readline",
+      "resolv-conf",
+      "svt-av1",
+      "ttf-dejavu",
+      "xorg-util-macros",
+      "xorgproto",
+      "zlib",
+      "zstd"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "455b46c36a4afbf85183949420d59df6ef334d3a7eb9e3cfdca3d5a23f5d7380",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== 全部通过",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  },
+  "zig": {
+   "name": {
+    "zh": "Zig 语言与交叉编译器",
+    "en": "Zig toolchain & cross-compiler"
+   },
+   "desc": {
+    "zh": "Zig 编译器与构建系统（zig build / zig test / zig cc / zig c++），自带标准库并支持原生和跨平台 C/C++ 编译。",
+    "en": "Zig compiler and build system (zig build, zig test, zig cc, zig c++) with bundled standard library and native/cross C/C++ compilation."
+   },
+   "kind": "termux",
+   "license": "MIT",
+   "homepage": "https://ziglang.org/",
+   "category": "dev",
+   "maintainers": [
+    "greyoak111"
+   ],
+   "needs": {
+    "shizuku": false,
+    "display": false,
+    "gpu": false
+   },
+   "requires": [],
+   "builds": [
+    {
+     "base": "2bb52baec3174d2565aa645f3a56286733899317bc22b609772f149c5a00a86a",
+     "baseTag": "devkit-2026.11.21.2",
+     "version": "0.17.1-r1",
+     "upstream": "0.17.1",
+     "url": "https://github.com/dafeiyu-ya/gemini-components/releases/download/community/zig-0.17.1-r1-for-2bb52baec317.tar.gz",
+     "asset": "zig-0.17.1-r1-for-2bb52baec317.tar.gz",
+     "sha256": "f072625721990f39de95113c60b096359a5c671570dd70c21ee66ef4fcdb4ddd",
+     "bytes": 89701122,
+     "installed": 417435648,
+     "bin": [
+      "zig"
+     ],
+     "skill": "usr/share/cccodroid/components/zig/skill",
+     "selftest": "zig-selftest",
+     "packages": 1,
+     "baseDeps": [
+      "resolv-conf"
+     ],
+     "verified": {
+      "kind": "ci-arm64",
+      "date": "2026-11-22",
+      "device": "GitHub Actions ubuntu-24.04-arm (termux-docker:aarch64)",
+      "app": "devkit devkit-2026.11.21.2",
+      "gzSha256": "f072625721990f39de95113c60b096359a5c671570dd70c21ee66ef4fcdb4ddd",
+      "checks": "ci-verify-base on devkit-2026.11.21.2: installed on real base snapshot; first-run ok; selftest exit 0: ===== 总结 ===== zig=0.17.1 build-exe=OK zig-cc=OK",
+      "by": "github-actions[bot]"
+     },
+     "compat": true
+    }
+   ]
+  }
+ }
+}

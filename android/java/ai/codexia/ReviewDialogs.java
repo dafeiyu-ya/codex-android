@@ -25,12 +25,13 @@ final class ReviewDialogs implements ProjectReview.Ui {
     private String title,detail;
     public void ask(String title,String detail,Consumer<Boolean> yes){
         main.post(()->{
+            WorkspaceGateway.waitingReview();
             this.title=title;this.detail=detail;this.answer=yes;
             main.postDelayed(()->{if(yes==answer)decide(false);},90000);
             show();
         });
     }
-    public void preview(List<WorkspaceFiles.Change> edits){main.post(()->{proposals.addAll(edits);show();});}
+    public void preview(List<WorkspaceFiles.Change> edits){main.post(()->{proposals.addAll(edits);if(!edits.isEmpty())WorkspaceGateway.waitingReview();show();});}
     public void cancel(){main.post(()->{if(answer!=null){answer=null;dismiss();show();}});}
     void detach(){dismiss();}
     void clear(){epoch++;dismiss();proposals.clear();undo.clear();answer=null;}

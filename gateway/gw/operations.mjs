@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {CFG,PREFIX} from './config.mjs';
+import {SETTINGS} from './settings-store.mjs';
+import {NEXT,readJsonObj,sendJson} from './http.mjs';
+import {identity} from './runs.mjs';
+import {modInstalled,modulesInfo,moduleBusy} from './modules.mjs';
+import {devkitIdentity,compIndex,componentBusy} from './components.mjs';
+import {envFactsStatus,envFactsRerun,devkitVersion} from './envfacts.mjs';
+import {hostRequest,book} from './native-actions.mjs';
+import {energyReport} from './energy.mjs';
+export {hostReply} from './native-actions.mjs';
+let verify=null,verifying=false,refresh=null,lastCheck=0,error='';
+export const checking=()=>verifying||envFactsStatus().running;
+function status(){
+  const dk=devkitIdentity(),m=modulesInfo(),damaged=verify&&(verify.missing||verify.changed);
+  const n=m?m.modules.filter(x=>x.kind!=='shared'&&modInstalled(m,x.id)).length:0;
+  return {ok:true,auto:false,checkedOnce:true,lastCheck,checking:!!refresh,ghProxy:!!SETTINGS.ghProxy,error,verify,items:[
+    {id:'app',name:'Pocket CLI',current:process.env.CCAPP_APP_VERSION||'',state:'unknown',message:'本地构建 · 通过 APK 更新'},
+    {id:'devkit',name:'开发工具包',current:devkitVersion(dk),message:m?`已安装 ${n} / ${m.modules.filter(x=>x.kind!=='shared').length} 个模块`:'本地整包',state:verifying?'verifying':damaged?'damaged':dk?'uptodate':'missing'},
+    {id:'codex',name:'Codex CLI',current:'0.178.0',state:'unknown',message:'随 APK 提供 · 官方原版'},
+  ]};
+}
+const reads=['notify_status','island_status'];
+const writes=['notify_set','notify_settings','open_app_settings','island_set','island_preview','island_promo_settings'];
+export async function routeWorkbench(req,res,u,p){
+  const get=req.method==='GET',post=req.method==='POST',ok=data=>sendJson(res,200,data);
+  const k=p.startsWith('/api/app/')?p.slice(9):'';
+  if(get&&reads.includes(k))return ok(await hostRequest(k));
+  if(post&&writes.includes(k)){
+    const args=await readJsonObj(req,res,4096);if(!args)return;
+    return ok(await hostRequest(k,args));
+  }
+  if(get&&k==='upd_status')return ok(status());
+  if(post&&['upd_verify','upd_check'].includes(k)){
+    if(!await readJsonObj(req,res))return;
+    if(k==='upd_check'){
+      if(!refresh)refresh=compIndex(true).then(r=>{lastCheck=Date.now();error=r.error||'';}).catch(e=>{error=e.message;}).finally(()=>{refresh=null;});
+      return ok(status());
+    }
+    if(verifying||moduleBusy()||componentBusy())return ok({ok:false,message:'请等待安装或校验结束'});
+    verifying=true;
+    hostRequest('upd_verify').then(r=>{if(r.verify)verify={...r.verify,full:true,at:Date.now()};error=r.ok?'':r.message;}).finally(()=>{verifying=false;});
+    return ok({ok:true,message:'开始校验工具包'});
+  }
+  if(get&&p==='/api/energy')return ok(await energyReport(u.searchParams.get('view')));
+  if(post&&p==='/api/energy/system'){if(!await readJsonObj(req,res))return;return ok({ok:false,message:'系统级耗电明细需要额外设备权限'});}
+  if(get&&p==='/api/exec-mode')return ok({ok:true,pref:'loader',active:'loader',must:true,targetSdk:36,pid:process.pid,supported:true,modes:['loader']});
+  if(get&&p==='/api/priv/status')return ok({ok:true,supported:false,on:false});
+  if(get&&p==='/api/env-facts')return ok(envFactsStatus());
+  if(post&&p==='/api/env-facts/rerun'){if(!await readJsonObj(req,res))return;return ok({ok:true,...envFactsRerun()});}
+  if(get&&p==='/api/ledger'){
+    const items=[];try{for(const line of fs.readFileSync(book,'utf8').trim().split('\n').reverse().slice(0,100))try{items.push(JSON.parse(line));}catch{}}catch{}
+    return ok({ok:true,items});
+  }
+  if(get&&p==='/api/cli'){
+    const cmd=u.searchParams.get('cmd');
+    if(cmd==='doctor'){
+      const programs=['bash','git','tar','curl','node','python3','clang','go','rustc','java'];
+      const out=[`Codex CLI 0.178.0 · ${identity.ready?'已就绪':'等待中'}`,`Devkit ${devkitVersion(devkitIdentity())}`,
+        ...programs.map(n=>(fs.existsSync(path.join(PREFIX,'bin',n))?'✓ ':'– ')+n)].join('\n');
+      return ok({ok:true,code:0,out,stdout:out,err:''});
+    }
+    if(cmd==='mcp list')return ok({ok:true,code:0,out:'',err:''});
+  }
+  return NEXT;
+}

@@ -14,10 +14,12 @@ final class CodexTurn {
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
     final boolean scheduled;
+    final int autoCompactWindow;
     private final org.json.JSONArray attachments;
     private final org.json.JSONArray prepared=new org.json.JSONArray();
     boolean cancelled;
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
+        autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;

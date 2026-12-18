@@ -12,3 +12,12 @@ else
     driver=("${CC_ANDROID:-$pre/bin/aarch64-linux-android28-clang}")
 fi
 "${driver[@]}" "${flags[@]}" android/native/ptyhost.c -o "$1"
+if [[ $# -gt 1 ]]; then
+    dst=$2
+    for spec in execshim:exec-shim enosys:seccomp-enosys nodump:nodump; do
+        "${driver[@]}" -O2 -shared -fPIC -nostdlib -fno-stack-protector -Wl,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libcc${spec%:*}.so" "android/native/${spec#*:}.c"
+    done
+    "${driver[@]}" -DBIONIC -O2 -shared -fPIC -fno-stack-protector -Wl,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libccexecshimb.so" android/native/exec-shim.c -ldl
+    "${driver[@]}" "${flags[@]}" android/native/loader-run.c -o "$dst/libccrun.so"
+    "${driver[@]}" "${flags[@]}" android/native/seccomp-enosys-run.c -o "$dst/libccenosysrun.so"
+fi

@@ -1,3 +1,9 @@
+import fs from 'node:fs';
+import {applyWorkIslandSetting} from './work-island.mjs';
+import {cmdDescs} from './commands.mjs';
+import {listSkills} from './extensions.mjs';
+import {RUNS} from './runs.mjs';
+import {QUEUE} from './queue.mjs';
 import {CFG} from './config.mjs';
 import {NEXT,readJsonObj,sendJson} from './http.mjs';
 import {getSession,identity,listSessions,persist} from './runs.mjs';
@@ -5,12 +11,11 @@ import {busy} from './queue.mjs';
 import {publish} from './bus.mjs';
 import {loadState, saveState} from './statefile.mjs';
 import path from 'node:path';
-const configFile=path.join(CFG.home,'appearance.json');
-const settings=loadState(configFile,{shape:j=>j && typeof j==='object' ? j:undefined, fallback:()=>({})}).data;
+import {SETTINGS as settings,configFile} from './settings-store.mjs';
 const touched = s=>{if(!persist(s))throw Object.assign(new Error('会话未能保存'),{status:507});publish({type:'sessions_changed',ids:[s.id],op:'update'});};
 export async function routeSessionApi(req,res,u,p){
   const get=req.method==='GET';const ok=v=>sendJson(res,200,v);
-  const model=identity.model;
+  const model=identity.models.some(m=>m.id===settings.model)?settings.model:identity.model;
   const provider={id:'codex',label:'Codex CLI',group:'codex',login:true,nativeModels:true,defaultModel:model,hasKey:identity.loggedIn,protocol:'codex'};
   if(get && p==='/api/sessions'){
     const sessions=listSessions();return ok({sessions:sessions.slice(0,Number(u.searchParams.get('limit'))||5000),total:sessions.length,workspace:CFG.workspace});
@@ -26,24 +31,36 @@ export async function routeSessionApi(req,res,u,p){
     return ok({q,results,total:results.length});
   }
   if(get && p==='/api/trash')return ok({items:listSessions(5000,true),keepDays:0});
-  if(get && p==='/api/status')return ok({keyMode:'login',auth:{loggedIn:identity.loggedIn},workspace:CFG.workspace,provider:'codex',model});
+  if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:'0.178.0',ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:'Codex CLI',keyMode:'login',auth:{loggedIn:identity.loggedIn},workspace:CFG.workspace,provider:'codex',model});
   if(get && p==='/api/notices')return ok({items:[]});
-  if(get && p==='/api/app/upd_status')return ok({items:[],updates:0});
+
   if(get && p==='/api/providers')return ok({active:'codex',configFound:true,providers:[provider]});
   if(get && p==='/api/login/status')return ok({loggedIn:identity.loggedIn,authMethod:identity.loggedIn?'chatgpt':'none',loginMode:true,limits:identity.limits||undefined});
   if(get && p==='/api/models') {
     const currentSession=getSession(u.searchParams.get('sid'));
     const current=currentSession?.model||u.searchParams.get('model')||model;
     const choices=identity.models.length?identity.models:model?[{id:model,name:model}]:[];
-    const effort=currentSession?.effort||u.searchParams.get('effort')||'';
-    return ok({provider:'codex',listProvider:'codex',current,defaultModel:model,effort,nativeModels:true,
+    const effort=currentSession?.effort||u.searchParams.get('effort')||(current===model?settings.effort:'')||'';
+    return ok({provider:'codex',listProvider:'codex',current,defaultModel:identity.model,effort,nativeModels:true,
       providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
-  if(get && p==='/api/capabilities')return ok({workspace:CFG.workspace,provider:'codex',model,loggedIn:identity.loggedIn,slashCommands:['/login','/new','/rename','/undo'].map(name=>({name:name.slice(1)}))});
+  if(get && p==='/api/capabilities'){
+    const tools=['pocket_list','pocket_read','pocket_propose_create','pocket_propose_edit'];
+    const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
+    const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
+    return ok({workspace:CFG.workspace,settings:{permissionMode:'default'},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{ask:tools},
+       slashCommands:[...['login','new','clear','rename','undo','skill'].map(name=>({name})),...custom]});
+  }
   if(get && p==='/api/app/status')return ok({items:[]});
   if(get && p==='/api/settings')return ok({...settings,provider:'codex',model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace});
-  if(get && p==='/api/safe-mode')return ok({on:false});
+  if(req.method==='POST' && p==='/api/safe-mode'){
+    const input=await readJsonObj(req,res);if(!input)return;
+    const on=input.on===true;
+    if(!saveState(configFile,{...settings,safeMode:on}))return sendJson(res,507,{error:'设置保存失败'});
+    settings.safeMode=on;return ok({ok:true,safeMode:on});
+  }
+  if(get && p==='/api/safe-mode')return ok({on:!!settings.safeMode});
   if(get && p==='/api/session-model'){
     const s=getSession(u.searchParams.get('sessionId')||u.searchParams.get('id'));
     return ok({provider:'codex',model:s?.model||u.searchParams.get('model')||model,defaultModel:model,own:!!s?.model,effort:s?.effort||u.searchParams.get('effort')||'',cwd:s?.cwd||CFG.workspace,permissionMode:'default'});
@@ -53,9 +70,25 @@ export async function routeSessionApi(req,res,u,p){
   if(!match&&!['/api/settings','/api/session-model','/api/sessions/trash','/api/trash/restore'].includes(p))return NEXT;
   const b=await readJsonObj(req,res,1<<20);if(!b)return;
   if(p==='/api/settings'){
-    const changes={};for(const k of ['lang','skin','theme','fontScale','font','fontFamily','userName','profile','showThinking','hideTools','showStep','showTime','wrapCode','avatar','accent','bgm','chatBg','sendOnEnter','showUsage','composerStyle']) if(Object.hasOwn(b,k))changes[k]=b[k];
+    const changes={};for(const k of ['builtinWorkIsland','autoCompactWindow','safeMode','autoClean','ghProxy','lang','skin','theme','fontScale','font','fontFamily','userName','profile','showThinking','hideTools','showStep','showTime','wrapCode','avatar','accent','bgm','chatBg','sendOnEnter','showUsage','composerStyle']) if(Object.hasOwn(b,k))changes[k]=b[k];
+    if('model' in b){
+      if(typeof b.model!=='string'||b.model&&!identity.models.some(m=>m.id===b.model))return sendJson(res,400,{error:'该型号不在 Codex 列表中'});
+      changes.model=b.model;changes.effort='';
+    }
+    if('effort' in b){
+      const chosen=identity.models.find(m=>m.id===((changes.model??model)||identity.model));
+      if(typeof b.effort!=='string'||b.effort&&!chosen?.efforts?.includes(b.effort))return sendJson(res,400,{error:'不支持这个思考档位'});
+      changes.effort=b.effort;
+    }
+    if(Object.hasOwn(changes,'autoCompactWindow')){
+      const n=Number(changes.autoCompactWindow);if(!Number.isSafeInteger(n)||n!==0&&(n<100000||n>1000000))return sendJson(res,400,{error:'窗口大小无效'});
+      changes.autoCompactWindow=n;
+    }
+    for(const k of ['builtinWorkIsland','safeMode','ghProxy'])if(k in changes&&typeof changes[k]!=='boolean')return sendJson(res,400,{error:'设置值无效'});
+    if('ghProxy' in changes){const dest=path.join(CFG.runtime,'.gh-proxy');if(changes.ghProxy)fs.writeFileSync(dest,'1',{mode:0o600});else fs.rmSync(dest,{force:true});}
     Object.assign(settings,changes);if(!saveState(configFile,settings))return sendJson(res,500,{error:'设置保存失败'});
-    return ok({...settings,provider:'codex',model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace,ok:true});
+    if('builtinWorkIsland'in changes)applyWorkIslandSetting();
+    return ok({...settings,provider:'codex',model:settings.model||identity.model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace,ok:true});
   }
   if(p==='/api/session-model'){
     const s=getSession(b.sessionId||b.id);if(!s)return sendJson(res,404,{error:'会话不存在'});

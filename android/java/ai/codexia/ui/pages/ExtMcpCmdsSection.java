@@ -83,7 +83,7 @@ final class ExtMcpCmdsSection {
     private void syncStaticCopy() {
         cmdsHeader.setTitle(NativeTheme.t("常用指令")); cmdsHeader.setAction(NativeTheme.t("新建指令"), () -> openCommandDialog(null));
         cmdsHeader.setSubtitle(NativeTheme.t("常发的长提示存成一条指令，输入框里打 / 就能选。/指令名 后面跟的话会填进正文里的 $ARGUMENTS，发给 Codex 时由网关自动展开。"));
-        mcpHeader.setTitle(NativeTheme.t("MCP 服务器")); mcpHeader.setAction(NativeTheme.t("添加 MCP 服务器"), () -> openMcpFormDialog(null));
+        mcpHeader.setTitle(NativeTheme.t("MCP 服务器")); mcpHeader.setSubtitle(NativeTheme.t("当前只读工作台不启动外部 MCP 服务。"));
         mcpSearchBox.setHint(NativeTheme.t("搜索"));
     }
 
@@ -120,7 +120,7 @@ final class ExtMcpCmdsSection {
         if (!sc.error().isEmpty()) { ExtPageView.addLine(cmdsList, t, 12.5f, t.warnColor, sc.error(), 8); return; }
         if (sc.items().isEmpty()) {
             ExtPageView.addNoticeRow(cmdsList, ctx, t, "user".equals(cmdScope) ? NativeTheme.t("还没有常用指令。点「新建指令」存一条。")
-                : NativeTheme.t("这个项目还没有自己的指令。存在这里的指令写进项目的 .claude/commands，项目进了 git 会跟着仓库走。"));
+                : NativeTheme.t("这个项目还没有自己的指令。存在这里的指令写进项目的 .pocket/commands，项目进了 git 会跟着仓库走。"));
             return;
         }
         for (ExtManageModels.CmdItem c : sc.items()) {

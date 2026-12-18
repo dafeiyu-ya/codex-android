@@ -1,6 +1,19 @@
-# Pocket CLI · Android 0.3.0
+# Pocket CLI · Android 0.4.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.4.0 · 原生工作台、工具模块和组件市场
+
+- 应用 `ai.codexia`，ARM64，端口 9797，versionCode 9。使用相同的本地测试签名，可以直接覆盖 0.2.0 / 0.3.0。不要卸载旧版或清数据。原 Gemini 工程、数据和远程仓库不参与升级。
+- **安装顺序**：来源选择 → 从 GitHub 下载 → 勾选模块 → 开始安装 → 下载与校验 → 暂存解包、等长迁移、首次配置 → 三栏工作台。0.3 的精简包缓存不是完整 Devkit，升级会再显示一次来源选择。保留旧缓存本体、终端原目录、项目、聊天和登录文件。也可以选择本地固定版本的 `devkit-ai.geminia.tar.gz` 或 `.tar`（原始文件名，不是本应用包名）；本地完整包是旧整包布局。想单独管理模块请选择 GitHub 路径。也接受同一版本的基础块 `.tar.gz`。
+- **容量**：安装包缓存了原始基础块。保持原默认勾选，另需下载命令行增强、C/C++ 构建及其依赖，合计约 279 MiB。首装只选基础则不下载可选块。开发工具可以晚于安装再添加，无需先登录或调用模型。
+- **左抽屉 → 扩展**：工具包模块、组件、GitHub、常用指令、技能。若未固定到抽屉，在更多中打开。**设置 → 更新**提供工具模块和组件直达、组件更新检查、Devkit 校验、修复、选择本地文件与卸载。卸载工具包会清除整个工具目录及相关组件，界面有二次确认。
+- **左下角账号菜单 → 设置**：还原通用、账户与型号、Codex 行为、后台与并行、存储、设备与权限、更新、用量与耗电、排障。账户页管理官方 ChatGPT 授权、默认模型和思考强度；聊天输入栏仍可选择会话模型。宿主不接受其他引擎和第三方 API Key。任务通知和工作岛按需启用，Android 13+ 可能需要在系统设置允许通知。
+- **引擎与本机工具隔离**：Termux/通用组件运行环境只用于开发工具，不向 `RuntimeFiles.command` 注入加载器/预加载库。Codex 仍使用原版 CLI 的只读会话和文件审核流程。命令行、项目档案和扩展安装与账号授权、代理权限分开处理。没有将旧代理插件、自动启动 MCP、外部提权、系统全盘读写、多代理并行或客户端自动升级移入当前运行路径。用户导入技能可显式输入 `/skill 目录名 任务内容` 作为文档参考。没有加入任何截屏限制。
+- **数据来源与信任**：固定模块 JSON 用 Ed25519 + 固定 SHA-256 校验，原始 `gz`、`tar` 校验完成后才对暂存的工具做路径迁移。19 个功能块（含基础）及 4 个共享层。内置两份原签名组件索引，1 个预置组件和 63 个社区组件；仍按依赖、设备与可用空间判断。签名只确认来源，不能证明任意社区组件无风险。手动安装的程序可使用应用本身的权限，请只安装信任的工具。浏览器组件和 LibreOffice 等仍需按需安装。工具模块安装与 CLI 独立更新，固定版本的 CLI 随 APK 更新。
+- **验收范围**：本地 Linux 夹具用真实工具归档、APK 内的 Java tar 解包器和 Node 暂存迁移，检查了首装默认依赖链以及三个真实扩展归档的加卸载；夹具不执行 Android 的 postinst。没有用真实凭据或替用户登录。原生库、实际下载、首次配置、通知样式仍以目标 Android 系统为准。
+
+以下按历史版本保留当时的行为和测试记录，不是当前安装指引。
 
 ## 0.3.0 · 本地工作台开发版
 
@@ -87,10 +100,14 @@ export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 export ANDROID_JAR=$(ls "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)
 bash scripts/build.sh
 # JVM 测试依赖 libandroid-json-java；可设置 ANDROID_JSON_JAR
-bash scripts/test.sh --live out/pocket-cli-0.3.0-arm64.apk
+bash scripts/test.sh --live out/pocket-cli-0.4.0-arm64.apk
 ```
 
 `--live` 限 ARM64 Linux，使用隔离临时 HOME、原版程序和本机模拟模型，额外验证已签名 APK 的网关启动、请求签名、会话重放、书签、文件冲突、跨账号隔离、原生块解码。网关测试由构建机 Node 运行 APK 中的资源，不能替代 Android 内嵌 Node 真机测试。
+
+### 可选归档回归
+
+构建需 Python 3.11+。`node scripts/catalog.mjs` 校验随源码保留的三份原签名清单。正常 `--live` 使用随 APK 的基础块；可在 `cache/real` 放置对应 release 的原始归档，文件名为 `cli.tar.gz`、`lua.tar.gz`、`gh.tar.gz` 启用 `TEST_DEVKIT=1`，再提供 `lib-clang.tar.gz`、`lib-guile.tar.gz`、`lib-libllvm.tar.gz`、`build.tar.gz` 启用 `TEST_FULL_DEFAULTS=1`。仅在工作区私有文件系统执行，不能在 Android 共享目录解包。额外归档不进入源码和 APK。
 
 ## 网络和本地数据
 
@@ -104,7 +121,7 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
-bash scripts/test.sh --live out/pocket-cli-0.3.0-arm64.apk  # 从最终 APK 提取并测试
+bash scripts/test.sh --live out/pocket-cli-0.4.0-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。

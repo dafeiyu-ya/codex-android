@@ -40,7 +40,7 @@ final class Env {
             try { t.join(450); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
             if (ok[0]) return "127.0.0.2";
             try {
-                android.util.Log.w("hachimia", "127.0.0.2 在本机连不通，界面地址回退 127.0.0.1："
+                android.util.Log.w("Pocket CLI", "127.0.0.2 在本机连不通，界面地址回退 127.0.0.1："
                     + (err[0] != null ? err[0] : "probe timeout"));
             } catch (RuntimeException ignored) {}
             return "127.0.0.1";
@@ -274,7 +274,7 @@ final class Env {
         if (cb == null || cookieVal == null) return;
         try { cb.accept(cookieVal); }
         catch (Throwable ce) {
-            try { android.util.Log.e("hachimia", "onBoot 写 Cookie 异常（不阻塞证明）", ce); }
+            try { android.util.Log.e("Pocket CLI", "onBoot 写 Cookie 异常（不阻塞证明）", ce); }
             catch (Throwable ignored) {}
         }
     }
@@ -304,7 +304,7 @@ final class Env {
                     return new android.webkit.WebResourceResponse("text/plain", "utf-8", code, reason, h, new java.io.ByteArrayInputStream(new byte[0]));
                 }
                 if (code != 200) {
-                    try { android.util.Log.w("hachimia", "fetchStatic " + pq.replaceAll("[?#].*", "") + " HTTP " + code); } catch (Throwable ignored) {}
+                    try { android.util.Log.w("Pocket CLI", "fetchStatic " + pq.replaceAll("[?#].*", "") + " HTTP " + code); } catch (Throwable ignored) {}
                     return null;
                 }
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -316,7 +316,7 @@ final class Env {
                 String got = c.getHeaderField("X-CC-Mac");
                 String want = hmac(t, "static:" + n + ":" + host + ":" + pq + ":" + hex(java.security.MessageDigest.getInstance("SHA-256").digest(body)));
                 if (got == null || !java.security.MessageDigest.isEqual(want.getBytes(), got.getBytes())) {
-                    android.util.Log.e("hachimia", "界面资源 " + pq.replaceAll("[?#].*", "") + " 不是本应用网关给的（没有或对不上 X-CC-Mac），不交给界面");
+                    android.util.Log.e("Pocket CLI", "界面资源 " + pq.replaceAll("[?#].*", "") + " 不是本应用网关给的（没有或对不上 X-CC-Mac），不交给界面");
                     return null;
                 }
                 String ct = c.getContentType(), mime = "application/octet-stream", enc = null;
@@ -333,7 +333,7 @@ final class Env {
                 return new android.webkit.WebResourceResponse(mime, enc, 200, "OK", h, new java.io.ByteArrayInputStream(body));
             } finally { c.disconnect(); }
         } catch (Exception e) {
-            try { android.util.Log.w("hachimia", "fetchStatic 失败 " + pq.replaceAll("[?#].*", "") + ": " + e); } catch (Throwable ignored) {}
+            try { android.util.Log.w("Pocket CLI", "fetchStatic 失败 " + pq.replaceAll("[?#].*", "") + ": " + e); } catch (Throwable ignored) {}
             return null;
         }
     }
@@ -386,7 +386,165 @@ final class Env {
         app = new File(files, "app");
         log = new File(home, "gateway.log");
         tokenFile = new File(home, ".gateway-token");
-        loader = true;
+        loader = useLoader(c) && (mustLoader(c) || ldsoMatches());   // 放最后：ldsoMatches 要用到 usr
     }
+
+    /**
+     * 执行方式。files/.exec-mode 里写 direct / loader，没有就按 targetSdk 定：≥ 29 的包不能直接 exec 数据目录里的文件，只能经加载器。
+     * targetSdk ≥ 29 时写了 direct 也不认（那样什么都起不来）。改了要重启网关才生效
+     */
+    static boolean mustLoader(Context c) { return c.getApplicationInfo().targetSdkVersion >= 29; }
+    static String execPref(Context c) {
+        try { return new String(java.nio.file.Files.readAllBytes(new File(c.getFilesDir(), ".exec-mode").toPath()), "UTF-8").trim(); }
+        catch (Exception e) { return ""; }
+    }
+    static boolean useLoader(Context c) { return mustLoader(c) || "loader".equals(execPref(c)); }
+
+    /**
+     * APK 里的 ld.so 和工具包里现装的是不是同一份。glibc 要求 ld.so 与 libc.so.6 出自同一次构建：
+     * APK 先升级、工具包还没跟上时两者会不一致 —— 28 包此时退回直接执行；36 包没得退，网关日志里会报（见 server.mjs 启动自检）
+     */
+    boolean ldsoMatches() {
+        try {
+            byte[] a = java.nio.file.Files.readAllBytes(new File(nativeLib, "libldlinux.so").toPath());
+            byte[] b = java.nio.file.Files.readAllBytes(new File(usr, "glibc/lib/ld-linux-aarch64.so.1").toPath());
+            return java.util.Arrays.equals(a, b);
+        } catch (Exception e) { return false; }
+    }
+
+    /** 拼要起的命令：经加载器时，数据目录里的 ELF 程序前面加上 linker64 */
+    java.util.List<String> cmd(String... argv) {
+        java.util.List<String> l = new java.util.ArrayList<>(java.util.Arrays.asList(argv));
+        if (loader && isElf(l.get(0)) && !l.get(0).startsWith("/system/")) l.add(0, LINKER);
+        return l;
+    }
+
+    /** 拼装命令并应用环境：若 cmd() 在前面插入了 linker64，自动写入 TERMUX_EXEC__PROC_SELF_EXE 指向真实 ELF（A-09） */
+    ProcessBuilder proc(String... argv) {
+        java.util.List<String> c = cmd(argv);
+        ProcessBuilder pb = new ProcessBuilder(c);
+        apply(pb.environment(), c);
+        return pb;
+    }
+
+    void apply(Map<String, String> e, java.util.List<String> cmd) {
+        apply(e);
+        if (loader && cmd != null && cmd.size() >= 2 && LINKER.equals(cmd.get(0))) {
+            e.put("TERMUX_EXEC__PROC_SELF_EXE", cmd.get(1));
+        }
+    }
+
+    private static boolean isElf(String p) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(p)) {
+            byte[] h = new byte[4];
+            return in.read(h) == 4 && h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F';
+        } catch (Exception e) { return false; }
+    }
+
+    File bin(String name) { return new File(usr, "bin/" + name); }
+
+    /** APK 原生库目录里的文件（/data/app/…/lib/arm64，安装时系统解出来，应用 uid 只读） */
+    String nlib(String name) { return new File(nativeLib, name).getPath(); }
+
+    // 经加载器时程序不会被直接执行，只看文件在不在（canExecute 走 access(X_OK)，不该拿它判断能不能跑）
+    boolean devkitReady() { return new File(usr, ".devkit-ok").isFile() && (loader ? bin("node").isFile() : bin("node").canExecute()); }
+
+    /** 已装工具包的来历（Installer 写的 JSON：base、sha256）。早期版本里只有一行 "ok" → 空对象 */
+    org.json.JSONObject devkitInfo() {
+        try { return new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(new File(usr, ".devkit-ok").toPath()), "UTF-8")); }
+        catch (Exception e) { return new org.json.JSONObject(); }
+    }
+
+    File workspace() {
+        File p = new File(home, "workspace");
+        p.mkdirs();
+        return p;
+    }
+
+    /** 与别的应用交换文件的地方（交付的 APK、截图之类）。拿不到存储权限时为 null */
     File shared() { return null; }
+    void apply(Map<String, String> e) {
+        e.remove("LD_LIBRARY_PATH");
+        e.remove("LD_PRELOAD");
+        e.remove("CCAPP_TEST");
+        e.remove("CCAPP_WITH_DEV_BRIDGE");
+        e.put("PREFIX", usr.getPath());
+        e.put("HOME", home.getPath());
+        e.put("TMPDIR", new File(usr, "tmp").getPath());
+        // app/pre 在最前：pkg / apt（压过工具包里同名的旧说明替身）和 adb（服务改开私有套接字，见 pre/adb）
+        e.put("PATH", new File(app, "pre").getPath() + ":" + usr.getPath() + "/bin:" + new File(app, "bin").getPath() + ":/system/bin:/system/xbin");
+        e.put("LANG", "en_US.UTF-8");
+        e.put("TERM", "xterm-256color");
+        // typst 自带的只有拉丁字体，不给它路径中文就渲染成空白方框；安卓的字体都在 /system/fonts
+        e.put("TYPST_FONT_PATHS", "/system/fonts");
+        // Go 经 linker64 启动时 /proc/self/exe 指向 linker；装了官方 Go 模块才补 GOROOT，避免影响用户自备工具链。
+        File goRoot = new File(usr, "lib/go");
+        if (new File(goRoot, "bin/go").isFile()) e.put("GOROOT", goRoot.getPath());
+        e.put("SHELL", bin("bash").getPath());
+        // 网关（server.mjs）认的变量
+        e.put("CCAPP_PREFIX", usr.getPath());
+        e.put("CCAPP_HOME", home.getPath());
+        e.put("CCAPP_RUNTIME", files.getPath());
+        // 整个应用数据目录（shared_prefs、app_webview… 都在里面）：网关据此把它整个当私有目录（gw/pathguard.mjs，0.6.9 审计 P0-1）
+        e.put("CCAPP_DATA_DIR", files.getParent());
+        e.put("CCAPP_WORKSPACE", workspace().getPath());
+        File sh = shared();
+        if (sh != null) e.put("CCAPP_SHARED", sh.getPath());
+        e.put("CCAPP_PORT", String.valueOf(port()));
+        e.put("CCAPP_SHELL", bin("bash").getPath());
+        e.put("CCAPP_LOADER", new File(usr, "glibc/lib/ld-linux-aarch64.so.1").getPath());
+        e.put("CCAPP_GLIBC_LIB", new File(usr, "glibc/lib").getPath());
+        // 从宿主根环境起统一锁死为 "true"，杜绝网关/子脚本漏传时后台静默原地覆写版本目录破坏 manifest.json 封签
+        // 设备上只有 agy、没有独立的 Claude Code 二进制：不要把 agy 路径再写进 CCAPP_CLAUDE。
+        // config.mjs 里“claude 存在”会被当成“不是纯 agy 模式”（isAgyOnlyMode），
+        // 导致 Claude-only 厂商照常展示、非 ACP 分支拿 glibc 加载器去跑 bionic 的 agy（A7）。
+        e.put("CCAPP_APP_NAME", "Pocket CLI");
+        // 应用自己的原生小库、小程序都在 APK 原生库目录里（应用 uid 改不了，安全 4 第 1 层；build.sh 打包时改名 libcc*.so）
+        e.put("CCAPP_ENOSYS_RUN", nlib("libccenosysrun.so"));
+        e.put("CCAPP_PTYHOST", nlib("libccptyhost.so"));
+        e.put("CCAPP_LOADER_RUN", nlib("libccrun.so"));
+        e.put("CCAPP_7ZZ", nlib("libcc7zz.so"));          // 随包的 7-Zip（文件管理器的压缩包、终端里的 7z / 7zz），见 third_party/7zip
+        // glibc 程序（claude）--preload 的完整列表：再加 libccnodump.so —— 带 CCAPP_NODUMP=1 起的（网关起的发行版 claude）设不可转储，
+        // 别的进程不认这个变量、什么也不做（安全 4 第 3 层，android/native/nodump.c）。经加载器时 applyLoader 再插一个 exec-shim
+        e.put("CCAPP_GLIBC_PRELOAD", nlib("libccenosys.so") + ":" + nlib("libccnodump.so"));
+        e.put("CCAPP_LOG", log.getPath());
+        e.put("CCAPP_LEDGER", Ledger.file(this).getPath());   // 修复账本：网关记安全模式、界面能翻
+        e.put("CCAPP_SEED", new File(home, "seed.json").getPath());
+        e.put("CCAPP_BIN", new File(app, "bin").getPath());
+        if (!appVersion.isEmpty()) e.put("CCAPP_APP_VERSION", appVersion);
+        e.put("CCAPP_TARGET_SDK", String.valueOf(targetSdk));
+        e.put("CCAPP_EXEC", loader ? "loader" : "direct");
+        e.put("CCAPP_NATIVE_LIB", nativeLib);
+        if (loader) applyLoader(e);
+    }
+
+    /**
+     * 「经加载器」的环境（与直接执行的差别全在这里）：
+     *  - bionic：LD_PRELOAD 挂 termux-exec 的 linker 版，exec 数据目录里的程序时自动改成 linker64 起；强制模式，28 包上也照样走（便于验证）
+     *  - glibc：claude 经 APK 里的 libldlinux.so 起，--preload 再加 exec-shim.so，Bun 拉子进程时同样改写（见 native/exec-shim.c）
+     *  - node：经 linker64 起时 process.execPath 是 linker64，execpath.cjs 改回真实路径
+     * glibc 进程不能继承 LD_PRELOAD（bionic 库，ld.so 直接报 invalid ELF header）：网关拉 claude 前会摘掉
+     */
+    private void applyLoader(Map<String, String> e) {
+        String ld = new File(nativeLib, "libldlinux.so").getPath();
+        // bionic 进程：先过 exec-shim-bionic（glibc 程序 / glibc ld.so 改走 APK 里的 ld.so），其余交给 termux-exec 的 linker 版
+        String tx = nlib("libccexecshimb.so") + ":" + new File(usr, "lib/libtermux-exec-linker-ld-preload.so").getPath();
+        e.put("CCAPP_LD", ld);
+        e.put("CCAPP_LOADER", ld);
+        e.put("CCAPP_GLIBC_PRELOAD", nlib("libccenosys.so") + ":" + nlib("libccexecshim.so") + ":" + nlib("libccnodump.so"));
+        e.put("CCAPP_BIONIC_PRELOAD", tx);
+        e.put("LD_PRELOAD", tx);
+        e.put("TERMUX_APP__DATA_DIR", files.getParent());
+        e.put("TERMUX_APP__LEGACY_DATA_DIR", "/data/data/" + pkg);
+        e.put("TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE", "force");
+        // termux-exec 的 linker 模式会先读 ANDROID__BUILD_VERSION_SDK，未设置时才回退调 __system_property_get；
+        // 但 android-tools（adb / fastboot）主程序自身导出了弱符号 __system_property_get（空内存 map 假实现）
+        // 并遮蔽 libc.so，导致回退拿到 -1、system_linker_exec_enabled 退化为 0，在 targetSdk 36 W^X 下
+        // adb fork-server 裸调 execve 报 Permission denied。显式传入本机 SDK 版本即可绕开符号遮蔽。
+        if (android.os.Build.VERSION.SDK_INT > 0) {
+            e.put("ANDROID__BUILD_VERSION_SDK", String.valueOf(android.os.Build.VERSION.SDK_INT));
+        }
+        e.put("CCAPP_LOADER_BIN", new File(files, "loader-bin").getPath());
+        e.put("NODE_OPTIONS", "--require=" + new File(app, "preload/execpath.cjs").getPath());
+    }
 }

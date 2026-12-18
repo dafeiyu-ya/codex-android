@@ -22,7 +22,19 @@ import {routeArc} from './gw/archiver.mjs';
 import {runShutdown} from './gw/crashguard.mjs';
 import {routeSched} from './gw/sched.mjs';
 import {routeUsage} from './gw/usage.mjs';
-const ROUTES=[routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
+import {routeExtensions} from './gw/extensions.mjs';
+import {routeComponents,compRecover,componentBusy} from './gw/components.mjs';
+import {routeModules,moduleBusy} from './gw/modules.mjs';
+import {commandRoutes} from './gw/commands.mjs';
+import {routePreview} from './gw/preview.mjs';
+import {routeOffice} from './gw/office.mjs';
+import {routeStorage,startAutoClean} from './gw/storage.mjs';
+import {queueBusy} from './gw/queue.mjs';
+import {routeReconcile} from './gw/reconcile.mjs';
+import {routeWorkIsland,startWorkIsland,stopWorkIslandSync} from './gw/work-island.mjs';
+import {routeWorkbench,hostReply,checking} from './gw/operations.mjs';
+let maintenance=false;
+const ROUTES=[routeWorkbench,routeReconcile,routeWorkIsland,routeExtensions,routeComponents,routeModules,commandRoutes(()=>['skill','login','new','clear','rename','undo']),routePreview,routeOffice,routeStorage,routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
 const server = http.createServer(async (req, res) => {
   // 请求目标畸形（如 "//[" 或 "//host/path" 协议相对 URL）时直接拒绝 400（AccessAuth P3 / Z3 Q10）
   let u;
@@ -36,7 +48,8 @@ const server = http.createServer(async (req, res) => {
   }
   const p = u.pathname;
 
-  const deny = denyReason(req, u) || (/^\/api\/(term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
+  if(maintenance)return sendJson(res,503,{error:"正在更换工具包"});
+  const deny = denyReason(req, u) || (/^\/api\/(app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
     const now = Date.now();
@@ -88,7 +101,13 @@ fs.mkdirSync(UPLOAD_DIR,{recursive:true,mode:0o700});
 server.maxConnections=80;
 server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
 const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
-owner.on('line',line=>{try {onHost(JSON.parse(line));}catch {process.exit(2);}});
-function stop(){stopTerms();runShutdown();server.close();setTimeout(()=>process.exit(0),250).unref();}
+owner.on('line',line=>{try {const msg=JSON.parse(line);
+  if(msg.op==='nativeReply'){hostReply(msg);return;}
+  if(msg.op==='maintenance'){
+    maintenance=!checking()&&!moduleBusy()&&!componentBusy()&&!queueBusy();
+    process.stdout.write('@pocket '+JSON.stringify({op:'maintenance',ok:maintenance})+'\n');
+  }else onHost(msg);}catch {process.exit(2);}});
+function stop(){stopWorkIslandSync();stopTerms();runShutdown();server.close();setTimeout(()=>process.exit(0),250).unref();}
 owner.on('close',stop);process.once('SIGTERM',stop);
+if(PREFIX){startWorkIsland();startAutoClean();compRecover().catch(e=>log('组件恢复失败：'+e.message));}
 server.listen(CFG.port,UI_HOST,()=>process.stdout.write('@pocket {"op":"ready"}\n'));

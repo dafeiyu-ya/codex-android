@@ -31,9 +31,9 @@ import java.util.function.BooleanSupplier;
  */
 final class DrawerNavViews {
     static final List<String> ALL_NAV_IDS = List.of(
-        "sessions", "projects", "bookmarks", "sched", "usage"
+        "sessions", "projects", "sched", "bookmarks", "ext", "caps", "usage"
     );
-    static final List<String> DEFAULT_PINS = List.of("sessions", "projects", "bookmarks", "sched");
+    static final List<String> DEFAULT_PINS = List.of("sessions", "projects", "sched");
 
     interface NavActionListener {
         default void onOpenSessions() {}

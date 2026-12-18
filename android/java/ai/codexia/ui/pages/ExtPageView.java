@@ -164,7 +164,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
     private void loadAll() { modCompSec.loadAllOnEnter(); loadPlugins(); loadSkills(); mcpCmdsSec.loadAllOnEnter(); }
     private void syncStaticCopy() {
         nextTurnTip.setText(NativeTheme.t("修改自下条消息生效。")); pluginHeader.setTitle(NativeTheme.t("插件"));
-        skillHeader.setTitle(NativeTheme.t("技能")); skillHeader.setAction(NativeTheme.t("从 zip 安装技能"), this::startImportSkills);
+        skillHeader.setTitle(NativeTheme.t("技能"));skillHeader.setSubtitle(NativeTheme.t("用 /skill 目录名 任务内容 将所选说明发送给 Codex，不自动加载。")); skillHeader.setAction(NativeTheme.t("从 zip 安装技能"), this::startImportSkills);
     }
 
     private void loadPlugins() {
@@ -201,7 +201,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
             addActBtn(acts, ctx, theme, NativeTheme.t("卸载"), "ghost", !dis, () -> showConfirm(NativeTheme.t("卸载"), NativeTheme.f("卸载插件 {0}？", p.id()), NativeTheme.t("卸载"), "danger", () -> runPluginOp("uninstall", p.id())));
             row.addView(acts, llp(MP, WC, 0, theme.dp(6), 0, 0)); pluginList.addRow(row);
         }
-        if (shown == 0) addNoticeRow(pluginList, ctx, theme, NativeTheme.t("还没装插件。"));
+        if (shown == 0) addNoticeRow(pluginList, ctx, theme, NativeTheme.t("当前工作台不加载其他代理的插件。开发工具请在模块和组件中安装。"));
     }
     private void runPluginOp(String op, String id) {
         if (!pluginBusy.add(id)) return;
@@ -249,7 +249,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
             }
             skillList.addRow(row);
         }
-        if (shown == 0) addNoticeRow(skillList, ctx, theme, NativeTheme.t("~/.claude/skills 里还没有技能。插件也可能自带技能。"));
+        if (shown == 0) addNoticeRow(skillList, ctx, theme, NativeTheme.t("还没有技能，可导入包含 SKILL.md 的 ZIP。"));
     }
     private void openSkillModeDialog(ExtCoreModels.SkillItem s) {
         FormControlsKit.GoldenDialog d = new FormControlsKit.GoldenDialog(getContext(), theme, NativeTheme.t("技能模式") + " · " + s.name());

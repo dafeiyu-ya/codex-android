@@ -462,6 +462,8 @@ final class Session implements Closeable {
         if(next.cancelled){rejectWorkspace("已停止");return;}
         boolean resume=!next.thread.isEmpty();
         JSONObject params=Wire.start(next.cwd,shell&&!next.scheduled);
+        if(next.autoCompactWindow>=100000 && next.autoCompactWindow<=1000000)
+            params.getJSONObject("config").put("model_auto_compact_token_limit",next.autoCompactWindow);
         if(!hostReady||next.scheduled)params.remove("dynamicTools");
         if(resume){
             params.remove("ephemeral");params.remove("dynamicTools");

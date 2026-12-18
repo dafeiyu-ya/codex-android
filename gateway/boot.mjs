@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 const [root, port] = process.argv.slice(1);
 const die = (why) => { process.stderr.write(`⚠️ [应用文件] ${why}，退出等应用按安装包还原\n`); process.exit(3); };
 if (!root || !path.isAbsolute(root)) die("引导没拿到 files/app 目录");
-// 经 linker64 起时 process.execPath 是 linker64（原来由 NODE_OPTIONS --require lib/execpath.cjs 改回，那也是从盘上读的，网关自己不再挂）；
+// 经 linker64 起时 process.execPath 是 linker64（原来由 NODE_OPTIONS --require preload/execpath.cjs 改回，那也是从盘上读的，网关自己不再挂）；
 // 网关拉的子 node 照旧挂 execpath.cjs：应用把它放在 CCAPP_NODE_OPTIONS 里交过来
 const self = process.env.TERMUX_EXEC__PROC_SELF_EXE;
 if (self && /\/linker64$/.test(process.execPath)) process.execPath = self;

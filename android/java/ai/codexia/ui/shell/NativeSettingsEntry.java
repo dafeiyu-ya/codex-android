@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * 左下角账户弹出菜单构造器（1:1 对齐主力 13-nav-menus.js:487-533）：
  * 设置 / 头像与昵称 / 切换接口与账户 / 用量 / 更新(动态角标) / --- / 帮助 / 更新日志 / 到 GitHub 反馈 / 交流群·讨论区
- * + 仅官方登录模式且登录态已知时显示条件分割线与「退出登录」(红字确认)或「登录账户」
+ * + 仅官方登录模式且登录态已知时显示条件分割线与「Codex 账户」(红字确认)或「登录账户」
  * + 在末尾附加「流畅度压测台」入口（正式版同步开放）。
  */
 public final class NativeSettingsEntry {
@@ -61,11 +61,28 @@ public final class NativeSettingsEntry {
     }
 
     public List<Action> actions() {
-        List<Action> list = new ArrayList<>(4);
-        list.add(new Action("设置", "ic_settings", false, false, "", () -> router.openSettings("",false,false)));
-        list.add(new Action("头像与昵称", "ic_tool_edit", false, false, "", () -> router.openSettings("general",false,true)));
-        list.add(new Action("用量", "ic_usage",false,false,"",()->router.openCenterPage("usage","")));
-        list.add(new Action("Codex · 账号与诊断", "ic_swap", true, false, "",router::confirmLogout));
+        String updSmall = updateCount > 0 ? NativeTheme.f("有 {0} 项可更新", updateCount) : "";
+        List<Action> list = new ArrayList<>(13);
+        list.add(new Action("设置", "ic_settings", false, false, "",
+            () -> router.openSettings("", false, false)));
+        list.add(new Action("头像与昵称", "ic_tool_edit", false, false, "",
+            () -> router.openSettings("general", false, true)));
+        list.add(new Action("Codex 账户", "ic_swap", false, false, "",
+            () -> router.openSettings("provider", false, false)));
+        list.add(new Action("用量", "ic_usage", false, false, "",
+            () -> router.openCenterPage("usage", "")));
+        list.add(new Action("更新", "ic_refresh", false, false, updSmall,
+            () -> router.openSettings("update", false, false)));
+        if (loginMode && Boolean.TRUE.equals(loggedIn)) {
+            list.add(new Action("账号与诊断", "ic_logout", true, true, "",
+                router::confirmLogout));
+        } else if (loginMode && Boolean.FALSE.equals(loggedIn)) {
+            list.add(new Action("登录账户", "ic_swap", true, false, "",
+                router::confirmLogout));
+        }
+        if (onOpenChaosConsole != null) {
+            list.add(new Action("流畅度压测台", "ic_bolt", true, false, "Dev", onOpenChaosConsole));
+        }
         return list;
     }
 

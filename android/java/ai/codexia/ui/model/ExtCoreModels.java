@@ -260,7 +260,7 @@ public final class ExtCoreModels {
             String name = MiniJson.str(s, "name", dir);
             out.add(new SkillItem(dir, name.isEmpty() ? dir : name, MiniJson.str(s, "description", ""),
                 MiniJson.str(s, "descEn", ""), MiniJson.str(s, "component", ""), MiniJson.bool(s, "official", false),
-                MiniJson.bool(s, "orphan", false), MiniJson.str(s, "source", "claude"),
+                MiniJson.bool(s, "orphan", false), MiniJson.str(s, "source", "codex"),
                 MiniJson.bool(s, "readonly", false), MiniJson.str(s, "mode", "on")));
         }
         return new SkillsResponse(true, "", List.copyOf(out), MiniJson.str(root, "dir", ""));

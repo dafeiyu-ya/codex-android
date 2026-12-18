@@ -193,7 +193,7 @@ final class AppFiles {
         try {
             copyAssetDir(c, "app", stage);
             // 原生小库与小程序已经搬进 APK 原生库目录（build.sh），lib/ 里只剩 execpath.cjs；照旧给可执行位无妨
-            for (String d : new String[]{"scripts", "bin", "pre", "lib"}) {
+            for (String d : new String[]{"scripts", "bin", "pre", "preload"}) {
                 File[] fs = new File(stage, d).listFiles();
                 if (fs != null) for (File f : fs) f.setExecutable(true, true);
             }

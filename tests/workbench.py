@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder:
     bind='127.0.0.1'
     with socket.socket() as sock:
         sock.bind((bind,0));port=sock.getsockname()[1]
-    env=dict(POCKET_FIXTURE='1',PATH=os.environ['PATH'],HOME=str(home),CCAPP_HOME=str(home),CCAPP_WORKSPACE=str(workspace),CCAPP_UI_HOST=bind,
+    env=dict(CCAPP_COMP_TARGET_PKG='ai.codexia',POCKET_FIXTURE='1',PATH=os.environ['PATH'],HOME=str(home),CCAPP_HOME=str(home),CCAPP_WORKSPACE=str(workspace),CCAPP_UI_HOST=bind,
              CCAPP_DATA_DIR=str(data),CCAPP_PREFIX=str(data/'files/usr'),CCAPP_RUNTIME=str(data/'files'),CCAPP_SPAWN_KEY='stdin',
              CCAPP_FILES_SHA=hashlib.sha256((app/'FILES').read_bytes()).hexdigest())
     p=subprocess.Popen(['node','--input-type=module','-e',(app/'boot.mjs').read_text(),str(app),str(port)],cwd=app,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
@@ -43,11 +43,23 @@ with tempfile.TemporaryDirectory() as folder:
         token=(home/'.gateway-token').read_text().strip();n=secrets.token_hex(16)
         c=connect();c.request('GET','/__proof?n='+n);boot,proof=c.getresponse().read().decode().strip().split();c.close();assert proof==mac(mac(token,'spawn:'+key),f'proof:{n}:{boot}:{bind}')
         c=connect();c.request('GET','/api/sessions');assert c.getresponse().status==403;c.close()
-        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test'));time.sleep(.08)
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test',models=[dict(id='test',name='test',efforts=['low']),dict(id='other',name='Other',efforts=['high'])]));time.sleep(.08)
         assert api('/api/login/status')['loggedIn'];assert api('/api/status')['keyMode']=='login'
         assert api('/api/sessions')['workspace']==str(workspace)
         assert api('/api/ui',dict(navPins=['sessions','projects']))['navPins']==['sessions','projects']
         print('PASS gateway boot, proof, signed requests, rejection, UI preferences')
+        if os.environ.get('TEST_DEVKIT')=='1':
+            from DevkitRoundtrip import roundtrip
+            roundtrip(data,app,api)
+        assert api('/api/app/upd_status')['items'][1]['id']=='devkit'
+        assert 'pocket_read' in api('/api/capabilities')['tools']
+        assert api('/api/storage')['ok'] and api('/api/energy?view=day')['ok']
+        assert api('/api/reconcile?run=1')['ok'] and api('/api/ledger')['ok']
+        assert api('/api/settings',dict(autoCompactWindow=120000,model='other',effort='high'))['ok']
+        assert api('/api/models')['current']=='other' and api('/api/models')['effort']=='high'
+        api('/api/settings',dict(model='unknown'),expect=400)
+        assert api('/api/safe-mode',dict(on=True))['safeMode']
+        assert not api('/api/safe-mode',dict(on=False))['safeMode']
         assert api('/api/files')['path']==str(workspace)
         api('/api/files?path='+quote(str(home)),expect=403)
         project=api('/api/projects',dict(name='本机项目',mode='new',instr='readme'))['project']
@@ -81,6 +93,7 @@ with tempfile.TemporaryDirectory() as folder:
         api('/api/chat',dict(message='secret',attachments=[str(home/'.gateway-token')]),expect=400)
         body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1',attachments=[str(target)])
         rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'] and cmd['attachments']==[str(target)];sid=cmd['sid']
+        assert cmd['model']=='other' and cmd['effort']=='high' and cmd['autoCompactWindow']==120000
         assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model='test'))
         write(dict(op='delta',id=rid,text='## Title\n\n中文 **test**\n\n```js\nconst x=1;\n```'))
         counts=dict(inputTokens=10,outputTokens=6,cachedInputTokens=3,totalTokens=16)

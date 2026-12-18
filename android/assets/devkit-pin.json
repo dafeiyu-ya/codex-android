@@ -1,0 +1,26 @@
+{
+ "tag": "devkit-2026.12.14",
+ "base": "https://github.com/dafeiyu-ya/gemini-devkit/releases/download/devkit-2026.12.14/",
+ "target": "ai.geminia",
+ "compat": 1,
+ "gz": {
+  "file": "devkit-ai.geminia.tar.gz",
+  "sha256": "4e952d197cb0ca4519bab9bfddaf917ea768392393aa8efdbc2fbb60ddd0465a",
+  "bytes": 715967338
+ },
+ "tar": {
+  "file": "devkit-ai.geminia.tar",
+  "sha256": "af352de1c2c833682e191f56277fa943d0ead4d76867d9114d37398e920769c2",
+  "bytes": 1977487872
+ },
+ "lock": {
+  "file": "devkit.lock.json",
+  "sha256": "d698ddb680153339059cce75deae06db891e31764722f4ac7871c2466fddbca7",
+  "bytes": 144824
+ },
+ "modules": {
+  "file": "modules.json",
+  "sha256": "b6a472c26faa311adc5b63b02f5cbbf26b952539617afa30cad74a672590ff78",
+  "bytes": 101531
+ }
+}

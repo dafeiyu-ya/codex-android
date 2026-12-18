@@ -169,7 +169,7 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
         searchBox.setHint(NativeTheme.t("搜命令、工具、技能…"));
         noMatchView.setContent("ic_search", NativeTheme.t("没有匹配项"), "");
         for (int i = 0; i < 6; i++) { String l = NativeTheme.t(SEC_TITLES[i]); tiles[i].setLabel(l); headers[i].setTitle(l); }
-        headers[IDX_TOOL].setAction(NativeTheme.t("编辑规则"), () -> { if (host != null) host.openSettings("claude"); });
+        headers[IDX_TOOL].setAction(NativeTheme.t("查看规则"), () -> { if (host != null) host.openSettings("codex"); });
         headers[IDX_SKILL].setAction(NativeTheme.t("扩展"), () -> { if (host != null) host.openPage("ext", "skill"); });
         headers[IDX_MCP].setSubtitle(NativeTheme.t("装卸在 扩展 → MCP"));
         headers[IDX_MCP].setAction(NativeTheme.t("查询 MCP"), this::queryMcpStatus);

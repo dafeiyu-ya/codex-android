@@ -29,6 +29,19 @@ import java.net.HttpURLConnection;
 import java.util.concurrent.CountDownLatch;
 
 public class MainActivity extends Activity {
+    private MainBridgeShareHelper bridgeShare;
+    private Intent incoming;
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(!Intent.ACTION_SEND.equals(intent.getAction())&&!Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction()))return;
+        if(bridgeShare!=null)bridgeShare.onNewIntent(intent);else incoming=intent;
+    }
+    private boolean guardShare(android.app.AlertDialog d,int... buttons){
+        d.setOnShowListener(v->{
+            for(int id:buttons){android.widget.Button b=d.getButton(id);if(b!=null)b.setFilterTouchesWhenObscured(true);}
+        });
+        try{d.show();return true;}catch(RuntimeException e){return false;}
+    }
     private Env env;
     private ai.codexia.ui.shell.NativeWorkspaceShell p0Shell;
     private Bundle savedShellState;
@@ -54,22 +67,18 @@ public class MainActivity extends Activity {
         setTheme(uiDark() ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         savedShellState = b;
+        if(b==null)incoming=getIntent();
         // 启动画面结束就直接拿掉，不做淡出：淡出那半秒它压在安装页上，深浅不一致时就是一块颜色不对的区域
         env = new Env(this);
-        boolean installed = new File(env.app,"TAG").isFile();
-        buildSetupUi(installed);
-        if(installed) boot(); else {
-            chooser.setVisibility(View.VISIBLE);chooserScroll.setVisibility(View.VISIBLE);chooserFoot.setVisibility(View.VISIBLE);
-            logScroll.setVisibility(View.GONE);bar.setIndeterminate(false);
-            TextView info=new TextView(this);info.setTextSize(16);info.setTextColor(ai.codexia.ui.theme.UiPaletteCompat.pal(this,uiDark(),"fg"));
-            info.setText("安装本机工作台\n\nCodex、网关及 Git、Bash、Python、Node 和 7-Zip 基础模块随 APK 安装，无需另行下载。\n\n登录由 Codex 处理，提示词和工具结果可能发送至模型服务。本版本仅使用应用内工作区。");
-            chooser.addView(info);
-            android.widget.Button install=new android.widget.Button(this);install.setText("开始安装");chooserFoot.addView(install);
-            install.setOnClickListener(v->{chooserScroll.setVisibility(View.GONE);chooserFoot.setVisibility(View.GONE);logScroll.setVisibility(View.VISIBLE);bar.setIndeterminate(true);boot();});
-        }
+        buildSetupUi(env.devkitReady());
+        boot();
     }
+    private static final int REQ_DEVKIT=10;
+    private volatile CountDownLatch pickWait;
+    private volatile Uri picked;
+    private volatile Uri replaceFile;
+    private volatile String operation="";
     private void boot() {
-        say("正在安装原生工作台…");
         WorkspaceGateway.connect(this, this::say, () -> {
             if (!isDestroyed() && !isFinishing()) showNative();
         }, reason -> {
@@ -78,6 +87,7 @@ public class MainActivity extends Activity {
         });
     }
     private void teardownNativeShell() {
+        if(bridgeShare!=null){bridgeShare.destroy();bridgeShare=null;}
         if (p0Shell != null) { p0Shell.destroy(); p0Shell=null; }
     }
     @Override protected void onDestroy() {
@@ -101,12 +111,335 @@ public class MainActivity extends Activity {
         teardownNativeShell();buildSetupUi(false);say("✗ 网关连接断开，请重新启动");retry.setVisibility(View.VISIBLE);
     }
     void showCodex() { WorkspaceGateway.account(this); }
-    void requestPickDevkitFromUi() { showCodex(); }
-    void requestUninstallFromUi(String item) { showCodex(); }
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (p0Shell != null) p0Shell.onSaveInstanceState(outState);
     }
+
+    private void installFirstDevkit(Installer ins) throws Exception {
+        org.json.JSONObject pin = DevkitCatalog.pin(this);
+        if (pin == null || pin.optJSONObject("gz") == null) throw new java.io.IOException(Tr.t("APK 里的工具包清单坏了"));
+        String file = pin.getJSONObject("gz").getString("file"), base = pin.getString("base");
+        String gh = base + file;
+        while (true) {
+            String c = chooseDevkitSource(pin);
+            if ("github".equals(c)) {
+                // 模块化工具包（钉子里有 modules.json）：取清单、按钉子核 sha256，让用户勾模块，再按块装
+                org.json.JSONObject pm = pin.optJSONObject("modules");
+                if (pm != null) {
+                    byte[] bytes=DevkitCatalog.modules(this,pin);
+                    java.util.List<String> want = chooseModules(new org.json.JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
+                    keepInstallAlive();
+                    ins.installModules(bytes, want, base, pin.getJSONObject("gz").getString("sha256"), false);
+                    return;
+                }
+                File gz = ins.downloadDevkit(pin, gh, null);
+                ins.installDevkit(gz.getPath());
+                gz.delete();      // 解完就删，腾出 650 MB
+                return;
+            }
+            Uri uri = pickDevkitBlocking();
+            if (uri == null) { say(Tr.t("没选文件")); continue; }
+            if (installLocal(ins, uri, false)) return;
+        }
+    }
+
+    /** 在安装页上摆出来源选择，等用户点一个。返回 github / local */
+    private String chooseDevkitSource(org.json.JSONObject pin) throws InterruptedException {
+        final String[] pick = {null};
+        CountDownLatch done = new CountDownLatch(1);
+        SharedPreferences sp = getSharedPreferences("ui", MODE_PRIVATE);
+        String last = sp.getString("devkitSrc", "");
+        org.json.JSONObject gz = pin.optJSONObject("gz"), tar = pin.optJSONObject("tar");
+        File part = new File(env.files, gz.optString("file") + ".part");
+        ui.post(() -> {
+            boolean dark = uiDark();
+            int fg = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "fg"), dim = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "dim");
+            int line = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "line"), accent = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "accent");
+            chooser.removeAllViews();
+            chooserFoot.removeAllViews();
+            TextView q = new TextView(this);
+            q.setTextColor(fg);
+            q.setTextSize(14);
+            q.setPadding(0, dp(4), 0, dp(8));
+            String txt = Tr.f("开发工具包约 {0} MB（解开后约 {1} GB），从哪里装？",
+                String.valueOf(gz.optLong("bytes") >> 20), String.format(java.util.Locale.ROOT, "%.1f", (tar != null ? tar.optLong("bytes") : 0) / 1073741824.0));
+            if (part.length() > 0) txt += "\n" + Tr.f("已经下了 {0} MB，会接着续传。", String.valueOf(part.length() >> 20));
+            q.setText(txt);
+            chooser.addView(q);
+            String[][] opts = {
+                {"github", Tr.t("从 GitHub 下载"), Tr.t("基础包已缓存，可按需下载其余模块")},
+                {"local", Tr.t("选择本地文件…"), Tr.t("已经下好的 devkit-ai.geminia.tar.gz（或 .tar）；装之前核对是不是发布版")},
+            };
+            for (String[] o : opts) {
+                if (o == null) continue;
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(14), dp(10), dp(14), dp(10));
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setCornerRadius(dp(10));
+                bg.setStroke(dp(1), o[0].equals(last) ? accent : line);
+                card.setBackground(bg);
+                TextView t1 = new TextView(this);
+                t1.setText(o[1] + (o[0].equals(last) ? "  · " + Tr.t("上次选的") : ""));
+                t1.setTextColor(fg);
+                t1.setTextSize(15);
+                TextView t2 = new TextView(this);
+                t2.setText(o[2]);
+                t2.setTextColor(dim);
+                t2.setTextSize(12);
+                card.addView(t1);
+                card.addView(t2);
+                card.setClickable(true);
+                card.setOnClickListener(v -> {
+                    if (pick[0] != null) return;
+                    pick[0] = o[0];
+                    sp.edit().putString("devkitSrc", o[0]).apply();
+                    showChooser(false);
+                    done.countDown();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.bottomMargin = dp(8);
+                chooser.addView(card, lp);
+            }
+            showChooser(true);
+        });
+        awaitAlive(done);
+        return pick[0];
+    }
+
+    /** 选项和日志区二选一占剩余高度；选完回到日志 */
+    private void showChooser(boolean on) {
+        if (on) expandSetup();
+        chooser.setVisibility(on ? View.VISIBLE : View.GONE);
+        chooserScroll.setVisibility(on ? View.VISIBLE : View.GONE);
+        chooserFoot.setVisibility(on && chooserFoot.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        logScroll.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) chooserScroll.scrollTo(0, 0);
+    }
+
+    /** 首装默认勾上的模块：Claude 写代码最常用的两样。其余按需在扩展页加装 */
+    static final java.util.Set<String> DEFAULT_MODULES = new java.util.HashSet<>(java.util.Arrays.asList("cli", "build"));
+
+    /** 首装勾选表：基础必装（灰着），共享运行库按勾选自动带上；底下实时算合计下载 / 占用。返回勾上的模块 id */
+    private java.util.List<String> chooseModules(org.json.JSONObject mj) throws Exception {
+        final java.util.List<String> out = new java.util.ArrayList<>();
+        final java.util.Set<String> on = new java.util.LinkedHashSet<>(DEFAULT_MODULES);
+        if(env.devkitReady()) {
+            on.clear();
+            org.json.JSONArray known=mj.getJSONArray("modules");
+            for(int i=0;i<known.length();i++) {
+                org.json.JSONObject mod=known.getJSONObject(i);
+                if(!"shared".equals(mod.optString("kind"))&&new File(env.usr,mod.getString("dir")+"/.ok").isFile())on.add(mod.getString("id"));
+            }
+        }
+        CountDownLatch done = new CountDownLatch(1);
+        org.json.JSONArray all = mj.getJSONArray("modules");
+        ui.post(() -> {
+            boolean dark = uiDark();
+            int fg = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "fg"), dim = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "dim");
+            int line = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "line"), accent = ai.codexia.ui.theme.UiPaletteCompat.pal(MainActivity.this, dark, "accent");
+            chooser.removeAllViews();
+            chooserFoot.removeAllViews();
+            TextView q = new TextView(this);
+            q.setTextColor(fg); q.setTextSize(14); q.setPadding(0, dp(4), 0, dp(8));
+            q.setText(Tr.t("开发工具包按用途分成了模块。勾上要装的，以后也可以在「扩展」页随时加装或卸载。"));
+            chooser.addView(q);
+            TextView sum = new TextView(this);
+            Runnable recalc = () -> {
+                long dl = 0, inst = 0;
+                try {
+                    for (org.json.JSONObject b : Installer.moduleOrder(mj, on)) { if(!DevkitCatalog.cached(b))dl += b.getJSONObject("gz").optLong("bytes"); inst += b.optLong("installed"); }
+                } catch (Exception ignored) {}
+                sum.setText(Tr.f("合计下载约 {0} MB，装好后约 {1} GB", String.valueOf(dl >> 20), String.format(java.util.Locale.ROOT, "%.1f", inst / 1073741824.0)));
+            };
+            for (int i = 0; i < all.length(); i++) {
+                org.json.JSONObject m = all.optJSONObject(i);
+                if (m == null || "shared".equals(m.optString("kind"))) continue;
+                String id = m.optString("id");
+                boolean req = m.optBoolean("required");
+                android.widget.CheckBox cb = new android.widget.CheckBox(this);
+                org.json.JSONObject d = m.optJSONObject("desc");
+                String desc = d == null ? "" : d.optString(Tr.lang().startsWith("zh") ? "zh" : "en", d.optString("zh"));
+                if(req)desc=Tr.t("命令行基本工具、Git / SSH、Python、Node.js、adb 和 glibc。已随安装包缓存。");
+                cb.setText(Installer.moduleName(m) + (req ? "  · " + Tr.t("必装") : "") + "  · " + Tr.f("约 {0} MB", String.valueOf(m.optLong("installed") >> 20)) + "\n" + desc);
+                cb.setTextColor(req ? dim : fg);
+                cb.setTextSize(13);
+                cb.setChecked(req || on.contains(id));
+                cb.setEnabled(!req);
+                cb.setPadding(dp(6), dp(6), 0, dp(6));
+                cb.setOnCheckedChangeListener((v, c2) -> { if (c2) on.add(id); else on.remove(id); recalc.run(); });
+                chooser.addView(cb, new LinearLayout.LayoutParams(-1, -2));
+            }
+            sum.setTextColor(dim); sum.setTextSize(12); sum.setPadding(0, dp(8), 0, dp(8));
+            chooserFoot.addView(sum);
+            recalc.run();
+            TextView go = new TextView(this);
+            go.setText(Tr.t("开始安装"));
+            go.setTextColor(accent); go.setTextSize(15); go.setGravity(Gravity.CENTER);
+            go.setPadding(dp(14), dp(10), dp(14), dp(10));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(10)); bg.setStroke(dp(1), accent);
+            go.setBackground(bg);
+            go.setOnClickListener(v -> {
+                if (done.getCount() == 0) return;
+                out.addAll(on);
+                showChooser(false);
+                done.countDown();
+            });
+            chooserFoot.addView(go, new LinearLayout.LayoutParams(-1, -2));
+            showChooser(true);
+        });
+        awaitAlive(done);
+        return out;
+    }
+
+    private static Intent devkitPickIntent() {
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+    }
+
+    /** 首装：弹系统文件选择器并等它回来；没选返回 null */
+    private Uri pickDevkitBlocking() throws InterruptedException {
+        CountDownLatch l = new CountDownLatch(1);
+        picked = null;
+        pickWait = l;
+        ui.post(() -> {
+            try { startActivityForResult(devkitPickIntent(), REQ_DEVKIT); }
+            catch (Exception e) { say("✗ " + e.getMessage()); l.countDown(); }
+        });
+        try { awaitAlive(l); } finally { pickWait = null; }
+        return picked;
+    }
+
+    private InputStream openUri(Uri u) throws java.io.IOException {
+        if ("file".equals(u.getScheme())) return new java.io.FileInputStream(u.getPath());
+        InputStream in = getContentResolver().openInputStream(u);
+        if (in == null) throw new java.io.IOException(Tr.t("读不了这个文件"));
+        return in;
+    }
+
+    private long sizeOf(Uri u) {
+        if (u == null) return -1;
+        if ("file".equals(u.getScheme())) return new File(u.getPath()).length();
+        try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) {}
+        return -1;
+    }
+    private void awaitAlive(CountDownLatch l) throws InterruptedException {
+        while (!l.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)) if (isDestroyed()) throw new InterruptedException("界面已关闭");
+    }
+    // 下载 / 解包进度：已完成 / 总量 · 百分比 · 速度 · 剩余时间。几百 MB 走十分钟，光一根条看不出是不是卡住了
+    private long lastD = -1, lastT;
+    private double speed;                     // 字节/秒，指数平滑
+    private void progress(long d, long t) {
+        long now = System.currentTimeMillis();
+        if (d < lastD || lastD < 0) { speed = 0; lastD = d; lastT = now; }      // 新的一段（换了阶段）
+        else if (now - lastT >= 1000) {
+            double v = (d - lastD) * 1000.0 / (now - lastT);
+            speed = speed == 0 ? v : speed * 0.7 + v * 0.3;
+            lastD = d; lastT = now;
+        }
+        String txt;
+        if (t <= 0) txt = mb(d);
+        else {
+            txt = mb(d) + " / " + mb(t) + " · " + (d * 100 / t) + "%";
+            if (speed > 0 && d < t) {
+                long eta = (long) ((t - d) / speed);
+                txt += " · " + mb((long) speed) + "/s · " + (eta >= 60 ? Tr.f("剩约 {0} 分", eta / 60) : Tr.f("剩约 {0} 秒", eta));
+            }
+        }
+        final String line = txt;
+        ui.post(() -> {
+            expandSetup();
+            if (bar != null) {
+                if (t <= 0) bar.setIndeterminate(true);
+                else { bar.setIndeterminate(false); bar.setProgress((int) (d * 100 / t)); }
+            }
+            if (stat != null) stat.setText(line);
+        });
+    }
+    private static String mb(long b) { return String.format(java.util.Locale.ROOT, b >= 100 << 20 ? "%.0f MB" : "%.1f MB", b / 1048576.0); }
+    private boolean installService;
+    private void keepInstallAlive(){
+        if(GatewayService.active||installService)return;
+        try { startForegroundService(new Intent(this,GatewayService.class));installService=true; }
+        catch(RuntimeException denied){say("系统未允许后台安装，请保持应用在前台");}
+    }
+    private boolean installLocal(Installer ins, Uri uri, boolean replacing) throws Exception {
+        if(!"content".equals(uri.getScheme())||getPackageName().concat(".share").equals(uri.getAuthority()))
+            throw new java.io.IOException("请选择文件管理器中的开发工具包");
+        long size=sizeOf(uri);
+        Installer.Source src=()->openUri(uri);
+        String[] scan=ins.scanLocal(src,size);
+        org.json.JSONObject pin=DevkitCatalog.pin(this);
+        String sha=pin.getJSONObject("gz").getString("sha256"),tar=pin.getJSONObject("tar").getString("sha256");
+        boolean gzip="gz".equals(scan[1]);
+        if(DevkitCatalog.BASE_SHA.equals(scan[0])) {
+            byte[] bytes=DevkitCatalog.modules(this,pin);
+            ins.installModules(bytes,java.util.List.of(),pin.getString("base"),sha,false);
+            return true;
+        }
+        if(!(gzip?sha:tar).equals(scan[0]))throw new java.io.IOException("文件校验不匹配，请选 "+pin.getString("tag")+" 的整包 tar.gz / tar 或基础包 tar.gz");
+        say(Tr.f("✓ 是已发布的 {0}",pin.getString("tag")));
+        keepInstallAlive();
+        ins.installDevkit(src.open(),size,gzip,pin.getString("base"),sha,tar);
+        return true;
+    }
+    void prepareDevkit() throws Exception {
+        Installer ins=new Installer(env,new Installer.Progress(){
+            public void step(String m){say(m);}
+            public void bytes(long d,long t){progress(d,t);}
+        });
+        try {
+            ins.prepare(this);
+            if("remove".equals(operation)){
+                operation="";
+                ins.uninstallDevkit();ins.dropTrash();
+            }
+            if(replaceFile!=null){
+                Uri source=replaceFile;replaceFile=null;
+                installLocal(ins,source,true);
+            } else if("modules".equals(operation)) {
+                operation="";
+                org.json.JSONObject pin=DevkitCatalog.pin(this);
+                byte[] bytes=DevkitCatalog.modules(this,pin);
+                java.util.List<String> selected=chooseModules(new org.json.JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8)));
+                keepInstallAlive();
+                ins.installModules(bytes,selected,pin.getString("base"),pin.getJSONObject("gz").getString("sha256"),false);
+            } else if(!env.devkitReady())installFirstDevkit(ins);
+            if(!env.devkitReady()||!env.ldsoMatches())throw new java.io.IOException("工具包尚未就绪，请重新安装");
+            String key=Long.toString(env.devkitInfo().optLong("at"));
+            SharedPreferences sp=getSharedPreferences("devkit",MODE_PRIVATE);
+            if(!key.equals(sp.getString("at",""))){
+                Ledger.add(env,"install",true,"开发工具包首次配置已完成",null);
+                sp.edit().putString("at",key).apply();
+            }
+            say(Tr.t("✓ 开发工具包就绪"));
+            if(isDestroyed())throw new InterruptedException("界面已关闭");
+        }finally {
+            if(installService){stopService(new Intent(this,GatewayService.class));installService=false;}
+        }
+    }
+    void requestPickDevkitFromUi(){
+        try { startActivityForResult(devkitPickIntent(),REQ_DEVKIT); }
+        catch(RuntimeException e){toast("无法打开文件选择器");}
+    }
+    void requestUninstallFromUi(String item){
+        if("devkit".equals(item))manageTools("remove",null);
+    }
+    void manageTools(String op,Uri file){
+        String title="remove".equals(op)?"卸载开发工具包":"安装开发工具包";
+        String detail="remove".equals(op)?"将删除工具包、模块、组件和工具目录中自装的包，返回安装页。":"将进入工具包安装页。请在扩展页单独增减模块；重新安装会替换现有工具目录。";
+        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(detail+"项目、会话和账号不删除。当前终端会关闭。")
+            .setNegativeButton(Tr.t("取消"),null).setPositiveButton(Tr.t("继续"),(d,w)->{
+                WorkspaceGateway.maintenance(this,()->{
+                    operation=op;replaceFile=file;
+                    teardownNativeShell();buildSetupUi(false);boot();
+                },this::toast);
+            }).show();
+    }
+    private void toast(String m){ui.post(()->android.widget.Toast.makeText(this,m,android.widget.Toast.LENGTH_LONG).show());}
 
     private boolean uiDark() { return ai.codexia.ui.theme.UiPaletteCompat.night(this); }
     /** 安卓 13+：下一次启动的启动画面按界面里选的外观上色（选「跟随系统」就交还系统）。系统记住这个选择，进程没起来时也生效 */
@@ -298,10 +631,16 @@ public class MainActivity extends Activity {
         retry.setOnClickListener(v -> { retry.setVisibility(View.GONE); stuck.setVisibility(View.GONE); say(Tr.t("— 重试 —")); boot(); });
         // 「我卡住了」：界面还没起来时（安装就失败了）也能把诊断包发出去
         stuck = new android.widget.Button(this);
-        stuck.setText(Tr.t("导出诊断包"));
         stuck.setVisibility(View.GONE);
-        stuck.setText("Codex · 诊断");
-        stuck.setOnClickListener(v -> showCodex());
+        stuck.setText(Tr.t("复制安装错误"));
+        stuck.setOnClickListener(v -> {
+            String last="";
+            for(String line:log.getText().toString().split("\n"))if(line.startsWith("✗"))last=line;
+            if(!last.isEmpty()){
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Pocket CLI",last));
+                toast(Tr.t("已复制"));
+            }
+        });
         chooser = new LinearLayout(this);
         chooser.setOrientation(LinearLayout.VERTICAL);
         chooser.setVisibility(View.GONE);
@@ -360,7 +699,6 @@ public class MainActivity extends Activity {
     }
 
     private void say(String m) {
-        android.util.Log.i("hachimia-setup", m);      // 安装 / 更新出问题时，logcat 里能看到走到了哪一步
         ui.post(() -> {
             if (splashStat != null) splashStat.setText(m);
             if (m.startsWith("✗")) expandSetup();
@@ -383,14 +721,23 @@ public class MainActivity extends Activity {
         applyBars(uiDark());
         getWindow().setBackgroundDrawable(null);
         root = null; splash = null; splashMark = null; splashStat = null;
+        bridgeShare=new MainBridgeShareHelper(this,ui,i->false,this::guardShare);
         NativeHostBridge.notifyGatewayReady();
         p0Shell.onHostResume();
         WorkspaceGateway.foreground(this,resumed);
         WorkspaceGateway.onShown(this);
+        Intent share=incoming;incoming=null;
+        if(share!=null)bridgeShare.onNewIntent(share);
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (p0Shell != null && p0Shell.onActivityResult(req, res, data)) return;
         if (ai.codexia.ui.shell.NativeSaveAsHelper.onActivityResult(this, req, res, data)) return;
+        if(req==REQ_DEVKIT){
+            Uri u=res==RESULT_OK&&data!=null?data.getData():null;
+            CountDownLatch l=pickWait;
+            if(l!=null){picked=u;l.countDown();}else if(u!=null)manageTools("local",u);
+            return;
+        }
         super.onActivityResult(req,res,data);
     }
     /** 浏览器认作回环 / 0.0.0.0 的 IPv4 写法：127.0.0.1、127.1、2130706433、0x7f000001、0177.0.0.1……（按 inet_aton 的规矩解析） */

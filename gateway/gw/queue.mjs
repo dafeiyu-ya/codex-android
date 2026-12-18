@@ -1,3 +1,6 @@
+import { SETTINGS } from './settings-store.mjs';
+import { expandCustomCommand } from './commands.mjs';
+import { expandSkill } from './extensions.mjs';
 // Original native event contract, single Codex lane. The Java owner speaks stdio to Codex.
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -35,7 +38,7 @@ function begin(){
   RUNS.set(r.id,r);
   emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
   emit(r,{type:'session_created',cwd:s.cwd});state();
-  command({op:'turn',id:r.id,scheduled:!!r.taskId,sid:s.id,cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+  command({op:'turn',id:r.id,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
 }
 function end(r,m){
   flushPend(r);
@@ -44,12 +47,13 @@ function end(r,m){
   if(extra){emit(r,{type:'note',text:extra,kind:m.error?'error':'info'});}
   if(s){
     record(r,s);
-    s.turns.push({outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
+    s.turns.push({...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
     s.mtime=Date.now();
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
   }
   RUNS.delete(r.id);
   emit(r,{type:'run_end',outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,aborted:!!m.aborted,failed:!!m.error,durationMs});
+  if(process.env.POCKET_NATIVE&&!m.aborted)command({op:'taskEnded'});
   if(m.aborted||m.error) for(const q of pending)q.held=true;
   state();publish({type:'sessions_changed',op:'update',ids:[r.sessionId]});begin();
 }
@@ -108,7 +112,7 @@ export async function routeQueue(req,res,u,p){
     else if(i>=0){const [q]=pending.splice(i,1);if(p.endsWith('/promote')){q.held=false;pending.unshift(q);}}
     state();begin();return sendJson(res,200,{ok:true});
   }
-  const text=String(b.message||'').trim();
+  let text=String(b.message||'').trim();
   if(!text||text.length>12000)return sendJson(res,400,{error:'消息不能为空，且不超过 12000 个字符'});
   if(!identity.loggedIn){command({op:'account'});return sendJson(res,409,{error:'请先登录 ChatGPT'});}
   if(!identity.ready && !RUNS.size)return sendJson(res,409,{error:'Codex 尚未就绪'});
@@ -132,9 +136,17 @@ export async function routeQueue(req,res,u,p){
   if(b.projectId&&!project)return sendJson(res,404,{error:'项目不存在'});
   const cwd=s?.cwd||project?.path||CFG.workspace;
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
+  if(text.startsWith('/')&&!SETTINGS.safeMode){
+    try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
+    catch(e){return sendJson(res,400,{error:e.message});}
+    if(!text||text.length>12000)return sendJson(res,400,{error:'指令展开后超出单条消息长度'});
+  }
   if(!s){
     sid=crypto.randomUUID();
-    s={id:sid,title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:b.pin?.model||'',effort:b.pin?.effort||''};
+    const chosen=b.pin?.model||project?.model||SETTINGS.model||'';
+    const entry=identity.models.find(v=>v.id===(chosen||identity.model));
+    const effort=b.pin?.effort||project?.effort||SETTINGS.effort||'';
+    s={id:sid,title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:entry?chosen:'',effort:entry?.efforts?.includes(effort)?effort:''};
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
@@ -163,3 +175,5 @@ export function launchScheduled(task) {
   begin();return {id,sid:s.id};
 }
 export function interruptScheduled(id){if(RUNS.get(id)?.taskId)command({op:'stop',id});}
+
+export const QUEUE=pending;export const sidForItem=it=>it.sessionId;export const queueBusy=()=>pending.length>0||RUNS.size>0;

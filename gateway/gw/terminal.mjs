@@ -68,25 +68,99 @@ function ptyCommand() {
   if(process.env.POCKET_FIXTURE==='1')return ['/usr/bin/python3','-c',PY_PTY];
   return null;
 }
+const LOADER_BIN_CORE = ["bash", "sh"];
+const loaderBinCache = new Map(); // loaderBin -> { target, mtimes: Map<dir, mtimeMs> }
+
+export function ensureLoaderBin(envLike = process.env, { extraDirs = [] } = {}) {
+  const execMode = envLike.CCAPP_EXEC || "";
+  const loaderRun = envLike.CCAPP_LOADER_RUN || "";
+  const loaderBin = envLike.CCAPP_LOADER_BIN || (CFG.runtime ? path.join(CFG.runtime, "loader-bin") : "");
+  if (execMode !== "loader" || !loaderRun || !loaderBin || !fs.existsSync(loaderRun)) return "";
+
+  const scanDirs = [
+    envLike.CCAPP_BIN && path.join(envLike.CCAPP_BIN, "..", "pre"),
+    PREFIX && path.join(PREFIX, "bin"),
+    path.join(CFG.home, ".hachimia", "bin"),
+    path.join(CFG.home, ".cccodroid", "bin"),
+    envLike.CCAPP_BIN,
+    ...extraDirs,
+  ].filter(Boolean);
+
+  const curMtimes = new Map();
+  for (const d of scanDirs) {
+    try { curMtimes.set(d, fs.statSync(d).mtimeMs); } catch { curMtimes.set(d, -1); }
+  }
+  const hit = loaderBinCache.get(loaderBin);
+  if (hit && hit.target === loaderRun && fs.existsSync(path.join(loaderBin, "bash")) && hit.mtimes.size === curMtimes.size) {
+    let same = true;
+    for (const [d, mt] of curMtimes) {
+      if (hit.mtimes.get(d) !== mt) { same = false; break; }
+    }
+    if (same) return loaderBin;
+  }
+
+  try {
+    fs.mkdirSync(loaderBin, { recursive: true, mode: 0o700 });
+    const want = new Set(LOADER_BIN_CORE);
+    for (const d of scanDirs) {
+      let ents;
+      try { ents = fs.readdirSync(d); } catch { continue; }
+      for (const name of ents) {
+        if (!name || name === "." || name === ".." || name.includes("/") || name.startsWith(".")) continue;
+        try {
+          const st = fs.statSync(path.join(d, name));
+          if (!st.isFile() || (st.mode & 0o111) === 0) continue;
+        } catch { continue; }
+        want.add(name);
+      }
+    }
+    const existing = new Set();
+    try {
+      for (const name of fs.readdirSync(loaderBin)) existing.add(name);
+    } catch {}
+    for (const name of want) {
+      const link = path.join(loaderBin, name);
+      let ok = false;
+      if (existing.has(name)) {
+        try { ok = fs.readlinkSync(link) === loaderRun; } catch {}
+      }
+      if (!ok) {
+        try { fs.unlinkSync(link); } catch {}
+        try { fs.symlinkSync(loaderRun, link); } catch {}
+      }
+    }
+    for (const name of existing) {
+      if (want.has(name) || name.startsWith(".")) continue;
+      try { fs.unlinkSync(path.join(loaderBin, name)); } catch {}
+    }
+    loaderBinCache.set(loaderBin, { target: loaderRun, mtimes: curMtimes });
+    return loaderBin;
+  } catch (e) {
+    log(`[loader-bin] 准备跳板目录失败: ${e.message}`);
+    return "";
+  }
+}
+
+// Only for the manual terminal, package manager, Git and other workbench utilities.
+// Codex has an independent Java ProcessBuilder and never uses these variables.
 export function termEnv(){
-  const base=process.env.POCKET_NATIVE;
-  const home=path.join(CFG.home,'terminal');
-  fs.mkdirSync(home,{recursive:true,mode:0o700});
-  const env={HOME:home,TERM:'xterm-256color',COLORTERM:'truecolor',LANG:'C.UTF-8',LC_ALL:'C.UTF-8',
-    TZ:process.env.TZ||'UTC',PATH:'/system/bin:/system/xbin',TMPDIR:process.env.TMPDIR||CFG.workspace};
-  if(base)Object.assign(env,{
-    PREFIX,PATH: `${PREFIX}/bin:/system/bin:/system/xbin`,SHELL:`${PREFIX}/bin/bash`,LD_LIBRARY_PATH:base,
-    TERMINFO:`${PREFIX}/share/terminfo`,GIT_EXEC_PATH:`${PREFIX}/libexec/git-core`,GIT_TEMPLATE_DIR:`${PREFIX}/share/git-core/templates`,
-    GIT_SSL_CAINFO:`${PREFIX}/etc/tls/cert.pem`,CURL_CA_BUNDLE:`${PREFIX}/etc/tls/cert.pem`,SSL_CERT_FILE:`${PREFIX}/etc/tls/cert.pem`,
-    PYTHONHOME:PREFIX,PYTHONPYCACHEPREFIX:`${home}/pycache`,NPM_CONFIG_PREFIX:`${home}/node`,
-    GIT_CEILING_DIRECTORIES:path.dirname(CFG.workspace),GIT_CONFIG_NOSYSTEM:'1',GIT_ALLOW_PROTOCOL:'https:http:file'
-  });
-  if(process.env.POCKET_FIXTURE==='1') Object.assign(env,{PATH:'/usr/bin:/bin',SHELL:'/bin/sh',GIT_CONFIG_NOSYSTEM:'1'});
+  if(!process.env.POCKET_NATIVE){
+    const home=path.join(CFG.home,'terminal');fs.mkdirSync(home,{recursive:true,mode:0o700});
+    return {HOME:home,TERM:'xterm-256color',LANG:'C.UTF-8',PATH:'/usr/bin:/bin',SHELL:'/bin/sh',GIT_CONFIG_NOSYSTEM:'1'};
+  }
+  const bin=ensureLoaderBin();
+  const env={...process.env,HOME:CFG.home,PREFIX,TERM:'xterm-256color',COLORTERM:'truecolor',LANG:'C.UTF-8',
+    PATH:[bin,path.join(HERE,'pre'),`${PREFIX}/bin`,path.join(CFG.home,'.hachimia/bin'),path.join(CFG.home,'.cccodroid/bin'),path.join(HERE,'bin'),'/system/bin','/system/xbin'].filter(Boolean).join(':'),
+    SHELL:bin?path.join(bin,'bash'):`${PREFIX}/bin/bash`,LD_PRELOAD:process.env.CCAPP_BIONIC_PRELOAD,
+    TERMINFO_DIRS:`${PREFIX}/share/terminfo`,CCAPP_TERMINAL:'1',
+    GIT_CEILING_DIRECTORIES:path.dirname(CFG.workspace),GIT_CONFIG_NOSYSTEM:'1',
+    GIT_SSL_CAINFO:`${PREFIX}/etc/tls/cert.pem`,CURL_CA_BUNDLE:`${PREFIX}/etc/tls/cert.pem`,SSL_CERT_FILE:`${PREFIX}/etc/tls/cert.pem`};
+  for(const k of ['CCAPP_NODUMP','CCAPP_TOKEN_FILE','CCAPP_SPAWN_KEY','CCAPP_FILES_SHA','CCAPP_SELF_EXE','TERMUX_EXEC__PROC_SELF_EXE','LD_LIBRARY_PATH'])delete env[k];
   return env;
 }
 export function killTree(child){ if(child?.pid>0&&child.exitCode===null){try{process.kill(-child.pid,'SIGTERM');}catch{child.kill('SIGTERM');}} }
 export function stopTerms(){for(const t of TERMS.values())termKill(t);}
-function ensureShell(){return process.env.POCKET_NATIVE?`${PREFIX}/bin/bash`:(process.env.POCKET_FIXTURE==='1'?'/bin/sh':'/system/bin/sh');}
+export function ensureShell(){return process.env.POCKET_NATIVE?`${PREFIX}/bin/bash`:(process.env.POCKET_FIXTURE==='1'?'/bin/sh':'/system/bin/sh');}
 
 function termInfo(t) {
   return { id: t.id, title: t.title, cols: t.cols, rows: t.rows, created: t.created, alive: t.alive, code: t.code };
@@ -125,7 +199,7 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
   const id = seq.toString(36) + crypto.randomBytes(8).toString("hex");   // 别靠 Math.random 那 20 来位（审查 低20）
   // 终端里的每个进程都带着这个标记：关闭终端时按它把 setsid 跑掉的后代也找出来（200-4.04）
   env.CCAPP_TERM_ID = id;
-  const child = spawn(pc[0], [...pc.slice(1), String(rows), String(cols), shell, ...(process.env.POCKET_NATIVE?['--noprofile','--rcfile',`${PREFIX}/etc/pocket.bashrc`,'-i']:[])], {
+  const child = spawn(pc[0], [...pc.slice(1), String(rows), String(cols), shell, ...(process.env.POCKET_NATIVE?['-i']:[])], {
     cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"],
   });
   const t = {

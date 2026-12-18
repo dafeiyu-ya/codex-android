@@ -31,8 +31,13 @@ final class WorkspaceGateway {
     private static volatile String failure="";
     private final CountDownLatch listening=new CountDownLatch(1), connected=new CountDownLatch(1);
     private final Session session;
+    private final WorkbenchActions actions;
     private final ReviewDialogs reviews=new ReviewDialogs();
-    private static boolean visible;
+    private static volatile boolean visible;
+    static void waitingReview(){
+        WorkspaceGateway g=current;
+        if(!visible&&g!=null&&!g.closing)g.actions.notifyTask(true);
+    }
     static MainActivity visibleActivity(){
         MainActivity a=screen.get();return visible&&a!=null&&!a.isDestroyed()&&!a.isFinishing()?a:null;
     }
@@ -40,7 +45,7 @@ final class WorkspaceGateway {
         if(a!=screen.get())return;
         visible=on;
         WorkspaceGateway g=current;
-        if(g!=null && on)g.reviews.show();
+        if(g!=null&&!g.closing){g.actions.foreground(on);if(on)g.reviews.show();}
     }
     static void undo(MainActivity a){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a);}
     private String toolsState="";
@@ -61,6 +66,7 @@ final class WorkspaceGateway {
                 WorkspaceGateway g=current;
                 if(g==null||g.closing||g.node==null||!g.node.isAlive()) {
                     if(g!=null)g.close();
+                    a.prepareDevkit();
                     g=new WorkspaceGateway(app,progress);current=g;
                     g.start(app);
                 }
@@ -75,9 +81,7 @@ final class WorkspaceGateway {
         });
     }
     static void onShown(MainActivity a) {
-        WorkspaceGateway g=current;
-        if (visible) foreground(a,true);
-        if(g!=null && g.view!=null && !g.view.loggedIn && panel==null) account(a);
+        if(visible)foreground(a,true);
     }
     static void account(MainActivity a) {
         if(a==null||a.isFinishing()||a.isDestroyed())return;
@@ -97,6 +101,7 @@ final class WorkspaceGateway {
     private WorkspaceGateway(Context app, Consumer<String> progress) {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
         RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
+        actions=new WorkbenchActions(app,env);
         session=new Session(runtime,true,this::update);
         session.attach(this::write);session.reviewWith(reviews);
     }
@@ -115,17 +120,7 @@ final class WorkspaceGateway {
         });
     }
     private void start(Context app) throws Exception {
-        Installer.install(app,env);
-        progress.accept("✓ 工作台资源和本地网关已校验");
-        progress.accept("安装基础工具包 · Git / Bash / Python / Node…");
-        boolean installed=false;
-        try {
-            Toolchain.install(app,env);installed=true;
-            toolsState="✓ 本机工具包 · Git / Bash / Python / Node / 7-Zip";
-        } catch(Exception missing) {
-            toolsState="! 基础模块不可用 · "+(missing instanceof IOException?Wire.clip(String.valueOf(missing.getMessage()),120):missing.getClass().getSimpleName());
-        }
-        progress.accept(toolsState);
+        toolsState="✓ 开发工具包 · "+(env.devkitInfo().has("modules")?"模块化":"整包")+" · Git / Bash / Python / Node / 7-Zip";
         session.toolStatus(toolsState);
         byte[] random=new byte[32];new SecureRandom().nextBytes(random);
         StringBuilder key=new StringBuilder();for(byte b:random)key.append(Integer.toHexString((b&255)+256).substring(1));
@@ -135,15 +130,18 @@ final class WorkspaceGateway {
         ProcessBuilder builder=new ProcessBuilder(new File(env.nativeLib,"libworknode.so").getAbsolutePath(),
                 "--input-type=module","-e",boot,env.app.getPath(),String.valueOf(AppConfig.PORT)).directory(env.app);
         Map<String,String> vars=builder.environment();vars.clear();
-        vars.put("LD_LIBRARY_PATH",env.nativeLib);vars.put("CCAPP_CHILD_LD_LIBRARY_PATH","");
-        vars.put("HOME",env.home.getPath());vars.put("CCAPP_HOME",env.home.getPath());
-        vars.put("CCAPP_RUNTIME",env.files.getPath());vars.put("CCAPP_DATA_DIR",app.getDataDir().getPath());
-        vars.put("TMPDIR",app.getCacheDir().getPath());vars.put("PATH","/system/bin");
-        if(installed) {
-            vars.put("POCKET_NATIVE",env.nativeLib);
-            vars.put("CCAPP_7ZZ",new File(env.nativeLib,"libcc7zz.so").getPath());
-            vars.put("CCAPP_PTYHOST",new File(env.nativeLib,"libccptyhost.so").getPath());
-        }
+        env.apply(vars);
+        vars.put("CCAPP_BUILTIN_ISLAND","1");
+        vars.put("POCKET_NATIVE",env.nativeLib);
+        vars.put("CCAPP_COMP_TARGET_PKG",env.pkg);
+        String childPreload=vars.get("LD_PRELOAD");
+        vars.put("CCAPP_CHILD_LD_PRELOAD",childPreload);
+        vars.put("LD_PRELOAD",childPreload.replace(new File(env.usr,"lib/libtermux-exec-linker-ld-preload.so").getPath(),env.nlib("libtermux-exec-linker-ld-preload.so")));
+        vars.put("LD_LIBRARY_PATH",env.nativeLib);
+        vars.put("CCAPP_CHILD_LD_LIBRARY_PATH","");
+        vars.put("CCAPP_CHILD_NODE",env.bin("node").getPath());
+        vars.put("CCAPP_NODE_OPTIONS",vars.remove("NODE_OPTIONS"));
+        vars.put("TERMUX_EXEC__PROC_SELF_EXE",env.nlib("libworknode.so"));
         vars.put("TZ",java.util.TimeZone.getDefault().getID());
         vars.put("CCAPP_PREFIX",env.usr.getPath());vars.put("CCAPP_WORKSPACE",workspace.getCanonicalPath());
         vars.put("CCAPP_UI_HOST",Env.host());vars.put("CCAPP_SPAWN_KEY","stdin");
@@ -155,9 +153,10 @@ final class WorkspaceGateway {
         if(!listening.await(25,TimeUnit.SECONDS)||!node.isAlive())
             throw new IOException("网关启动失败："+(!nodeFault.isEmpty()?nodeFault:node.isAlive()?"等待超时":"退出码 "+node.exitValue()));
         session.start(app.getSharedPreferences("codex",0).getBoolean("dns",false));
-        if(!connected.await(100,TimeUnit.SECONDS))throw new IOException("Codex 启动超时");
+        // Local projects, terminals and package management are usable even if the agent is offline.
+        connected.await(3,TimeUnit.SECONDS);
         progress=null;
-        if(view==null || view.phase==Session.Phase.FAILED)throw new IOException(view==null?"Codex 进程断开":view.status);
+        if(!node.isAlive()||closing)throw new IOException("本地工作台连接断开");
     }
     private void drainErrors(){
         try(BufferedReader r=new BufferedReader(new InputStreamReader(node.getErrorStream(),StandardCharsets.UTF_8))){
@@ -177,6 +176,10 @@ final class WorkspaceGateway {
                 if(!line.startsWith("@pocket ")||line.length()>180000)continue;
                 JSONObject m=new JSONObject(line.substring(8));
                 switch(m.optString("op")) {
+                    case "native": actions.handle(m,this::write);break;
+                    case "workIsland": actions.frame(m.optJSONObject("frame"));break;
+                    case "taskEnded": if(!visible)actions.notifyTask(false);break;
+                    case "maintenance": canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;
                     case "ready": listening.countDown();break;
                     case "turn": session.workspaceTurn(m,workspace); break;
                     case "stop": session.workspaceStop(m.optString("id")); break;
@@ -193,5 +196,25 @@ final class WorkspaceGateway {
             }
         }
     }
-    private void close(){closing=true;MAIN.post(reviews::clear);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
+    private volatile boolean canStop;
+    static void maintenance(MainActivity a,Runnable run,Consumer<String> error){
+        BOOT.execute(()->{
+            try{
+                WorkspaceGateway g=current;
+                if(g!=null&&!g.closing){
+                    if(g.view==null||g.view.phase!=Session.Phase.READY)throw new IOException("请先结束当前任务或登录");
+                    g.maintenanceReplyReset();
+                    g.write(new JSONObject().put("op","maintenance"));
+                    if(!g.reply.await(6,TimeUnit.SECONDS)||!g.canStop)throw new IOException("请等待队列、模块或组件安装完成");
+                    g.close();
+                    if(!g.node.waitFor(4,TimeUnit.SECONDS))throw new IOException("网关未停止，请重启应用");
+                    current=null;
+                }
+                MAIN.post(()->{if(!a.isDestroyed())run.run();});
+            }catch(Exception ex){MAIN.post(()->error.accept(ex.getMessage()));}
+        });
+    }
+    private volatile CountDownLatch reply;
+    private void maintenanceReplyReset(){canStop=false;reply=new CountDownLatch(1);}
+    private void close(){if(closing)return;closing=true;actions.close();MAIN.post(reviews::clear);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
 }

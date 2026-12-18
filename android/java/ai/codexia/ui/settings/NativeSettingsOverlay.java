@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import ai.codexia.ui.net.SettingsOpsClient;
 import ai.codexia.ui.theme.NativeTheme;
 import ai.codexia.ui.theme.SkinPageMetrics;
 import ai.codexia.ui.theme.SkinRules;
@@ -28,6 +29,9 @@ import ai.codexia.ui.widgets.PageShellKit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -43,7 +47,9 @@ public final class NativeSettingsOverlay extends FrameLayout {
 
     private record CatSpec(String id, String labelKey, String icon) {}
     private static final List<CatSpec> CATS = List.of(
-        new CatSpec("general", "通用", "ic_set_general"), new CatSpec("provider", "Codex", "ic_star")
+        new CatSpec("general", "通用", "ic_set_general"), new CatSpec("provider", "账户与型号", "ic_star"), new CatSpec("codex", "Codex 行为", "ic_spark"),
+        new CatSpec("run", "后台与并行", "ic_set_run"), new CatSpec("storage", "存储", "ic_storage"), new CatSpec("device", "设备与权限", "ic_device"),
+        new CatSpec("update", "更新", "ic_refresh"), new CatSpec("usage", "用量与耗电", "ic_gauge"), new CatSpec("trouble", "排障", "ic_wrench")
     );
 
     private static final class NavRow {
@@ -58,7 +64,8 @@ public final class NativeSettingsOverlay extends FrameLayout {
     private final Context appCtx;
     private final SettingsHost outerHost, paneHost;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final AtomicInteger visitToken = new AtomicInteger(0);
+    private final ExecutorService probeIo = Executors.newSingleThreadExecutor(r -> { Thread th = new Thread(r, "hachimia-set-probe"); th.setDaemon(true); return th; });
+    private final AtomicInteger visitToken = new AtomicInteger(0), discoverGen = new AtomicInteger(0);
     private final Map<String, PaneFactory> factories = new LinkedHashMap<>();
     private final Map<String, SettingsCatPane> panes = new LinkedHashMap<>();
     private final Map<String, NavRow> navRows = new LinkedHashMap<>();
@@ -115,6 +122,13 @@ public final class NativeSettingsOverlay extends FrameLayout {
 
         registerPaneFactory("general", GeneralSettingsPane::new);
         registerPaneFactory("provider", ProviderSettingsPane::new);
+        registerPaneFactory("codex", BehaviorSettingsPane::new);
+        registerPaneFactory("run", RunSettingsPane::new);
+        registerPaneFactory("storage", StorageSettingsPane::new);
+        registerPaneFactory("device", DeviceSettingsPane::new);
+        registerPaneFactory("update", UpdateSettingsPane::new);
+        registerPaneFactory("usage", UsageSettingsPane::new);
+        registerPaneFactory("trouble", TroubleSettingsPane::new);
         applyTheme(theme);
     }
 
@@ -152,6 +166,9 @@ public final class NativeSettingsOverlay extends FrameLayout {
     public static String resolveInitialCategory(String cat, boolean wideMode, String lastWideCat) {
         return isKnownCat(cat) ? cat : (wideMode ? (lastWideCat != null && isKnownCat(lastWideCat) ? lastWideCat : "general") : null);
     }
+    public static boolean shouldProbeUpdateBadge(String activeCat) { return !"update".equals(activeCat); }
+    public static int invalidateUpdateProbe(String catId, AtomicInteger gen) { return gen == null ? 0 : ("update".equals(catId) ? gen.incrementAndGet() : gen.get()); }
+    public static boolean canApplyUpdateProbe(int probeGen, AtomicInteger gen) { return gen != null && gen.get() == probeGen; }
 
     public void open(String cat, boolean triggerIssue, boolean focusProfile) {
         if (destroyed) return;
@@ -163,19 +180,19 @@ public final class NativeSettingsOverlay extends FrameLayout {
             activeCat = null; activePane = null;
             if (target == null) navScroll.scrollTo(0, 0);
         }
-        syncLayoutChrome(w, h); selectCategory(target, triggerIssue, focusProfile);
+        syncLayoutChrome(w, h); selectCategory(target, triggerIssue, focusProfile); if (shouldProbeUpdateBadge(activeCat)) probeUpdateBadge();
     }
     public void close() { if (opened) closeInternal(true); }
     private void closeInternal(boolean notifyHost) {
         if (!opened) return;
-        opened = false; visitToken.incrementAndGet();
+        opened = false; visitToken.incrementAndGet(); discoverGen.incrementAndGet();
         if (activePane != null) { activePane.onLeave(); activePane = null; }
         activeCat = null; paneHostView.removeAllViews(); setVisibility(GONE);
         if (notifyHost && outerHost != null) outerHost.closeSettings();
     }
     public void onPause() {
         if (!opened || destroyed) return;
-        paused = true; visitToken.incrementAndGet(); if (activePane != null) activePane.onPause();
+        paused = true; visitToken.incrementAndGet(); discoverGen.incrementAndGet(); if (activePane != null) activePane.onPause();
     }
     public void onResume() {
         if (!opened || destroyed || !paused) return;
@@ -214,8 +231,8 @@ public final class NativeSettingsOverlay extends FrameLayout {
         if (nr != null) { nr.badgeText = badgeText == null ? "" : badgeText.trim(); nr.badgeHighlight = highlight; syncNavRow(nr); }
     }
     public void destroy() {
-        destroyed = true; opened = false; visitToken.incrementAndGet();
-        removeCallbacks(deferredLayoutSync); mainHandler.removeCallbacksAndMessages(null);
+        destroyed = true; opened = false; visitToken.incrementAndGet(); discoverGen.incrementAndGet();
+        removeCallbacks(deferredLayoutSync); mainHandler.removeCallbacksAndMessages(null); probeIo.shutdownNow();
         if (activePane != null) { activePane.onLeave(); activePane = null; }
         for (SettingsCatPane p : panes.values()) p.destroy();
         panes.clear(); paneHostView.removeAllViews();
@@ -231,6 +248,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         if (destroyed) return;
         String nextCat = isKnownCat(catId) ? catId : (wideMode ? "general" : null);
         if (nextCat != null) lastWideCat = nextCat;
+        invalidateUpdateProbe(nextCat, discoverGen);
         boolean sameCat = (nextCat == null && activeCat == null) || (nextCat != null && nextCat.equals(activeCat));
         if (sameCat && !triggerAction && !focusTarget && (nextCat == null || activePane != null || paneHostView.getChildCount() > 0)) {
             syncModeVisibility(); syncHeaderTitle(); syncNavRows(); return;
@@ -262,6 +280,20 @@ public final class NativeSettingsOverlay extends FrameLayout {
         SettingsCatPane created = fac != null ? fac.create(getContext(), theme, paneHost) : null;
         if (created != null) { created.applyTheme(theme); panes.put(catId, created); }
         return created;
+    }
+
+    private void probeUpdateBadge() {
+        if (destroyed || !opened || paused || !shouldProbeUpdateBadge(activeCat)) return;
+        int myGen = discoverGen.incrementAndGet();
+        try {
+            probeIo.execute(() -> {
+                SettingsOpsClient.UpdateStatusResult res = SettingsOpsClient.fetchUpdateStatus(appCtx);
+                if (destroyed || paused || !canApplyUpdateProbe(myGen, discoverGen) || !res.ok() || res.status() == null) return;
+                int n = res.status().availableCount();
+                mainHandler.post(() -> { if (!destroyed && opened && !paused && canApplyUpdateProbe(myGen, discoverGen))
+                    updateCategoryBadge("update", n > 0 ? String.valueOf(n) : "", n > 0); });
+            });
+        } catch (RejectedExecutionException ignored) { /* 销毁过程中忽略更新徽标探测 */ }
     }
 
     private void syncResponsiveMode(int totalW, int totalH, boolean fromLayout) {
@@ -409,7 +441,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         @Override public int currentVisitToken() { return visitToken.get(); }
         @Override public boolean isCatVisible(String catId, int visit) { return !destroyed && opened && !paused && catId != null && catId.equals(activeCat) && visit == visitToken.get(); }
         @Override public void updateCategoryBadge(String catId, String text, boolean hl) {
-            NativeSettingsOverlay.this.updateCategoryBadge(catId, text, hl);
+            invalidateUpdateProbe(catId, discoverGen); NativeSettingsOverlay.this.updateCategoryBadge(catId, text, hl);
             if (outerHost != null) outerHost.updateCategoryBadge(catId, text, hl);
         }
         @Override public void switchCategory(String catId) { selectCategory(catId, false, false); }

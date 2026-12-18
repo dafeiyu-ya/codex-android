@@ -181,6 +181,14 @@ public final class NativeHostBridge {
         return Env.fetchStatic(pathAndQuery);
     }
 
+    public static void requestDevkitInstall(Context c){
+        while(c instanceof android.content.ContextWrapper w){
+            if(c instanceof MainActivity ma){ma.manageTools("modules",null);return;}
+            c=w.getBaseContext();
+        }
+    }
+    public static boolean backgroundActive(){return GatewayService.active;}
+    public static void toggleBackground(Context c){GatewayService.toggle(c);}
     public static void requestPickDevkit(Activity act) {
         if (act instanceof MainActivity ma) ma.requestPickDevkitFromUi();
     }

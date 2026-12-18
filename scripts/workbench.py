@@ -11,7 +11,7 @@ PKG='ai.codexia'
 BASE='https://github.com/dafeiyu-ya/gemini-devkit/releases/download/devkit-2026.12.14/devkit-base-ai.geminia.tar.gz'
 ARCHIVE='6ee89b9c2e98150b87f4fee4e908a4bb05dd7cf57750823305367b7c6bb0c037'
 SRC=json.loads((ROOT/'scripts/source-gwpin.json').read_text())
-GW={k:v for k,v in SRC['gw'].items() if k not in ('libz.so','libtermux-exec-linker-ld-preload.so')}
+GW={k:v for k,v in SRC['gw'].items() if k != 'libz.so'}
 
 def sha(data):return hashlib.sha256(data).hexdigest()
 def require(ok,msg):

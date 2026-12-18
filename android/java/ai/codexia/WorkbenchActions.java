@@ -1,0 +1,107 @@
+package ai.codexia;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.provider.Settings;
+import org.json.JSONObject;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import static ai.codexia.Wire.obj;
+
+/** Small, closed list of native operations for the original signed settings clients. No command runner. */
+final class WorkbenchActions {
+    private final Context app;
+    private final Env env;
+    private final NotificationManager manager;
+    private final PendingIntent open;
+    private final WorkIsland island;
+    private final SharedPreferences prefs;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static final String CHANNEL="workspace-tasks";
+    private static final int NOTICE=83;
+    WorkbenchActions(Context c,Env env){
+        this.env=env;this.app=c.getApplicationContext();
+        manager=app.getSystemService(NotificationManager.class);
+        prefs=app.getSharedPreferences("notify",0);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL,"任务通知",NotificationManager.IMPORTANCE_DEFAULT));
+        open=PendingIntent.getActivity(app,NOTICE,new Intent(app,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        island=new WorkIsland(app,manager,prefs);
+        Battery.watch(app);
+    }
+    void close(){worker.shutdownNow();island.cancel();manager.cancel(NOTICE);}
+    void foreground(boolean on){Battery.foreground(on);if(on)manager.cancel(NOTICE);}
+    void frame(JSONObject f){if(f!=null)island.render(f,open);}
+    void notifyTask(boolean ask){
+        if(!prefs.getBoolean(ask?"ask":"done",false)||!manager.areNotificationsEnabled())return;
+        try{
+            manager.notify(NOTICE,new Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.ic_bolt)
+                .setContentTitle(ask?"Codex · 等待确认":"Codex · 本轮已结束").setContentText("点按返回工作台")
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build());
+        }catch(RuntimeException ignored){}
+    }
+    void handle(JSONObject message,Consumer<JSONObject> send){
+        String op=message.optString("action"),id=message.optString("id");
+        JSONObject args=message.optJSONObject("args");
+        Runnable task=()->{
+            JSONObject result;
+            try {result=run(op,args==null?new JSONObject():args);}
+            catch(Exception e){result=obj("ok",false,"message","操作失败："+e.getClass().getSimpleName());}
+            send.accept(obj("op","nativeReply","id",id,"result",result));
+        };
+        if(op.equals("upd_verify"))worker.execute(task);else task.run();
+    }
+    private void requestNotifications(){
+        if(android.os.Build.VERSION.SDK_INT<33 || manager.areNotificationsEnabled())return;
+        MainActivity a=WorkspaceGateway.visibleActivity();
+        if(a!=null)a.runOnUiThread(()->{
+            if(a.isDestroyed()||a.isFinishing())return;
+            a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},572);
+        });
+    }
+    private JSONObject run(String op,JSONObject args) throws Exception {
+        switch(op){
+            case "battery":return Battery.snapshot(app);
+            case "upd_verify":{
+                Installer ins=new Installer(env,new Installer.Progress(){
+                    public void step(String s){} public void bytes(long done,long total){}
+                });
+                JSONObject r=ins.verifyDevkit(true);
+                if(!r.optBoolean("manifest"))return obj("ok",false,"message","工具包缺少校验清单");
+                boolean ok=r.optInt("missing")==0&&r.optInt("changed")==0;
+                String msg="已核对 "+r.optInt("total")+" 项 · 缺失 "+r.optInt("missing")+" · 变动 "+r.optInt("changed");
+                Ledger.add(env,"verify",ok,msg,r);
+                return obj("ok",true,"message",msg,"verify",r);
+            }
+            case "island_status":return island.status();
+            case "island_set":island.set(args);return island.status();
+            case "island_preview":requestNotifications();return island.preview(open);
+            case "notify_status":case "notify_set":{
+                if("notify_set".equals(op))for(String k:new String[]{"ask","done"})if(args.has(k))prefs.edit().putBoolean(k,args.optBoolean(k)).apply();
+                boolean ch=manager.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
+                if("notify_set".equals(op)&&(args.optBoolean("done")||args.optBoolean("ask")))requestNotifications();
+                return obj("ok",true,"system",manager.areNotificationsEnabled(),"chAsk",ch,"chDone",ch,
+                    "ask",prefs.getBoolean("ask",false),"done",prefs.getBoolean("done",false));
+            }
+            case "open_app_settings":case "island_promo_settings":case "notify_settings":{
+                MainActivity a=WorkspaceGateway.visibleActivity();
+                if(a==null)return obj("ok",false,"message","请回到前台再试");
+                a.runOnUiThread(()->{
+                    try{
+                        if(op.equals("island_promo_settings"))island.openPromoSettings();
+                        else if(op.equals("notify_settings"))a.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,app.getPackageName()));
+                        else a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+app.getPackageName())));
+                    }catch(RuntimeException ignored){}
+                });
+                return obj("ok",true);
+            }
+            default:return obj("ok",false,"message","不支持此操作");
+        }
+    }
+}
