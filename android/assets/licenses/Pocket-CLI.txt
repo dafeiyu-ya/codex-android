@@ -1,5 +1,9 @@
-Pocket CLI is an independent experimental client. Not affiliated with or endorsed by OpenAI.
-Native text clipping adapted from hachimia, dev baseline 17df072:
+Pocket CLI — independent third-party Android workspace; not an official OpenAI application.
+Native workspace, setup UI, resource deployment, signed gateway, native message projection,
+files, projects, settings and other components adapted from hachimia (17df072):
 Copyright 2026 Buddy-Further / greyoak111 and contributors. Apache-2.0.
-OpenAI Codex 0.178.0 and its codex-code-mode-host and bwrap companions are unmodified external executables.
-See android/assets/licenses for bundled notices. No upstream APK keys or private data are included.
+Modifications include an independent package/prefix and a Codex-only agent and session path.
+OpenAI Codex 0.178.0, its Code Mode Host and bwrap are unmodified official executables.
+The bundled Termux gateway runtime is separately hash verified and prefix relocated.
+See assets/licenses in the APK for software notices including the upstream baseline notice,
+which describes the original project and is not a list of enabled features of this build.

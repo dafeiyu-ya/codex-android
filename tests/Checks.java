@@ -1,4 +1,4 @@
-package dev.pocket.cli;
+package ai.codexia;
 
 import java.io.File;
 import java.io.BufferedReader;
@@ -15,7 +15,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
-import static dev.pocket.cli.Wire.obj;
+import static ai.codexia.Wire.obj;
 
 public final class Checks {
     private static int count;

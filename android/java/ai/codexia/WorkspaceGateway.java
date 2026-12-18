@@ -1,0 +1,166 @@
+package ai.codexia;
+
+import android.app.Activity;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.json.JSONObject;
+
+/** Single app-process owner. Signed UI traffic and Codex stdio never share authentication material. */
+final class WorkspaceGateway {
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static final ExecutorService BOOT=Executors.newSingleThreadExecutor();
+    private static volatile WorkspaceGateway current;
+    private static WeakReference<MainActivity> screen=new WeakReference<>(null);
+    private static CodexAccount panel;
+    private static volatile String failure="";
+    private final CountDownLatch listening=new CountDownLatch(1), connected=new CountDownLatch(1);
+    private final Session session;
+    private final File workspace;
+    private final Env env;
+    private volatile Session.View view;
+    private volatile Process node;
+    private volatile boolean closing;
+    private BufferedWriter writer;
+    private volatile Consumer<String> progress;
+    private volatile String nodeFault="";
+
+    static void connect(MainActivity a, Consumer<String> progress, Runnable ready, Consumer<String> error) {
+        screen=new WeakReference<>(a);
+        Context app=a.getApplicationContext();
+        BOOT.execute(()->{
+            try {
+                WorkspaceGateway g=current;
+                if(g==null||g.closing||g.node==null||!g.node.isAlive()) {
+                    if(g!=null)g.close();
+                    g=new WorkspaceGateway(app,progress);current=g;
+                    g.start(app);
+                }
+                if(!NativeHostBridge.proveGateway(true))throw new IOException("本地网关身份验证失败");
+                failure="";
+                MAIN.post(()->{if(screen.get()==a)ready.run();});
+            } catch(Exception ex) {
+                failure=ex instanceof IOException ? Wire.clip(String.valueOf(ex.getMessage()),250) : ex.getClass().getSimpleName();
+                if(current!=null)current.close();
+                MAIN.post(()->{if(screen.get()==a)error.accept(failure);});
+            }
+        });
+    }
+    static void onShown(MainActivity a) {
+        WorkspaceGateway g=current;
+        if(g!=null && g.view!=null && !g.view.loggedIn && panel==null) account(a);
+    }
+    static void account(MainActivity a) {
+        if(a==null||a.isFinishing()||a.isDestroyed())return;
+        WorkspaceGateway g=current;
+        if(panel!=null)panel.close();
+        if(g==null||g.closing) {
+            new android.app.AlertDialog.Builder(a).setTitle("Pocket CLI").setMessage(failure).setPositiveButton("确定",null).show();return;
+        }
+        CodexAccount[] entry=new CodexAccount[1];
+        entry[0]=new CodexAccount(a,g.session,()->{if(panel==entry[0])panel=null;});
+        panel=entry[0];
+        panel.show(g.view);
+    }
+    static void detach(MainActivity a){
+        if(screen.get()==a){screen.clear();if(panel!=null)panel.close();}
+    }
+    private WorkspaceGateway(Context app, Consumer<String> progress) {
+        env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
+        RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
+        session=new Session(runtime,true,this::update);
+        session.attach(this::write);
+    }
+    private void update(Session.View data) {
+        Session.View previous=view; view=data;
+        if(data.phase==Session.Phase.READY||data.phase==Session.Phase.FAILED)connected.countDown();
+        Consumer<String> progressAtUpdate=progress;
+        if(progressAtUpdate!=null && (previous==null||!previous.status.equals(data.status)))progressAtUpdate.accept(data.status);
+        if(previous!=null && previous.phase==data.phase && previous.status.equals(data.status) && previous.loggedIn==data.loggedIn)return;
+        MAIN.post(()->{
+            if(current!=this || closing)return;
+            if(panel!=null)panel.update(data);
+            MainActivity owner=screen.get();
+            if(previous!=null && previous.loggedIn!=data.loggedIn && owner!=null)owner.refreshAccount();
+        });
+    }
+    private void start(Context app) throws Exception {
+        Installer.install(app,env);
+        progress.accept("✓ 工作台资源和本地网关已校验");
+        byte[] random=new byte[32];new SecureRandom().nextBytes(random);
+        StringBuilder key=new StringBuilder();for(byte b:random)key.append(Integer.toHexString((b&255)+256).substring(1));
+        NativeHostBridge.resetGatewayBoot();Env.spawnKey=key.toString();
+        String boot=AppFiles.assetText(app,"app/boot.mjs");
+        if(boot==null)throw new IOException("网关引导资源缺失");
+        ProcessBuilder builder=new ProcessBuilder(new File(env.nativeLib,"libworknode.so").getAbsolutePath(),
+                "--input-type=module","-e",boot,env.app.getPath(),String.valueOf(AppConfig.PORT)).directory(env.app);
+        Map<String,String> vars=builder.environment();vars.clear();
+        vars.put("LD_LIBRARY_PATH",env.nativeLib);vars.put("CCAPP_CHILD_LD_LIBRARY_PATH","");
+        vars.put("HOME",env.home.getPath());vars.put("CCAPP_HOME",env.home.getPath());
+        vars.put("CCAPP_RUNTIME",env.files.getPath());vars.put("CCAPP_DATA_DIR",app.getDataDir().getPath());
+        vars.put("TMPDIR",app.getCacheDir().getPath());vars.put("PATH","/system/bin");
+        vars.put("CCAPP_PREFIX",env.usr.getPath());vars.put("CCAPP_WORKSPACE",workspace.getCanonicalPath());
+        vars.put("CCAPP_UI_HOST",Env.host());vars.put("CCAPP_SPAWN_KEY","stdin");
+        vars.put("CCAPP_FILES_SHA",AppFiles.listSha(app));
+        node=builder.start();writer=new BufferedWriter(new OutputStreamWriter(node.getOutputStream(),StandardCharsets.UTF_8));
+        writer.write(Env.spawnKey);writer.newLine();writer.flush();
+        new Thread(this::readNode,"native-workspace").start();
+        new Thread(this::drainErrors,"gateway-errors").start();
+        if(!listening.await(25,TimeUnit.SECONDS)||!node.isAlive())
+            throw new IOException("网关启动失败："+(!nodeFault.isEmpty()?nodeFault:node.isAlive()?"等待超时":"退出码 "+node.exitValue()));
+        session.start(app.getSharedPreferences("codex",0).getBoolean("dns",false));
+        if(!connected.await(100,TimeUnit.SECONDS))throw new IOException("Codex 启动超时");
+        progress=null;
+        if(view==null || view.phase==Session.Phase.FAILED)throw new IOException(view==null?"Codex 进程断开":view.status);
+    }
+    private void drainErrors(){
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(node.getErrorStream(),StandardCharsets.UTF_8))){
+            for(String s; (s=r.readLine())!=null;) {
+                if(listening.getCount()>0 && nodeFault.isEmpty() && !s.isBlank())nodeFault=Wire.clip(s,170);
+            }
+        }catch(IOException ignored){ /* peer exited */ }
+    }
+    private synchronized void write(JSONObject obj){
+        if(closing||writer==null)return;
+        try{writer.write(obj.toString());writer.newLine();writer.flush();}
+        catch(IOException e){if(node!=null)node.destroy();}
+    }
+    private void readNode(){
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(node.getInputStream(),StandardCharsets.UTF_8))){
+            for(String line; (line=r.readLine())!=null && !closing;) {
+                if(!line.startsWith("@pocket ")||line.length()>180000)continue;
+                JSONObject m=new JSONObject(line.substring(8));
+                switch(m.optString("op")) {
+                    case "ready": listening.countDown();break;
+                    case "turn": session.workspaceTurn(m,workspace); break;
+                    case "stop": session.workspaceStop(m.optString("id")); break;
+                    case "account": MAIN.post(()->{if(current==this)account(screen.get());});break;
+                    default:break;
+                }
+            }
+        }catch(Exception ex){nodeFault=ex.getClass().getSimpleName();}
+        finally {
+            listening.countDown();connected.countDown();
+            if(!closing&&current==this){
+                close();
+                MAIN.post(()->{MainActivity a=screen.get();if(current==this && a!=null && !a.isDestroyed())a.gatewayLost();});
+            }
+        }
+    }
+    private void close(){closing=true;progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
+}

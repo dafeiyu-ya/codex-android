@@ -3,6 +3,10 @@ import hashlib, os, shutil, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+if __package__:
+    from . import workbench
+else:
+    import workbench
 VERSION = '0.178.0'
 BASE = f'https://github.com/openai/codex/releases/download/rust-v{VERSION}/'
 CACHE = Path(os.getenv('CODEX_CACHE', 'cache'))
@@ -50,7 +54,7 @@ def prepare(out):
         dest.chmod(0o755)
         print(tool, VERSION, raw)
     with (out / 'Pins.java').open('w') as j:
-        print('package dev.pocket.cli; final class Pins {', file=j)
+        print('package ai.codexia; final class Pins {', file=j)
         app = ET.parse('android/AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName']
         print(f'    static final String APP_VERSION = "{app}";', file=j)
         print(f'    static final String VERSION = "{VERSION}";', file=j)
@@ -66,13 +70,15 @@ def lib(tool):
 
 def pack(out):
     with zipfile.ZipFile(out / 'base.apk', 'a', zipfile.ZIP_DEFLATED, compresslevel=3) as z:
-        z.write(out / 'dex/classes.dex','classes.dex')
+        for dex in sorted((out/'dex').glob('classes*.dex')): z.write(dex,dex.name)
+        workbench.pack(out,z)
         for tool in FILES: z.write(out / tool,lib(tool))
 
 def verify(apk):
     with zipfile.ZipFile(apk) as z:
-        if sorted(n for n in z.namelist() if n.startswith('lib/')) != sorted(map(lib,FILES)):
+        if sorted(n for n in z.namelist() if n.startswith('lib/')) != sorted([*map(lib,FILES),*map(workbench.entry,workbench.GW)]):
             raise ValueError('Unexpected native payload')
+        workbench.verify(z)
         for tool, (_, expected) in FILES.items():
             with z.open(lib(tool)) as f: check(f,expected)
             print('verified APK:', tool, expected)

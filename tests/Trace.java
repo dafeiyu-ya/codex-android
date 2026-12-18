@@ -1,4 +1,4 @@
-package dev.pocket.cli;
+package ai.codexia;
 
 import java.io.File;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -33,6 +33,8 @@ public final class Trace {
     static Session.View ready() throws Exception { return until(v -> v.phase == Session.Phase.READY); }
     public static void main(String[] args) throws Exception {
         try (Session s = new Session(new RuntimeFiles(), false, updates::add)) {
+            java.util.List<org.json.JSONObject> wire = new java.util.concurrent.CopyOnWriteArrayList<>();
+            s.attach(wire::add);
             s.start(false);
             if (ready().loggedIn) throw new AssertionError();
             s.login(Session.LoginMethod.DEVICE); until(v -> v.code.equals("TEST-1234"));
@@ -85,6 +87,26 @@ public final class Trace {
             Session.View complete = ready();
             if (!complete.loginHelp.isEmpty()) throw new AssertionError("stale issue after success");
             if (!complete.loggedIn || !complete.authUrl.isEmpty() || !complete.code.isEmpty()) throw new AssertionError("browser auth");
+            File dir=new File(System.getProperty("java.io.tmpdir")).getCanonicalFile();
+            String original="";
+            for(int i=1;i<=3;i++){
+                String id="work-"+i;
+                s.workspaceTurn(Wire.obj("id",id,"thread",i==3?original:"","cwd",dir.getPath(),"message","relay-check:"+id),dir);
+                until(v->v.phase==Session.Phase.SENDING); ready();
+                StringBuilder output=new StringBuilder();String bound="";int ends=0;
+                for(org.json.JSONObject ev:wire){
+                    if(!id.equals(ev.optString("id")))continue;
+                    if("thread".equals(ev.optString("op")))bound=ev.getString("thread");
+                    if("delta".equals(ev.optString("op")))output.append(ev.getString("text"));
+                    if("end".equals(ev.optString("op")))ends++;
+                }
+                if(bound.isEmpty()||ends!=1||!"原生工作台".contentEquals(output))throw new AssertionError("Codex relay");
+                if(i==1)original=bound;
+                if(i==2&&original.equals(bound))throw new AssertionError("cross-session reuse");
+                if(i==3&&!original.equals(bound))throw new AssertionError("resume failed");
+            }
+            if(wire.toString().contains("authUrl")||wire.toString().contains("TEST-1234"))throw new AssertionError("login leaked to gateway");
+            System.out.println("PASS: Java client → workspace stream, A/B/A thread switching, no auth secrets on UI bus");
             System.out.println("PASS: synthetic file-tool exchange, offline login flows including device, callback and token exchange 403, callback timeout, cancellation, stale ID, OAuth successful completion, redaction, stream, refusal, interrupt and logout");
         }
     }

@@ -8,7 +8,7 @@ jar=${ANDROID_JAR:-$(ls "$root"/platforms/android-*/android.jar | sort -V | tail
 # On native ARM Linux prefer distribution binaries over x86_64 SDK executables.
 if [[ $(uname -m) == aarch64 ]]; then PATH="$PATH:$bt"; else PATH="$bt:$PATH"; fi
 export PATH
-for bin in javac java keytool curl python3 aapt2 d8 zipalign apksigner; do
+for bin in node javac java keytool curl python3 aapt2 d8 zipalign apksigner; do
     command -v "$bin" >/dev/null || { echo "Missing tool: $bin" >&2; exit 1; }
 done
 out=out/work
@@ -16,15 +16,19 @@ mkdir -p out
 rm -rf "$out"
 mkdir -p "$out"/{classes,dex}
 python3 scripts/runtime.py prepare "$out"
+python3 scripts/workbench.py "$out"
+mkdir -p "$out/gen" "$out/resources"
+for d in third_party/androidx/res/*; do aapt2 compile --dir "$d" -o "$out/resources/$(basename "$d").zip"; done
 aapt2 compile --dir android/res -o "$out/res.zip"
 res=${ANDROID_RES:-$jar}
 if [[ -z ${ANDROID_RES:-} && $(uname -m) == aarch64 && -r /usr/share/android-framework-res/framework-res.apk ]]; then
     res=/usr/share/android-framework-res/framework-res.apk
 fi
-aapt2 link --manifest android/AndroidManifest.xml -I "$res" -A android/assets -o "$out/base.apk" "$out/res.zip"
-javac --release 17 -encoding UTF-8 -cp "$jar" -d "$out/classes" "$out/Pins.java" android/java/dev/pocket/cli/*.java
+extra=androidx.recyclerview:androidx.core:androidx.core.ktx:androidx.customview.poolingcontainer:androidx.annotation.experimental:androidx.lifecycle.runtime:androidx.arch.core
+aapt2 link --manifest android/AndroidManifest.xml -I "$res" -A "$out/assets" -0 otf -0 ttf --auto-add-overlay --java "$out/gen" --extra-packages "$extra" -o "$out/base.apk" "$out/resources/"*.zip "$out/res.zip"
+bash scripts/compile.sh "$jar"
 find "$out/classes" -name '*.class' > "$out/classlist"
-d8 --min-api 28 --lib "$jar" --output "$out/dex" @"$out/classlist"
+d8 --release --min-api 28 --lib "$jar" --output "$out/dex" @"$out/classlist" third_party/androidx/jars/*.jar
 python3 scripts/runtime.py pack "$out"
 zipalign -f 4 "$out/base.apk" "$out/aligned.apk"
 # A dedicated local test identity, never the old application's release key.

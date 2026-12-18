@@ -27,13 +27,19 @@ for line in sys.stdin:
     elif method=='initialized': pass
     elif method=='command/exec': answer(exitCode=1, stderr='cannot establish app-server socket mount isolation')
     elif method=='account/read': answer(account={'type':'chatgpt'} if signed else None)
+    elif method=='model/list': answer(data=[{'model':'test','displayName':'Test','supportedReasoningEfforts':[{'reasoningEffort':'medium'}]}])
+    elif method=='thread/resume':
+        assert 'ephemeral' not in p and 'dynamicTools' not in p and p['excludeTurns'] and p['sandbox']=='read-only'
+        tid=p['threadId']
+        cwd=pathlib.Path(p['cwd'])
+        answer(thread={'id':tid,'ephemeral':False},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
     elif method=='thread/start':
         assert p['config']['features']['shell_tool'] is False and p['sandbox']=='read-only'
         assert [v['name'] for v in p['dynamicTools']]==['pocket_read_sample']
         cwd=pathlib.Path(p['cwd'])
         thread+=1
-        tid=str(thread)
-        answer(thread={'id':tid,'ephemeral':True},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
+        tid='session-'+str(thread)
+        answer(thread={'id':tid,'ephemeral':p['ephemeral']},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
     elif method=='account/login/start' and p=={'type':'chatgpt'}:
         attempt+=1
         url=('https://auth.openai.com/oauth/authorize?response_type=code&client_id=PRIVATE'
@@ -73,7 +79,13 @@ for line in sys.stdin:
     elif method=='turn/start':
         assert p['threadId']==tid
         prompt=p['input'][0]['text']
-        if prompt.startswith('missing-host'):
+        if prompt.startswith('relay-check'):
+            turn=prompt.split(':')[1]
+            answer(turn={'id':turn})
+            note('item/agentMessage/delta',threadId=tid,turnId=turn,itemId='row',delta='原生')
+            note('item/completed',threadId=tid,turnId=turn,item={'id':'row','type':'agentMessage','text':'原生工作台'})
+            note('turn/completed',threadId=tid,turn={'id':turn,'status':'completed'})
+        elif prompt.startswith('missing-host'):
             answer(turn={'id':'no-tool'})
             note('item/completed',threadId=tid,turnId='no-tool',item={'id':'bad','type':'agentMessage',
                  'text':'failed to spawn code-mode host: host executable was not found'})

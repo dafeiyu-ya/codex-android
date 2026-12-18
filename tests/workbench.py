@@ -1,0 +1,91 @@
+"""Run the staged gateway, original signature + SSE contracts and local data routes in a clean directory."""
+import hashlib,hmac,os,json,socket,tempfile,subprocess,time,secrets,http.client,sys,shutil,zipfile
+from pathlib import Path
+from urllib.parse import quote
+
+def mac(k,m):return hmac.new(k.encode(),m.encode(),hashlib.sha256).hexdigest()
+with tempfile.TemporaryDirectory() as folder:
+    data=Path(folder);home=data/'files/home'; workspace=home/'workspace';workspace.mkdir(parents=True);app=data/'files/app'
+    if len(sys.argv)>1:
+        with zipfile.ZipFile(sys.argv[1]) as z:
+            for entry in z.namelist():
+                if not entry.startswith('assets/app/') or entry.endswith('/'):continue
+                f=app/entry[11:];assert f.resolve().is_relative_to(app)
+                f.parent.mkdir(exist_ok=True,parents=True);f.write_bytes(z.read(entry))
+    else:shutil.copytree('out/work/assets/app',app)
+    bind='127.0.0.1'
+    with socket.socket() as sock:
+        sock.bind((bind,0));port=sock.getsockname()[1]
+    env=dict(PATH=os.environ['PATH'],HOME=str(home),CCAPP_HOME=str(home),CCAPP_WORKSPACE=str(workspace),CCAPP_UI_HOST=bind,
+             CCAPP_DATA_DIR=str(data),CCAPP_PREFIX=str(data/'files/usr'),CCAPP_RUNTIME=str(data/'files'),CCAPP_SPAWN_KEY='stdin',
+             CCAPP_FILES_SHA=hashlib.sha256((app/'FILES').read_bytes()).hexdigest())
+    p=subprocess.Popen(['node','--input-type=module','-e',(app/'boot.mjs').read_text(),str(app),str(port)],cwd=app,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    def write(m):print(m if isinstance(m,str) else json.dumps(m),file=p.stdin,flush=True)
+    def recv():
+        for line in p.stdout:
+            if line.startswith('@pocket '):return json.loads(line[8:])
+        raise RuntimeError('gateway exited')
+    def connect():return http.client.HTTPConnection(bind,port,timeout=6)
+    def sha(b):return hashlib.sha256(b).hexdigest()
+    def api(url,body=None,method=None,expect=200):
+        method=method or ('POST' if body is not None else 'GET');c=connect();b=(body if isinstance(body,bytes) else json.dumps(body).encode()) if body is not None else b''
+        ts=str(int(time.time()*1000));nonce=secrets.token_hex(16);digest=sha(b)
+        sig=mac(token,':'.join(['sig2',boot,bind,method,ts,nonce,digest,url]));headers={'X-CC-Sig':ts+'.'+nonce+'.'+sig,'X-CC-Body':digest,'X-CC-Lang':'zh'}
+        c.request(method,url,b if body is not None else None,headers);r=c.getresponse()
+        if url.startswith('/api/native/events') and r.status==200:return c,r
+        raw=r.read();c.close();assert r.status==expect,(url,r.status,raw[:180]);return json.loads(raw)
+    def frame():
+        while True:
+            raw=stream.readline();assert raw
+            if raw.startswith(b'data: '):return json.loads(raw[6:])
+    try:
+        key=secrets.token_hex(32);write(key);assert recv()['op']=='ready'
+        token=(home/'.gateway-token').read_text().strip();n=secrets.token_hex(16)
+        c=connect();c.request('GET','/__proof?n='+n);boot,proof=c.getresponse().read().decode().strip().split();c.close();assert proof==mac(mac(token,'spawn:'+key),f'proof:{n}:{boot}:{bind}')
+        c=connect();c.request('GET','/api/sessions');assert c.getresponse().status==403;c.close()
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test'));time.sleep(.08)
+        assert api('/api/login/status')['loggedIn'];assert api('/api/status')['keyMode']=='login'
+        assert api('/api/sessions')['workspace']==str(workspace)
+        assert api('/api/ui',dict(navPins=['sessions','projects']))['navPins']==['sessions','projects']
+        print('PASS gateway boot, proof, signed requests, rejection, UI preferences')
+        assert api('/api/files')['path']==str(workspace)
+        api('/api/files?path='+quote(str(home)),expect=403)
+        project=api('/api/projects',dict(name='本机项目',mode='new',instr='readme'))['project']
+        assert Path(project['path'],'AGENTS.md').read_text().strip()=='readme'
+        target=Path(project['path'],'test.txt');url=quote(str(target),safe='');f=api('/api/file/new?path='+url,{})
+        assert api('/api/file/save?path='+url+'&mtime='+str(f['mtime']),b'new text')['ok'];assert target.read_text()=='new text'
+        api('/api/file/save?path='+url+'&mtime=1',b'outdated',expect=409)
+        assert target.read_text()=='new text'
+        print('PASS original project creation, editor save, conflict rejection, private path block')
+        client,stream=api('/api/native/events');assert frame()['type']=='hello';assert frame()['type']=='sync'
+        body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1')
+        rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'];sid=cmd['sid']
+        assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model='test'))
+        write(dict(op='delta',id=rid,text='## Title\n\n中文 **test**\n\n```js\nconst x=1;\n```'))
+        time.sleep(.13);live=api('/api/native/session/'+sid);assert live['blocks'] and live['liveRunId']==rid
+        write(dict(op='end',id=rid,note='校验通过'));evs=[]
+        for _ in range(40):
+            ev=frame();evs.append(ev)
+            if ev['type']=='run_end':break
+        assert 'patch_blocks' in [e['type'] for e in evs] and 'session_created' in [e['type'] for e in evs]
+        stream.close();client.close();time.sleep(.05)
+        page=api('/api/native/session/'+sid);assert not page['liveRunId'];assert '中文' in str(page['blocks']);assert 'code' in str(page['blocks']);assert 'Codex' in str(page['blocks'])
+        assert api('/api/sessions')['sessions'][0]['id']==sid
+        assert api('/api/sessions/search?q=Title')['results'][0]['id']==sid
+        bm=api('/api/bookmarks',dict(session=sid,role='assistant',head='## Title',para=0,excerpt='Title'))['item']
+        assert api('/api/bookmarks')['items'][0]['id']==bm['id']
+        assert api('/api/bookmarks/del',dict(ids=[bm['id']]))['removed']==1
+        assert api('/api/session/'+sid+'/rename',dict(title='renamed'))['ok']
+        assert api('/api/sessions')['sessions'][0]['title']=='renamed'
+        assert api('/api/models')['provider']=='codex'
+        rid=api('/api/chat',dict(message='follow up',sessionId=sid))['id'];assert recv()['thread']=='t'*32
+        api('/api/abort',dict(id=rid));assert recv()['op']=='stop';write(dict(op='end',id=rid,aborted=True));time.sleep(.06)
+        if os.environ.get('FRAME_OUT'):Path(os.environ['FRAME_OUT']).write_text('\n'.join(json.dumps(v) for v in [page,*evs])+'\n')
+        write(dict(op='identity',scope='b'*64,ready=True,loggedIn=True));time.sleep(.06);assert not api('/api/sessions')['sessions'];api('/api/native/session/'+sid,expect=404)
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True));time.sleep(.06)
+        assert api('/api/sessions')['sessions'][0]['title']=='renamed'
+        print('PASS native SSE, live + final Markdown, idempotency, abort, session search, bookmarks, account-scoped history reload')
+    finally:
+        p.stdin.close()
+        try:p.wait(timeout=5)
+        except subprocess.TimeoutExpired:p.kill();p.wait()

@@ -6,11 +6,11 @@ json=${ANDROID_JSON_JAR:-/usr/share/java/com.android.json.jar}
 [[ -r $json ]] || { echo 'Install libandroid-json-java or set ANDROID_JSON_JAR.' >&2; exit 1; }
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-src=android/java/dev/pocket/cli
+src=android/java/ai/codexia
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
 fi
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,SampleRead,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$src"/{RuntimeFiles,Wire,LoginFailure,SampleRead,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java
 args=()
 if [[ ${1:-} == --live ]]; then
     [[ $(uname -m) == aarch64 ]] || { echo 'The live test requires Linux aarch64.' >&2; exit 1; }
@@ -38,11 +38,17 @@ PYAPK
     fi
     args=("$d/lib" "$d/profile")
 fi
-java -cp "$d:$json" dev.pocket.cli.Checks "${args[@]}"
+java -cp "$d:$json" ai.codexia.Checks "${args[@]}"
 mkdir -p "$d/trace"
-javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
-java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" dev.pocket.cli.Trace
+javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$src"/{Wire,LoginFailure,SampleRead,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
+java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" ai.codexia.Trace
 
 if [[ ${1:-} == --live ]]; then
     timeout 60 python3 tests/host_roundtrip.py "$d/lib/libcodex.so"
+fi
+
+if [[ -n ${2:-} && ${1:-} == --live ]]; then
+    FRAME_OUT="$d/frames.ndjson" timeout 30 python3 tests/workbench.py "$2"
+    javac --release 17 -encoding UTF-8 -cp out/work/classes -d "$d" tests/NativeRenderContract.java
+    java -cp "$d:out/work/classes" NativeRenderContract "$d/frames.ndjson"
 fi

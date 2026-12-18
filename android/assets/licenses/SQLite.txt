@@ -1,0 +1,1 @@
+SQLite: public domain. Source and dedication: https://www.sqlite.org/copyright.html

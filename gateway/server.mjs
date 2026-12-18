@@ -1,0 +1,87 @@
+// Local authenticated HTTP/SSE gateway. Only the private stdio pipe talks to the Java Codex owner.
+import http from 'node:http';
+import fs from 'node:fs';
+import readline from 'node:readline';
+import {CFG, PREFIX, log, reqLang} from './gw/config.mjs';
+import {COOKIE,SESSION,UI_HOST,cookieHostOk,denyLog,denyReason,localAddr,proofFor,tokenOk} from './gw/access.mjs';
+import {NEXT,sendJson,serveStatic} from './gw/http.mjs';
+import {routeNative} from './gw/native.mjs';
+import {routeBus} from './gw/bus.mjs';
+import {routeQueue,onHost} from './gw/queue.mjs';
+import {routeProjects} from './gw/projects.mjs';
+import {routeBookmarks} from './gw/bookmarks.mjs';
+import {routeSessionApi} from './gw/session-api.mjs';
+import {routeUi} from './gw/uistore.mjs';
+import {routeFonts} from './gw/fonts.mjs';
+import {routeWallpapers} from './gw/wallpapers.mjs';
+import {routeBgm} from './gw/bgm.mjs';
+import {routeFiles,UPLOAD_DIR} from './gw/files.mjs';
+const ROUTES=[routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
+const server = http.createServer(async (req, res) => {
+  // 请求目标畸形（如 "//[" 或 "//host/path" 协议相对 URL）时直接拒绝 400（AccessAuth P3 / Z3 Q10）
+  let u;
+  try {
+    const rawUrl = String(req.url || "");
+    if (!rawUrl.startsWith("/") || rawUrl.startsWith("//")) throw new Error("bad target");
+    u = new URL(rawUrl, `http://127.0.0.1:${CFG.port}`);
+  } catch {
+    req.resume();
+    return sendJson(res, 400, { error: "bad request" });
+  }
+  const p = u.pathname;
+
+  const deny = denyReason(req, u);
+  if (deny) {
+    // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
+    const now = Date.now();
+    if (now - denyLog.at > 10000) {
+      log(`拒绝请求 ${req.method} ${p} → ${deny}（host=${req.headers.host || "-"} origin=${req.headers.origin || "-"}）` +
+        (denyLog.n ? `；此前 10 秒内另有 ${denyLog.n} 次被拒` : ""));
+      denyLog.at = now; denyLog.n = 0;
+    } else denyLog.n++;
+    req.resume();
+    return sendJson(res, deny, { error: deny === 421 ? "bad host" : "forbidden" });
+  }
+  if (req.socket && req.ccAuthed) req.socket.__cc = 1;      // 带凭据过了鉴权：连接槽快满时不挤它（见 guardSlots）；/ 这类不要凭据的页面不算
+  // App 核身份用（见 access.mjs 的 proof）：不要令牌，回的东西没有令牌算不出来
+  if (req.method === "GET" && p === "/__proof") {
+    const r = proofFor(u, localAddr(req));
+    if (!r) return sendJson(res, 400, { error: "bad nonce" });
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    return res.end(r);
+  }
+  // 宿主 WebView 首次加载首页时带 ?t=令牌：种 Cookie，之后同源请求自动带上
+  // Android 生产布局（PREFIX 存在）由原生层 CookieManager 直接种 Cookie，关闭 GET /?t=TOKEN 入口（AccessAuth P3）
+  if (!PREFIX && req.method === "GET" && (p === "/" || p === "/index.html") && cookieHostOk(req) && tokenOk(u.searchParams.get("t") || "")) {
+    res.setHeader("Set-Cookie", `${COOKIE}=${SESSION}; Path=/; HttpOnly; SameSite=Strict`);
+  }
+
+  // 界面请求都带 X-CC-Lang，但以前只有 /api/reconcile、/api/issue-draft 和带 message 的错误响应会读它：
+  // 普通聊天、会话列表从不更新，LAST_LANG 会一直是进程启动时的 "zh"；英文 / 西语界面下自动起名、
+  // 建档提示、后台通知也跟着按中文走（#211）。仅允许已通过凭据鉴权的请求更新全局 LAST_LANG，
+  // 防止未鉴权的本机请求借非 /api/ 路径篡改网关语言（Lean Access-CE3）。
+  if (req.ccAuthed) reqLang(req);
+
+  try {
+    for (const r of ROUTES) if ((await r(req, res, u, p)) !== NEXT) return;
+
+    // HEAD 和 GET 同一条静态分发：头一样（含 content-length），Node 对 HEAD 自动不发正文（195-C.19 后半 / 196）
+    if (req.method === "GET" || req.method === "HEAD") return serveStatic(req, res, p);
+
+    return sendJson(res, 404, { error: "not found" });
+  } catch (e) {
+    log(`请求处理异常：${e.code || e.name}`);
+    const status = Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
+    if (!res.headersSent) sendJson(res, status, { error: String(e.message || e) });
+    else res.end();
+  }
+});
+
+
+fs.mkdirSync(UPLOAD_DIR,{recursive:true,mode:0o700});
+server.maxConnections=80;
+server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
+const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
+owner.on('line',line=>{try {onHost(JSON.parse(line));}catch {process.exit(2);}});
+owner.on('close',()=>process.exit(0));
+server.listen(CFG.port,UI_HOST,()=>process.stdout.write('@pocket {"op":"ready"}\n'));

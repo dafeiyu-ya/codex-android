@@ -94,6 +94,7 @@ enabled=false
         for line in p.stdout:
             resp = json.loads(line)
             if 'method' not in resp and resp.get('id') == rid:
+                if 'error' in resp: raise AssertionError((method,resp['error'].get('code')))
                 return resp['result']
             if 'id' in resp:
                 raise AssertionError('unexpected nested RPC')
@@ -105,7 +106,7 @@ enabled=false
         write(dict(method='initialized', params={}))
         spec = dict(type='function', name='pocket_read_sample', description='Read temporary local test file.',
                     deferLoading=False, inputSchema=dict(type='object', properties={}, required=[], additionalProperties=False))
-        thread = rpc('thread/start', dict(cwd=str(work), ephemeral=True, sandbox='read-only',
+        thread = rpc('thread/start', dict(cwd=str(work), ephemeral=False, sandbox='read-only',
                      approvalsReviewer='user', approvalPolicy='on-request', dynamicTools=[spec],
                      config=dict(features=dict(shell_tool=False, unified_exec=False))), 2)
         assert thread['modelProvider'] == 'test'
@@ -132,6 +133,15 @@ enabled=false
                 completed = q['turn']['status'] == 'completed'
                 break
         assert completed and called and server.returned and matched, server.problem
+        assert not thread['thread']['ephemeral']
+        rpc('thread/unsubscribe',dict(threadId=tid),5)
+        restored=rpc('thread/resume',dict(threadId=tid,cwd=str(work),excludeTurns=True,
+            sandbox='read-only',approvalPolicy='on-request',approvalsReviewer='user',
+            config=dict(features=dict(shell_tool=False,unified_exec=False))),6)
+        assert restored['thread']['id']==tid and not restored['thread']['ephemeral']
+        assert restored['sandbox']['type']=='readOnly' and not restored['sandbox']['networkAccess']
+        assert restored['cwd']==str(work) and restored['approvalsReviewer']=='user'
+        print('PASS: thread/unsubscribe → thread/resume: same thread, private workspace and policy')
         print('PASS: real CLI → sibling Code Mode Host → item/tool/call → fs/readFile → result (model: local fixture)')
     finally:
         p.stdin.close()
