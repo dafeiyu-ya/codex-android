@@ -30,6 +30,13 @@ public final class Trace {
             if (condition.test(v)) return v;
         }
     }
+    static org.json.JSONObject take(java.util.List<org.json.JSONObject> events,String op,String id)throws Exception{
+        for(int i=0;i<300;i++){
+            for(var e:events)if(id.equals(e.optString("id"))&&op.equals(e.optString("op")))return e;
+            Thread.sleep(15);
+        }
+        throw new AssertionError(op+":"+id);
+    }
     static Session.View ready() throws Exception { return until(v -> v.phase == Session.Phase.READY); }
     public static void main(String[] args) throws Exception {
         try (Session s = new Session(new RuntimeFiles(), false, updates::add)) {
@@ -120,6 +127,18 @@ public final class Trace {
             until(v->v.phase==Session.Phase.SENDING);ready();
             System.out.println("PASS: signed workspace bridge callbacks, deferred edit preview and scheduled isolation");
             if(wire.toString().contains("authUrl")||wire.toString().contains("TEST-1234"))throw new AssertionError("login leaked to gateway");
+            for(String name:new String[]{"task-A","task-B"})s.workspaceTurn(Wire.obj("id",name,"sid",name,"cwd",dir.getPath(),"message",name),dir);
+            String ticket=take(wire,"question","task-B").getString("token");
+            take(wire,"plan","task-A");
+            s.workspaceAnswer(Wire.obj("token",ticket,"id","task-A","answers",Wire.obj("Which language?","wrong")));
+            s.workspaceAnswer(Wire.obj("token",ticket,"id","task-B","answers",Wire.obj("Which language?","Java")));
+            take(wire,"end","task-B");
+            String scope="";for(var e:wire)if("identity".equals(e.optString("op")))scope=e.optString("scope");
+            s.workspaceSteer(Wire.obj("id","task-A","sid","task-A","scope",scope,"ticket","steer1","text","steer me"));
+            if(!take(wire,"steered","task-A").getBoolean("ok"))throw new AssertionError("steer");
+            s.workspaceStop("task-A");ready();
+            if(!take(wire,"end","task-A").getBoolean("aborted")||!take(wire,"delta","task-B").getString("text").equals("B only")||wire.toString().contains("wrong lane"))throw new AssertionError("cross-run");
+            System.out.println("PASS concurrent App Server routing, scoped answers, turn/steer and isolated stop");
             s.logout();ready();s.changeNetwork(true,true);
             Session.View fresh=until(v->v.phase==Session.Phase.AUTH);
             if(!fresh.diagnostics.contains("CONNECT")||fresh.authUrl.isEmpty()||fresh.loggedIn)throw new AssertionError("fresh login after switch");

@@ -9,7 +9,7 @@ import static ai.codexia.Wire.obj;
 
 /** One UI run. Only presentation data travels to Node; the login protocol stays in Session. */
 final class CodexTurn {
-    final String id, text, thread, cwd, model, effort;
+    final String id, session, scope, text, thread, cwd, model, effort;
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
@@ -21,18 +21,64 @@ final class CodexTurn {
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
+        session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
     }
     void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current)); }
+    void disconnected(){
+        if(ended)return;ended=true;
+        out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
+    }
     void complete(String error,String note,boolean aborted) {
         if(ended)return;
         ended=true;
         out.accept(obj("op","end","id",id,"error",error,"note",note,"aborted",aborted));
     }
     private void delta(String text) { if(!text.isEmpty())out.accept(obj("op","delta","id",id,"text",text)); }
+    void notice(String message){if(!ended)out.accept(obj("op","note","id",id,"text",message));}
+    private final Map<String,String> docs=new HashMap<>();
+    void documentStart(String key,String name,JSONObject args){
+        if(ended||docs.containsKey(key))return;
+        docs.put(key,name);String rel=args==null?"":args.optString("path");
+        // Don't relay source, search text, prompts, diffs or tool output through the event bus.
+        JSONObject label=obj();
+        if(!rel.isEmpty()&&rel.length()<=600&&!rel.startsWith("/")&&!rel.contains("..")&&!rel.contains("\\")){
+            boolean safe=rel.equals(".")||java.util.Arrays.stream(rel.split("/")).noneMatch(WorkspaceFiles::denied);
+            if(safe)label=obj("path",rel);
+        }
+        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",false,"input",label));
+    }
+    void documentResult(String key,JSONObject result){
+        String name=docs.remove(key);if(name==null||ended)return;
+        boolean ok=result.optBoolean("success");
+        String text=!ok?"请求被拒绝或未完成":switch(name){
+            case WorkspaceFiles.REVIEW -> "已确认并保存";
+            case WorkspaceFiles.EDIT,WorkspaceFiles.CREATE -> "已加入草稿，尚未保存";
+            case WorkspaceFiles.SEARCH -> "已返回匹配结果";
+            case WorkspaceFiles.LIST,WorkspaceFiles.TREE -> "已返回目录";
+            default -> "已按授权读取";
+        };
+        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",true,"failed",!ok,"text",text));
+    }
+    private String previousPlan="";
     void event(String method, JSONObject params) {
         if(ended)return;
+        if(method.equals("turn/plan/updated")){
+            org.json.JSONArray plan=params.optJSONArray("plan");if(plan==null)return;
+            StringBuilder summary=new StringBuilder();
+            for(int n=0;n<Math.min(plan.length(),24);n++){
+                JSONObject item=plan.optJSONObject(n);if(item==null)continue;
+                String tag=switch(item.optString("status")){case "completed"->"✓ ";case "inProgress"->"▶ ";default->"○ ";};
+                summary.append(tag).append(Wire.clip(item.optString("step"),140)).append('\n');
+            }
+            String text=summary.toString().trim();
+            if(!text.isEmpty()&&!text.equals(previousPlan)){
+                previousPlan=text;out.accept(obj("op","plan","id",id,"text",text));
+            }
+            return;
+        }
+        if(method.equals("error")&&params.optBoolean("willRetry")){notice("Codex 正在重试连接…");return;}
         if(method.equals("thread/tokenUsage/updated")) {
             JSONObject usage=params.optJSONObject("tokenUsage");
             if(usage!=null) out.accept(obj("op","tokens","id",id,"last",counts(usage.optJSONObject("last")),
@@ -56,6 +102,11 @@ final class CodexTurn {
             else if(text.startsWith(buf.toString()))delta(text.substring(buf.length()));
             else if(!text.isEmpty())out.accept(obj("op","correct","id",id,"length",buf.length(),"text",text));
             return;
+        }
+        if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
+        if(kind.equals("webSearch")||kind.equals("mcpToolCall")||kind.equals("contextCompaction")){
+            String name=kind.equals("webSearch")?"WebSearch":kind.equals("mcpToolCall")?"MCP":"上下文压缩";
+            out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",i.optString("status","已完成"),"failed",i.optString("status").equals("failed")));return;
         }
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution")&&!kind.equals("fileChange"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):kind.equals("fileChange")?"Edit":"Bash";
@@ -81,7 +132,8 @@ final class CodexTurn {
             long length=java.nio.file.Files.size(f);bytes+=length;
             if(length>8*1024*1024 || bytes>12*1024*1024)throw new java.io.IOException("too large");
             if(f.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*[.](png|jpe?g|webp|gif)")) {
-                if(!f.toRealPath().equals(f)||((Number)java.nio.file.Files.getAttribute(f,"unix:nlink",WorkspaceFiles.NO)).intValue()!=1)
+                WorkspaceFiles.platform.regular(f);
+                if(!f.toRealPath().equals(f))
                     throw new java.io.IOException("invalid image");
                 prepared.put(obj("type","localImage","path",f.toString()));
             } else {

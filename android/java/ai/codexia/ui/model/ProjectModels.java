@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public final class ProjectModels {
     public static final List<String> DEFAULT_COLORS = List.of("#c96442", "#2f6aa8", "#3d7a2a", "#8a5cb8", "#b08a2e", "#2f8a8a", "#b0506e", "#6b7280");
     public static final List<String> DEFAULT_EFFORT_LEVELS = List.of("low", "medium", "high", "xhigh");
-    public static final List<String> PERM_MODES = List.of("default", "acceptEdits", "plan", "auto", "dontAsk");
+    public static final List<String> PERM_MODES = List.of("default");
     private static final Pattern HEX_COLOR_RE = Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final Pattern SLUG_BAD_RE = Pattern.compile("[^a-z0-9\\u4e00-\\u9fa5._-]+");
     private static final Pattern SLUG_EDGE_RE = Pattern.compile("^-+|-+$");

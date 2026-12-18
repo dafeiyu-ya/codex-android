@@ -113,7 +113,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         parallelSaveBtn = smBtn(ctx, "primary", this::saveCustomParallel);
         parallelCustomRow.addView(parallelInput, lp(theme.dp(80), WC, 0, 0, theme.dp(8), 0)); parallelCustomRow.addView(parallelSaveBtn, new LinearLayout.LayoutParams(WC, WC));
         parallelCtrl.addView(parallelCustomRow, new LinearLayout.LayoutParams(WC, WC));
-        parallelRow = new FormControlsKit.SettingRow(ctx, theme, "", "", parallelCtrl); parallelRow.setClampDescription(true); mainCard.addRow(parallelRow);parallelCtrl.setVisibility(GONE);
+        parallelRow = new FormControlsKit.SettingRow(ctx, theme, "", "", parallelCtrl); parallelRow.setClampDescription(true); mainCard.addRow(parallelRow);
 
         execBlock = new FormControlsKit.SettingBlock(ctx, theme, "", ""); execBlock.headerRow().setClampDescription(true);
         execSeg = new FormControlsKit.SegmentedBar(ctx, theme); execSeg.setOnSelect(this::onExecModeSelected); execBlock.headerRow().setControl(execSeg);
@@ -168,8 +168,8 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private void refreshTexts() {
         headingView.setText(NativeTheme.t("后台与并行")); bgBlock.headerRow().setTitle(NativeTheme.t("后台运行"));
         bgOpenBtn.setText(NativeTheme.t("去系统设置")); bgAckBtn.setText(NativeTheme.t("已设置好，清除提示"));
-        parallelRow.setTitle(NativeTheme.t("最多同时跑几个会话"));parallelRow.setDescription(NativeTheme.t("1 个，其他消息排队等待。"));
-        parallelSeg.setOptions(new String[] { "1", "2", "3", "4", "__more" }, new String[] { "1", "2", "3", "4", NativeTheme.t("更多") }); parallelSaveBtn.setText(NativeTheme.t("保存"));
+        parallelRow.setTitle(NativeTheme.t("最多同时跑几个会话"));parallelRow.setDescription(NativeTheme.t("不同会话可同时运行。同一会话按顺序处理，定时任务单独运行。"));
+        parallelSeg.setOptions(new String[] { "1", "2", "3", "4" }, new String[] { "1", "2", "3", "4" }); parallelSaveBtn.setText(NativeTheme.t("保存"));
         execBlock.headerRow().setTitle(NativeTheme.t("执行方式"));
         execBlock.headerRow().setDescription(NativeTheme.t("开发工具通过系统加载器运行，Codex 直接使用官方安装文件。"));execSeg.setVisibility(GONE);
         execSeg.setOptions(new String[] { "auto", "direct", "loader" }, new String[] { NativeTheme.t("自动"), NativeTheme.t("直接执行"), NativeTheme.t("经加载器") });

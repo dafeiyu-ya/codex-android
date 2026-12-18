@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder:
         token=(home/'.gateway-token').read_text().strip();n=secrets.token_hex(16)
         c=connect();c.request('GET','/__proof?n='+n);boot,proof=c.getresponse().read().decode().strip().split();c.close();assert proof==mac(mac(token,'spawn:'+key),f'proof:{n}:{boot}:{bind}')
         c=connect();c.request('GET','/api/sessions');assert c.getresponse().status==403;c.close()
-        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test',models=[dict(id='test',name='test',efforts=['low']),dict(id='other',name='Other',efforts=['high'])]));time.sleep(.08)
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test',documents=True,models=[dict(id='test',name='test',efforts=['low']),dict(id='other',name='Other',efforts=['high'])]));time.sleep(.08)
         assert api('/api/login/status')['loggedIn'];assert api('/api/status')['keyMode']=='login'
         assert api('/api/sessions')['workspace']==str(workspace)
         assert api('/api/ui',dict(navPins=['sessions','projects']))['navPins']==['sessions','projects']
@@ -139,6 +139,53 @@ with tempfile.TemporaryDirectory() as folder:
         api(target,method='DELETE');assert not api('/api/sched')['tasks']
         print('PASS scheduler: opt-in, cron, trial dispatch, record, pause, revocation and removal')
         print('PASS native SSE, live + final Markdown, idempotency, abort, session search, bookmarks, account-scoped history reload')
+        import concurrent.futures
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='other',documents=True,models=[dict(id='other',name='Other',efforts=['high'])]));time.sleep(.06)
+        assert api('/api/settings',dict(maxParallel=2))['maxParallel']==2
+        api('/api/settings',dict(maxParallel=5),expect=400)
+        assert api('/api/projects/'+project['id'],dict(model='other',effort='high'),method='PATCH')['project']['effort']=='high'
+        runA=api('/api/chat',dict(message='first',sessionId=sid))['id'];a=recv();assert a['id']==runA
+        after=api('/api/chat',dict(message='next',sessionId=sid));assert not after['started']
+        startB=api('/api/chat',dict(message='second',projectId=project['id']));cmd=recv();assert cmd['id']==startB['id'] and cmd['id']!=runA
+        runB=startB['id'];sidB=cmd['sid'];assert sidB!=sid
+        write(dict(op='thread',id=runB,thread='other-thread',model='other'))
+        write(dict(op='delta',id=runB,text='before'))
+        write(dict(op='tool',id=runB,key='t',name='pocket_read',input={'path':'a.java','content':'DO_NOT_KEEP'},done=False))
+        write(dict(op='tool',id=runB,key='t',name='pocket_read',done=True,text='read OK'))
+        write(dict(op='question',id=runB,token='challenge-one',questions=[dict(question='choose?',options=[dict(label='a')])]))
+        time.sleep(.09)
+        snap=api('/api/native/session/'+sidB);assert 'perm_card' in str(snap) and 'challenge-one' in str(snap),str(snap)[:450]
+        choice=dict(runId=runB,id='challenge-one',behavior='allow',answers={'choose?':'a'})
+        api('/api/perm/answer',dict(choice,runId=runA),expect=409)
+        api('/api/perm/answer',dict(choice,always=True),expect=400)
+        assert api('/api/perm/answer',choice)['ok'];assert recv()==dict(op='answer',id=runB,token='challenge-one',answers={'choose?':'a'})
+        write(dict(op='resolved',id=runB,token='challenge-one',accepted=True));time.sleep(.05)
+        api('/api/perm/answer',choice,expect=409)
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            request=pool.submit(api,'/api/chat',dict(sessionId=sidB,message='adjust',mode='inject',idem='ticket-one'))
+            cmd=recv();assert cmd['op']=='steer' and cmd['id']==runB and cmd['text']=='adjust'
+            write(dict(op='steered',id=runB,ticket=cmd['ticket'],ok=True));assert request.result(4)['injected']
+        write(dict(op='delta',id=runB,text='after'));write(dict(op='end',id=runB));time.sleep(.08)
+        view=str(api('/api/native/session/'+sidB)['blocks']);assert all(n in view for n in ('before','after','adjust','pocket_read','read OK')) and 'DO_NOT_KEEP' not in view,view[:900]
+        write(dict(op='end',id=runA));assert recv()['id']==after['id']
+        write(dict(op='end',id=after['id']));time.sleep(.05)
+        print('PASS signed interleaving, question card, cross-run denial, acknowledged steer, queued follow-up and history with tools')
+        interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted
+        write(dict(op='delta',id=interrupted,text='partial text'))
+        queued=api('/api/chat',dict(message='not-started',sessionId=sid))['id']
+        time.sleep(.1);p.kill();p.wait();p.stdin.close()
+        p=subprocess.Popen(['node','--input-type=module','-e',(app/'boot.mjs').read_text(),str(app),str(port)],cwd=app,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        key=secrets.token_hex(32);write(key);assert recv()['op']=='ready'
+        token=(home/'.gateway-token').read_text().strip();n=secrets.token_hex(16)
+        c=connect();c.request('GET','/__proof?n='+n);boot,proof=c.getresponse().read().decode().strip().split();c.close();assert proof==mac(mac(token,'spawn:'+key),f'proof:{n}:{boot}:{bind}')
+        write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test'));time.sleep(.1)
+        c,stream=api('/api/native/events');hello=frame();stream.close();c.close()
+        assert interrupted in str(hello) and queued in str(hello),str(hello)[:240]
+        assert 'partial text' in str(api('/api/native/session/'+sid)['blocks'])
+        assert api('/api/interrupted/dismiss',dict(id=interrupted))['ok']
+        assert api('/api/interrupted/dismiss',dict(id=queued))['ok']
+        step=api('/api/chat',dict(message='new user action',sessionId=sid))['id'];assert recv()['id']==step
+        write(dict(op='end',id=step));print('PASS gateway kill + restart: interrupted and unsent markers, explicit dismiss, no auto-replay')
     finally:
         p.stdin.close()
         try:p.wait(timeout=5)

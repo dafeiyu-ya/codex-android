@@ -93,7 +93,7 @@ final class NativeWorkspaceComposerRouter {
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;
         }
         if("/undo".equals(typed)) {
-            ai.codexia.NativeHostBridge.undoCodex(act);
+            ai.codexia.NativeHostBridge.undoCodex(act,host.currentSessionId());
             if(onAccepted!=null)onAccepted.run();return;
         }
         Matcher loginMatch = LOGIN_CMD_RE.matcher(typed);

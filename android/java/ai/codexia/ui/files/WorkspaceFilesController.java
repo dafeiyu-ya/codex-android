@@ -361,6 +361,7 @@ public final class WorkspaceFilesController {
         if (pane != null) pane.showTree(currentFolder);
     }
 
+    public void reloadTreeAfterSave(){if(!destroyed&&file.isEmpty())reloadVisible();}
     public void reloadVisible() {
         if (!visible) return;
         if (file.isEmpty()) navigate(currentFolder.isEmpty() ? workingDir : currentFolder, followWorkingDir);

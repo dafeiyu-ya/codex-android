@@ -1,71 +1,149 @@
 package ai.codexia;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.List;
 import java.util.function.Consumer;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.json.JSONObject;
+import static ai.codexia.WorkspaceFiles.*;
 
-/** All mutations here are serialized by Session. Only the UI can consent or apply proposals. */
+/** A separate document session per official turn. Responses to pending calls are serialized. */
 final class ProjectReview {
     interface Ui {
         void ask(String title,String detail,Consumer<Boolean> decision);
         void cancel();
-        void preview(List<WorkspaceFiles.Change> changes);
+        void preview(List<Change> changes);
+        default Ui scope(String sid,String run,String cwd){return this;}
+        default void review(List<Change> changes,Consumer<String> done){done.accept("deferred");}
+        default void load(java.util.concurrent.Callable<Read> job,Consumer<Read> done){
+            try{done.accept(job.call());}catch(Exception e){done.accept(null);}
+        }
     }
-    private static final class Call {
-        final Object id; final String name,path;
-        Call(Object id,String name,String path){this.id=id;this.name=name;this.path=path;}
+    record Read(String output,String original){}
+    private record Call(Object id,String name,String path,JSONObject args){}
+    private static final class Seen {
+        final String original;
+        final List<String> parts=new ArrayList<>();
+        Seen(String s){original=s;}
+        boolean permits(String text){return !text.isEmpty()&&parts.stream().anyMatch(x->x.contains(text));}
     }
     private final Path root;
     private final Ui ui;
     private final Consumer<Runnable> schedule;
     private final Consumer<JSONObject> reply;
-    private final Map<String,String> read=new HashMap<>();
+    private final Map<String,Seen> read=new LinkedHashMap<>();
     private final Set<String> calls=new HashSet<>();
-    private final ArrayList<WorkspaceFiles.Change> changes=new ArrayList<>();
+    private final LinkedHashMap<String,Change> changes=new LinkedHashMap<>();
     private final ArrayDeque<Call> pending=new ArrayDeque<>();
-    private boolean closed;
-    ProjectReview(String cwd,Ui ui,Consumer<Runnable> schedule,Consumer<JSONObject> reply) {
+    private boolean closed,blocked;
+    private int delivery,submissions;
+    ProjectReview(String cwd,Ui ui,Consumer<Runnable> schedule,Consumer<JSONObject> reply){
         root=Paths.get(cwd);this.ui=ui;this.schedule=schedule;this.reply=reply;
     }
-    void handle(Object id,JSONObject p) {
+    void handle(Object id,JSONObject p){
         String name=p.optString("tool"),key=p.optString("callId");JSONObject a=p.optJSONObject("arguments");
-        if(closed||ui==null||a==null||!p.isNull("namespace")||key.isEmpty()||calls.size()>=32||!calls.add(key)||!(a.opt("path") instanceof String)){
-            respond(id,false,"Invalid or expired request");return;
+        if(closed||ui==null||a==null||!p.isNull("namespace")||key.isEmpty()||calls.size()>=80||!calls.add(key)
+              ||pending.size()>=16||!supports(name)||(!REVIEW.equals(name)&&!(a.opt("path") instanceof String))){
+            respond(id,false,"Invalid or expired project request");return;
         }
-        String path=a.optString("path");
-        try {
-            if(name.equals(WorkspaceFiles.LIST)||name.equals(WorkspaceFiles.READ)) {
-                if(a.length()!=1||pending.size()>=8)throw new IllegalArgumentException();
-                WorkspaceFiles.resolve(root,path,name.equals(WorkspaceFiles.LIST));
-                pending.add(new Call(id,name,path));if(pending.size()==1)ask();
-            }else if(name.equals(WorkspaceFiles.EDIT)||name.equals(WorkspaceFiles.CREATE)) {
-                if(changes.size()>=8||changes.stream().anyMatch(v->v.rel.equals(path)))throw new IllegalArgumentException();
-                changes.add(WorkspaceFiles.propose(root,path,a,read.get(path),name.equals(WorkspaceFiles.CREATE)));
-                respond(id,true,"Proposal pending user review after this turn. Nothing has been saved. Do not claim it was saved.");
-            }else respond(id,false,"Unsupported tool");
-        }catch(Exception bad){respond(id,false,"Unavailable. Check path, file size and unique text. Read the file in this turn before proposing an edit.");}
+        pending.add(new Call(id,name,a.optString("path"),a));if(pending.size()==1)runNext();
     }
-    private void ask(){
-        Call q=pending.peek();if(q==null||closed)return;
-        boolean list=q.name.equals(WorkspaceFiles.LIST);
-        ui.ask(list?"向 Codex 发送目录列表？":"向 Codex 发送文件内容？",root.getFileName()+" / "+q.path+"\n\n仅限本次，内容会发送给模型服务。",yes->schedule.accept(()->{
-            if(closed||q!=pending.peek())return;
-            pending.remove();
-            if(!yes)respond(q.id,false,"User declined");
-            else try {
-                String content=WorkspaceFiles.share(root,q.path,list);
-                if(!list)read.put(q.path,content);
-                respond(q.id,true,content);
-            }catch(Exception e){respond(q.id,false,"Cannot read the requested file");}
-            ask();
+    private boolean alive(Call c){return !closed&&pending.peek()==c;}
+    private void finish(Call c,boolean ok,String result){
+        if(!alive(c))return;
+        pending.remove();respond(c.id,ok,result);runNext();
+    }
+    private void runNext(){
+        Call c=pending.peek();if(c==null||closed)return;
+        try{
+            if(REVIEW.equals(c.name)){submit(c);return;}
+            if(EDIT.equals(c.name)||CREATE.equals(c.name)){stage(c);return;}
+            if(delivery>=2*SOURCE_MAX)throw new IOException("本轮项目内容已达上限");
+            boolean list=LIST.equals(c.name),tree=TREE.equals(c.name),search=SEARCH.equals(c.name),range=RANGE.equals(c.name);
+            if(c.args.length()!=(search?2:range?3:1))throw new IOException("参数无效");
+            String what=list?"目录列表":tree?"目录树":search?"匹配的文件名和代码行":"文件内容";
+            String hint=root.getFileName()+" / "+c.path;
+            if(search){
+                String q=c.args.optString("query");
+                if(!(c.args.opt("query") instanceof String)||q.trim().isEmpty()||q.length()>160||q.indexOf('\n')>=0||q.indexOf('\r')>=0)throw new IOException("需要单行搜索内容");
+                hint+="\n递归搜索："+q+"\n最多返回 80 处匹配，包含行内其他内容。";
+            }
+            if(range){int from=ProjectScan.number(c.args,"startLine"),to=ProjectScan.number(c.args,"endLine");
+                if(to<from||to-from>=400)throw new IOException("每次最多 400 行");
+                hint+="\n第 "+from+" 至 "+to+" 行";
+            }
+            Change draft=changes.get(c.path);
+            if(draft==null)resolve(root,c.path,list||tree||search);
+            else hint+="\n当前未保存的草稿";
+            ui.ask("向 Codex 发送"+what+"？",hint+"\n\n仅限本次。内容会发送给模型服务。",yes->schedule.accept(()->{
+                if(!alive(c))return;
+                if(!yes){finish(c,false,"User declined this request");return;}
+                ui.load(()->read(c,draft),result->schedule.accept(()->{
+                    if(!alive(c))return;
+                    if(result==null){finish(c,false,"Read failed. Check path and UTF-8 size; try pocket_read_lines for files larger than 64 KiB.");return;}
+                    if(result.original!=null){
+                        Seen seen=read.get(c.path);
+                        if(seen==null||!seen.original.equals(result.original)){
+                            if(read.size()>=8)read.remove(read.keySet().iterator().next());
+                            read.put(c.path,seen=new Seen(result.original));
+                        }
+                        seen.parts.add(result.output);
+                    }
+                    delivery+=result.output.length();finish(c,true,result.output);
+                }));
+            }));
+        }catch(IOException invalid){
+            String reason=invalid instanceof java.nio.file.FileSystemException?"路径不可用，请检查项目相对路径":invalid.getMessage();
+            finish(c,false,reason==null?"Cannot access the requested project file":Wire.clip(reason,200));
+        }
+        catch(Exception invalid){finish(c,false,"Invalid path, file format or tool arguments.");}
+    }
+    private Read read(Call c,Change draft)throws IOException{
+        if(LIST.equals(c.name))return new Read(share(root,c.path,true),null);
+        if(TREE.equals(c.name)||SEARCH.equals(c.name))return new Read(ProjectScan.scan(root,c.path,SEARCH.equals(c.name)?c.args.optString("query"):null),null);
+        boolean range=RANGE.equals(c.name);
+        String s=draft!=null?draft.after:text(bytes(resolve(root,c.path,false),range?SOURCE_MAX:MAX));
+        if(!range&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX)throw new IOException("需要分段读取");
+        String body=range?ProjectScan.range(s,ProjectScan.number(c.args,"startLine"),ProjectScan.number(c.args,"endLine")):s;
+        return new Read(body,s);
+    }
+    private void stage(Call c)throws IOException{
+        if(blocked)throw new IOException("The user declined the previous batch; do not stage again this turn.");
+        Change draft=changes.get(c.path);Seen seen=read.get(c.path);
+        if(changes.size()>=12&&draft==null)throw new IOException("最多同时预览 12 个文件");
+        if(EDIT.equals(c.name)&&draft==null&&(seen==null||!seen.permits(c.args.optString("oldText"))))throw new IOException("Read the exact source region in this turn first");
+        Change next=WorkspaceFiles.propose(root,c.path,c.args,seen==null?null:seen.original,CREATE.equals(c.name),draft);
+        if(draft!=null&&draft.before!=null){
+            if(seen==null||(!seen.permits(next.minus)&&!draft.plus.contains(next.minus)))throw new IOException("Read the current draft region first");
+        }
+        int size=next.after.length();
+        for(Change other:changes.values())if(!other.rel.equals(c.path)){
+            if(other.rel.startsWith(c.path+"/")||c.path.startsWith(other.rel+"/"))throw new IOException("文件与目录路径冲突");
+            size+=other.after.length();
+        }
+        if(size>3*SOURCE_MAX)throw new IOException("草稿总量已达限制，请先审核当前修改");
+        if(next.after.equals(next.before))changes.remove(c.path);else changes.put(c.path,next);
+        finish(c,true,"Draft pending user review. Nothing saved. Group related edits then call pocket_review if available. Do not claim a write.");
+    }
+    private void submit(Call c)throws IOException{
+        if(c.args.length()!=0||changes.isEmpty()||++submissions>4)throw new IOException("没有可提交的修改，或已达到本轮审核上限");
+        List<Change> batch=List.copyOf(changes.values());
+        for(Change change:batch)change.validate();
+        ui.review(batch,status->schedule.accept(()->{
+            if(!alive(c))return;
+            if(status.equals("deferred")){finish(c,false,"Deferred to user review after the turn; not saved");return;}
+            changes.clear();
+            boolean ok=status.equals("saved");
+            for(Change change:batch)read.remove(change.rel);
+            if(status.equals("declined"))blocked=true;
+            finish(c,ok,ok?"User approved and saved "+batch.size()+" file(s). No commands were run.":blocked?"Declined by user. No edits saved.":"Save conflict or storage error. Do not assume changes were applied.");
         }));
     }
     private void respond(Object id,boolean ok,String s){reply.accept(WorkspaceFiles.reply(id,ok,s));}
@@ -74,7 +152,7 @@ final class ProjectReview {
         if(!pending.isEmpty()&&ui!=null)ui.cancel();
         if(rejectPending)for(Call q:pending)respond(q.id,false,"Cancelled");
         pending.clear();read.clear();
-        if(completed&& !changes.isEmpty() && ui!=null)ui.preview(List.copyOf(changes));
+        if(completed&&!changes.isEmpty()&&ui!=null)ui.preview(List.copyOf(changes.values()));
         changes.clear();
     }
 }

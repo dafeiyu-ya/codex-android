@@ -47,7 +47,7 @@ final class WorkspaceGateway {
         WorkspaceGateway g=current;
         if(g!=null&&!g.closing){g.actions.foreground(on);if(on)g.reviews.show();}
     }
-    static void undo(MainActivity a){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a);}
+    static void undo(MainActivity a,String session){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a,session);}
     private String toolsState="";
     private final File workspace;
     private final Env env;
@@ -102,8 +102,9 @@ final class WorkspaceGateway {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
         RuntimeFiles runtime=new RuntimeFiles(new File(env.nativeLib),app.getNoBackupFilesDir(),"/system/bin/sh","/system/bin:/system/xbin");
         actions=new WorkbenchActions(app,env);
+        WorkspaceFiles.platform=new AndroidFileOps();
         session=new Session(runtime,true,this::update);
-        session.attach(this::write);session.reviewWith(reviews);
+        session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
         Session.View previous=view; view=data;
@@ -182,6 +183,9 @@ final class WorkspaceGateway {
                     case "maintenance": canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;
                     case "ready": listening.countDown();break;
                     case "turn": session.workspaceTurn(m,workspace); break;
+                    case "steer": session.workspaceSteer(m);break;
+                    case "answer": session.workspaceAnswer(m);break;
+                    case "questionNotice": MAIN.post(WorkspaceGateway::waitingReview);break;
                     case "stop": session.workspaceStop(m.optString("id")); break;
                     case "account": MAIN.post(()->{if(current==this)account(screen.get());});break;
                     default:break;
@@ -202,7 +206,7 @@ final class WorkspaceGateway {
             try{
                 WorkspaceGateway g=current;
                 if(g!=null&&!g.closing){
-                    if(g.view==null||g.view.phase!=Session.Phase.READY)throw new IOException("请先结束当前任务或登录");
+                    if(g.reviews.saving()||g.view==null||g.view.phase!=Session.Phase.READY)throw new IOException("请先结束当前任务或登录");
                     g.maintenanceReplyReset();
                     g.write(new JSONObject().put("op","maintenance"));
                     if(!g.reply.await(6,TimeUnit.SECONDS)||!g.canStop)throw new IOException("请等待队列、模块或组件安装完成");
@@ -216,5 +220,5 @@ final class WorkspaceGateway {
     }
     private volatile CountDownLatch reply;
     private void maintenanceReplyReset(){canStop=false;reply=new CountDownLatch(1);}
-    private void close(){if(closing)return;closing=true;actions.close();MAIN.post(reviews::clear);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
+    private void close(){if(closing)return;closing=true;actions.close();MAIN.post(reviews::shutdown);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
 }

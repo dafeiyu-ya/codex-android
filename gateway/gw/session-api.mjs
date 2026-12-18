@@ -3,7 +3,7 @@ import {applyWorkIslandSetting} from './work-island.mjs';
 import {cmdDescs} from './commands.mjs';
 import {listSkills} from './extensions.mjs';
 import {RUNS} from './runs.mjs';
-import {QUEUE} from './queue.mjs';
+import {QUEUE,pump,parallelLimit} from './queue.mjs';
 import {CFG} from './config.mjs';
 import {NEXT,readJsonObj,sendJson} from './http.mjs';
 import {getSession,identity,listSessions,persist} from './runs.mjs';
@@ -46,14 +46,15 @@ export async function routeSessionApi(req,res,u,p){
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
   if(get && p==='/api/capabilities'){
-    const tools=['pocket_list','pocket_read','pocket_propose_create','pocket_propose_edit'];
+    const tools=identity.documents?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines','pocket_propose_create','pocket_propose_edit','pocket_review','pocket_ask']:[];
+    if(identity.shell)tools.push('Bash');
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
     return ok({workspace:CFG.workspace,settings:{permissionMode:'default'},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{ask:tools},
        slashCommands:[...['login','new','clear','rename','undo','skill'].map(name=>({name})),...custom]});
   }
   if(get && p==='/api/app/status')return ok({items:[]});
-  if(get && p==='/api/settings')return ok({...settings,provider:'codex',model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace});
+  if(get && p==='/api/settings')return ok({...settings,provider:'codex',model,permissionMode:'default',maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace});
   if(req.method==='POST' && p==='/api/safe-mode'){
     const input=await readJsonObj(req,res);if(!input)return;
     const on=input.on===true;
@@ -70,7 +71,12 @@ export async function routeSessionApi(req,res,u,p){
   if(!match&&!['/api/settings','/api/session-model','/api/sessions/trash','/api/trash/restore'].includes(p))return NEXT;
   const b=await readJsonObj(req,res,1<<20);if(!b)return;
   if(p==='/api/settings'){
-    const changes={};for(const k of ['builtinWorkIsland','autoCompactWindow','safeMode','autoClean','ghProxy','lang','skin','theme','fontScale','font','fontFamily','userName','profile','showThinking','hideTools','showStep','showTime','wrapCode','avatar','accent','bgm','chatBg','sendOnEnter','showUsage','composerStyle']) if(Object.hasOwn(b,k))changes[k]=b[k];
+    const changes={};
+    if('maxParallel' in b){
+      if(!Number.isInteger(b.maxParallel)||b.maxParallel<1||b.maxParallel>4)return sendJson(res,400,{error:'并行数应为 1–4'});
+      changes.maxParallel=b.maxParallel;
+    }
+    for(const k of ['builtinWorkIsland','autoCompactWindow','safeMode','autoClean','ghProxy','lang','skin','theme','fontScale','font','fontFamily','userName','profile','showThinking','hideTools','showStep','showTime','wrapCode','avatar','accent','bgm','chatBg','sendOnEnter','showUsage','composerStyle']) if(Object.hasOwn(b,k))changes[k]=b[k];
     if('model' in b){
       if(typeof b.model!=='string'||b.model&&!identity.models.some(m=>m.id===b.model))return sendJson(res,400,{error:'该型号不在 Codex 列表中'});
       changes.model=b.model;changes.effort='';
@@ -86,9 +92,11 @@ export async function routeSessionApi(req,res,u,p){
     }
     for(const k of ['builtinWorkIsland','safeMode','ghProxy'])if(k in changes&&typeof changes[k]!=='boolean')return sendJson(res,400,{error:'设置值无效'});
     if('ghProxy' in changes){const dest=path.join(CFG.runtime,'.gh-proxy');if(changes.ghProxy)fs.writeFileSync(dest,'1',{mode:0o600});else fs.rmSync(dest,{force:true});}
-    Object.assign(settings,changes);if(!saveState(configFile,settings))return sendJson(res,500,{error:'设置保存失败'});
+    if(!saveState(configFile,{...settings,...changes}))return sendJson(res,500,{error:'设置保存失败'});
+    Object.assign(settings,changes);
+    if('maxParallel' in changes)pump();
     if('builtinWorkIsland'in changes)applyWorkIslandSetting();
-    return ok({...settings,provider:'codex',model:settings.model||identity.model,permissionMode:'default',maxParallel:1,workspace:CFG.workspace,ok:true});
+    return ok({...settings,provider:'codex',model:settings.model||identity.model,permissionMode:'default',maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace,ok:true});
   }
   if(p==='/api/session-model'){
     const s=getSession(b.sessionId||b.id);if(!s)return sendJson(res,404,{error:'会话不存在'});

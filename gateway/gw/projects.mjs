@@ -8,7 +8,7 @@ import { dec, fileKind, NEXT, readJsonObj, sendJson } from "./http.mjs";
 import { pathBlocked, writeNoFollow } from "./files.mjs";
 import { holdsPrivate, isProtectedRoot } from "./pathguard.mjs";
 import { loadState, saveState } from "./statefile.mjs";
-import { listSessions } from './runs.mjs';
+import { listSessions,identity } from './runs.mjs';
 const FILE = path.join(CFG.home, "ccapp-projects.json");
 // 项目颜色：和界面强调色同一套饱和度，按顺序分配（用户可改）
 export const PROJ_COLORS = ["#c96442", "#2f6aa8", "#3d7a2a", "#8a5cb8", "#b08a2e", "#2f8a8a", "#b0506e", "#6b7280"];
@@ -164,6 +164,16 @@ export async function routeProjects(req, res, u, p) {
     const b = await readJsonObj(req, res);
     if (!b) return;
     const before = { name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
+    if('provider' in b&&!['','follow','codex'].includes(b.provider))return sendJson(res,400,{error:'仅支持 Codex'});
+    if('perm' in b&&!['','follow','default'].includes(b.perm))return sendJson(res,400,{error:'不支持更改只读沙箱策略'});
+    const model='model' in b?(SAME.includes(b.model)?'':b.model):proj.model;
+    const entry=identity.models.find(m=>m.id===(model||identity.model));
+    if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});
+    if('effort' in b&&!SAME.includes(b.effort)&&!entry?.efforts?.includes(b.effort))return sendJson(res,400,{error:'型号不支持此思考强度'});
+    if('provider'in b)proj.provider=b.provider==='codex'?'codex':'';
+    if('model'in b){proj.model=model;proj.effort='';}
+    if('effort'in b)proj.effort=SAME.includes(b.effort)?'':b.effort;
+    if ('perm'in b)proj.perm=SAME.includes(b.perm)?'':b.perm;
     if (typeof b.name === "string" && b.name.trim()) proj.name = b.name.trim().slice(0, 60);
     if (typeof b.color === "string" && /^#[0-9a-f]{6}$/i.test(b.color)) proj.color = b.color;
     if (!save()) { Object.assign(proj, before); return sendJson(res, 500, SAVE_FAIL()); }

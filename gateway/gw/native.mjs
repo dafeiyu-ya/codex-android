@@ -599,7 +599,21 @@ export async function routeNative(req, res, u, p) {
     const history = [];
     for (let i=start;i<end;i++) {
       const t = record.turns[i];
-      history.push({role:'user',uuid:'u-'+t.id,text:t.user}, {role:'assistant',uuid:'a-'+t.id,text:t.answer,durationMs:t.durationMs,interrupted:t.interrupted});
+      history.push({role:'user',uuid:'u-'+t.id,text:t.user});
+      const common={uuid:'a-'+t.id,durationMs:t.durationMs,interrupted:t.interrupted};
+      let pos=0;
+      for(const entry of Array.isArray(t.timeline)?t.timeline:[]){
+        const at=Math.min(t.answer.length,Math.max(pos,Number(entry.at)||0));
+        if(pos<at)history.push({...common,role:'assistant',text:t.answer.slice(pos,at)});
+        pos=at;
+        if(entry.kind==='tool'){
+          history.push({...common,role:'tool_use',id:entry.key,name:entry.name,input:entry.input||{}});
+          if(typeof entry.ok==='boolean')history.push({role:'tool_result',id:entry.key,ok:entry.ok,text:entry.text});
+        }else if(entry.kind==='inject'){
+          history.push({role:'user',uuid:'i-'+entry.key,text:entry.text});common.uuid='continued-'+entry.key;
+        }else if(entry.kind==='note')history.push({role:'note',text:entry.text});
+      }
+      if(pos<t.answer.length||!t.timeline?.length)history.push({...common,role:'assistant',text:t.answer.slice(pos)});
     }
     const built = mod.itemsToBlocks(history, {pageKey:sid+':'+start,cwd:record.cwd,mergeProse:true});
     let blocks = built.blocks;

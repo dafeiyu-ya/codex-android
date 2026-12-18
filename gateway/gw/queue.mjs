@@ -1,7 +1,9 @@
 import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
 import { expandSkill } from './extensions.mjs';
-// Original native event contract, single Codex lane. The Java owner speaks stdio to Codex.
+// The Java owner multiplexes workspace threads over one official stdio connection.
+import {checkpoint,restoreQueue,interrupted} from './checkpoint.mjs';
+export const parallelLimit=()=>Number.isInteger(SETTINGS.maxParallel)?Math.max(1,Math.min(4,SETTINGS.maxParallel)):1;
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -12,7 +14,26 @@ import { RUNS, identity, getSession, listSessions, persist, setScope } from './r
 import { publish,dropAccountReplay } from './bus.mjs';
 import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
-const pending=[], idem=new Map(), follows=new Map();
+const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
+function steer(r,text,key){
+  const ticket=crypto.randomUUID();
+  if([...steering.values()].some(f=>f.run===r))return Promise.resolve(false);
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>finish(false),13000);
+    const finish=accepted=>{
+      if(!steering.delete(ticket))return;
+      clearTimeout(timer);
+      if(accepted&&RUNS.get(r.id)===r){
+        flushPend(r);timeline(r,{kind:'inject',key:ticket,text});emit(r,{type:'inject',text});
+        if(key)idem.set(key,{id:r.id,sessionId:r.sessionId,started:true,injected:true});
+        checkpoint(pending);
+      }
+      resolve(accepted);
+    };
+    steering.set(ticket,{run:r,finish});
+    command({op:'steer',id:r.id,sid:r.sessionId,scope:identity.scope,text,ticket});
+  });
+}
 const command = msg => process.stdout.write('@pocket '+JSON.stringify(msg)+'\n');
 export function flushPend(r) {
   if(!r.pending)return;
@@ -20,51 +41,79 @@ export function flushPend(r) {
 }
 export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
-  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text})=>({id,cid,sessionId,startedAt,cwd,text,perms:[],permMode:'default'}));
-  return {run:runs[0]||null,runs,maxParallel:1,queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
-    interrupted:[],provider:'codex',model:identity.model,permMode:'default',lastSessionId:listSessions(1)[0]?.id||null};
+  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode:'default'}));
+  return {run:runs[0]||null,runs,maxParallel:parallelLimit(),queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
+    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:'codex',model:identity.model,permMode:'default',lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
 function emit(r,event){
   const msg={runId:r.id,sessionId:r.sessionId,at:Date.now(),...event};
   r.log.push(msg);publish(msg);
 }
+export function pump(){state();begin();}
 function begin(){
-  if(RUNS.size||!identity.ready||!identity.loggedIn)return;
-  const i=pending.findIndex(q=>!q.held);if(i<0)return;
-  const [r]=pending.splice(i,1), s=getSession(r.sessionId);
-  if(!s||s.deleted){state();return;}
-  Object.assign(r,{log:[],answer:'',startedAt:Date.now(),cwd:s.cwd});
-  RUNS.set(r.id,r);
-  emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
-  emit(r,{type:'session_created',cwd:s.cwd});state();
-  command({op:'turn',id:r.id,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+  if(!identity.ready||!identity.loggedIn)return;
+  while(RUNS.size<parallelLimit()){
+    const active=[...RUNS.values()];
+    if(active.some(r=>r.taskId))return;
+    const idx=pending.findIndex(q=>!q.held&&(!q.taskId||!active.length)&&!active.some(r=>r.sessionId===q.sessionId));
+    if(idx===-1)return;
+    const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
+    if(!s||s.deleted){state();continue;}
+    Object.assign(r,{log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
+    RUNS.set(r.id,r);
+    if(!checkpoint(pending)){
+      RUNS.delete(r.id);r.held=true;r.startedAt=null;pending.unshift(r);state();return;
+    }
+    emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
+    emit(r,{type:'session_created',cwd:s.cwd});state();
+    command({op:'turn',id:r.id,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+      cwd:s.cwd,thread:s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+  }
+}
+function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
+function note(r,text){flushPend(r);timeline(r,{kind:'note',text});emit(r,{type:'note',text,kind:'info'});}
+function resolve(r,token,ok){
+  const index=r.perms.findIndex(q=>q.id===token);if(index<0)return;
+  r.perms.splice(index,1);
+  timeline(r,{kind:'note',text:ok?'已提交回答':'问题未回答'});
+  emit(r,{type:'perm_resolved',id:token,behavior:ok?'allow':'deny'});state();
 }
 function end(r,m){
+  if(m.disconnected)identity.ready=false;
   flushPend(r);
+  for(const request of steering.values())if(request.run===r)request.finish(false);
   const s=getSession(r.sessionId),durationMs=Date.now()-r.startedAt;
+  for(const q of [...r.perms])resolve(r,q.id,false);
   const extra=String(m.error||m.note||'');
   if(extra){emit(r,{type:'note',text:extra,kind:m.error?'error':'info'});}
   if(s){
     record(r,s);
-    s.turns.push({...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
+    s.turns.push({...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
     s.mtime=Date.now();
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
   }
   RUNS.delete(r.id);
   emit(r,{type:'run_end',outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,aborted:!!m.aborted,failed:!!m.error,durationMs});
   if(process.env.POCKET_NATIVE&&!m.aborted)command({op:'taskEnded'});
-  if(m.aborted||m.error) for(const q of pending)q.held=true;
+  if(m.aborted||m.error)for(const q of pending)if(q.sessionId===r.sessionId)q.held=true;
+  if(m.disconnected&&!r.taskId)interrupted.push({id:r.id,sessionId:r.sessionId,at:r.startedAt,text:r.text,cause:'Codex 已断开',unstarted:!s?.threadId});
+  checkpoint(pending);
   state();publish({type:'sessions_changed',op:'update',ids:[r.sessionId]});begin();
 }
 export function onHost(m){
+  if(m.op==='steered'){
+    const request=steering.get(m.ticket);
+    if(request)request.finish(m.ok===true&&m.id===request.run.id);
+    return;
+  }
   if(m.op==='identity'){
     if(m.scope!==identity.scope){
       identity.ready=false;
-      if(RUNS.size){ for(const r of RUNS.values())end(r,{aborted:true}); }
-      identity.limits=null;pending.length=0;idem.clear();follows.clear();dropAccountReplay();setScope(m.scope||'');
+      if(RUNS.size){ for(const r of RUNS.values())end(r,{aborted:true,disconnected:true}); }
+      identity.limits=null;pending.length=0;idem.clear();follows.clear();dropAccountReplay();setScope(m.scope||'');restoreQueue(pending,idem);
     }
-    identity.ready=!!m.ready;identity.loggedIn=!!m.loggedIn&&!!identity.scope;
+    identity.documents=!!m.documents;identity.shell=!!m.shell;identity.ready=!!m.ready;identity.loggedIn=!!m.loggedIn&&!!identity.scope;
     identity.model=m.model||'';identity.models=Array.isArray(m.models)?m.models:[];
     state();publish({type:'sessions_changed',op:'refresh'});publish({type:'quota'});begin();return;
   }
@@ -73,11 +122,13 @@ export function onHost(m){
   const s=getSession(r.sessionId);
   if(m.op==='thread') {
     if(!s || !m.thread || (s.threadId && s.threadId!==m.thread))return;
-    s.threadId=m.thread;s.model=m.model||s.model;persist(s);return;
+    s.threadId=m.thread;s.model=m.model||s.model;
+    if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
+    checkpoint(pending);return;
   }
   if(m.op==='delta'){
     const text=String(m.text||'');if(!text)return;
-    r.answer+=text;r.pending=(r.pending||'')+text;
+    checkpoint(pending,true);r.answer+=text;r.pending=(r.pending||'')+text;
     if(!r.flush)r.flush=setTimeout(()=>{r.flush=null;if(RUNS.has(r.id))flushPend(r);},20);return;
   }
   if(m.op==='correct') {
@@ -90,27 +141,69 @@ export function onHost(m){
     accumulate(r,s,m);
     if(r.usage){emit(r,{type:'usage',contextTokens:r.context,contextWindow:r.window});emit(r,{type:'run_tokens',out:r.usage.outputTokens});}return;
   }
+  if(m.op==='question'&&Array.isArray(m.questions)&&m.questions.length&&!r.taskId){
+    if(r.perms.some(q=>q.id===m.token))return;
+    const q={id:m.token,tool:'AskUserQuestion',input:{questions:m.questions},reason:'Codex 等待回答',at:Date.now()};
+    r.perms.push(q);flushPend(r);emit(r,{type:'perm_request',...q});state();
+    if(process.env.POCKET_NATIVE)command({op:'questionNotice'});
+    return;
+  }
+  if(m.op==='resolved'){resolve(r,m.token,!!m.accepted);return;}
+  if(m.op==='note'){note(r,String(m.text||'').slice(0,400));return;}
+  if(m.op==='plan'){note(r,'计划\n'+String(m.text||'').slice(0,3600));return;}
   if(m.op==='tool'){
-    if(!m.done)r.toolCount=(r.toolCount||0)+1;
-    flushPend(r); emit(r,m.done?{type:'tool_result',id:m.key,tool_use_id:m.key,text:m.text||'',ok:!m.failed}
-        :{type:'tool_use',id:m.key,name:m.name,input:m.input||{}});return;
+    const key=r.id+':'+String(m.key||'').slice(0,160);
+    const name=String(m.name||'Tool').slice(0,100),text=String(m.text||'').slice(0,180);
+    const input=typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:{};
+    if(!m.done){
+      r.toolCount=(r.toolCount||0)+1;
+      timeline(r,{kind:'tool',key,name,input});
+    }else{
+      const row=r.timeline.find(t=>t.kind==='tool'&&t.key===key);
+      if(row)Object.assign(row,{ok:!m.failed,text});
+      else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
+    }
+    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text,ok:!m.failed}
+        :{type:'tool_use',id:key,name,input});return;
   }
   if(m.op==='end')end(r,m);
 }
 export function busy(sid){return [...pending,...RUNS.values()].some(r=>r.sessionId===sid);}
 export async function routeQueue(req,res,u,p){
-  if(req.method!=='POST'||!['/api/chat','/api/abort','/api/queue/remove','/api/queue/clear','/api/queue/promote'].includes(p))return NEXT;
+  if(req.method!=='POST'||!['/api/perm/answer','/api/interrupted/dismiss','/api/chat','/api/abort','/api/queue/remove','/api/queue/clear','/api/queue/promote'].includes(p))return NEXT;
+  const scope=identity.scope;
   const b=await readJsonObj(req,res,1<<20); if(!b)return;
+  if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化'});
+  if(p==='/api/interrupted/dismiss'){
+    const i=interrupted.findIndex(e=>e.id===b.id);if(i>=0)interrupted.splice(i,1);
+    checkpoint(pending);state();return sendJson(res,200,{ok:true});
+  }
+  if(p==='/api/perm/answer'){
+    const r=RUNS.get(b.runId),q=r?.perms.find(v=>v.id===b.id);
+    if(!q||q.sending||r.taskId||!identity.loggedIn)return sendJson(res,409,{error:'问题已处理或已失效'});
+    if(b.always||b.mode||!['allow','deny'].includes(b.behavior))return sendJson(res,400,{error:'不支持永久授权'});
+    const answers=Object.create(null);
+    if(b.behavior==='allow'){
+      for(const item of q.input.questions){
+        const a=b.answers?.[item.question];
+        if(typeof a==='string'&&a.trim()&&a.length<=2000)answers[item.question]=a;
+      }
+      if(!Object.keys(answers).length)return sendJson(res,400,{error:'请先提交有效回答'});
+    }
+    q.sending=true;
+    command({op:'answer',id:r.id,token:q.id,...(b.behavior==='allow'?{answers}:{})});
+    return sendJson(res,200,{ok:true});
+  }
   if(p==='/api/abort'){
     const r=RUNS.get(b.id); if(!r)return sendJson(res,404,{error:'本轮已结束'});
-    for(const q of pending)q.held=true;
+    for(const q of pending)if(q.sessionId===r.sessionId)q.held=true;
     command({op:'stop',id:r.id});state();return sendJson(res,200,{ok:true});
   }
   if(p.startsWith('/api/queue/')){
     const i=pending.findIndex(q=>q.id===b.id);
     if(p.endsWith('/clear')){for(let k=pending.length-1;k>=0;k--)if(Array.isArray(b.ids)&&b.ids.includes(pending[k].id))pending.splice(k,1);}
     else if(i>=0){const [q]=pending.splice(i,1);if(p.endsWith('/promote')){q.held=false;pending.unshift(q);}}
-    state();begin();return sendJson(res,200,{ok:true});
+    checkpoint(pending);state();begin();return sendJson(res,200,{ok:true});
   }
   let text=String(b.message||'').trim();
   if(!text||text.length>12000)return sendJson(res,400,{error:'消息不能为空，且不超过 12000 个字符'});
@@ -141,6 +234,13 @@ export async function routeQueue(req,res,u,p){
     catch(e){return sendJson(res,400,{error:e.message});}
     if(!text||text.length>12000)return sendJson(res,400,{error:'指令展开后超出单条消息长度'});
   }
+  if(['inject','interrupt'].includes(b.mode)){
+    const active=[...RUNS.values()].find(r=>r.sessionId===sid);
+    if(!active||active.taskId||attachments.length||active.perms.length)return sendJson(res,409,{error:'当前轮不支持这条插话，请使用普通发送'});
+    const accepted=await steer(active,text,b.idem);
+    if(!accepted)return sendJson(res,409,{error:'未获 Codex 插话确认，未自动重发'});
+    return sendJson(res,200,{id:active.id,sessionId:sid,started:true,injected:true});
+  }
   if(!s){
     sid=crypto.randomUUID();
     const chosen=b.pin?.model||project?.model||SETTINGS.model||'';
@@ -150,9 +250,10 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,attachments,idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,started:!RUNS.size,injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }

@@ -55,6 +55,31 @@ final class DocumentChecks {
         ProjectReview expired=new ProjectReview(root.toString(),ui,Runnable::run,messages::add);
         expired.handle(104,event(WorkspaceFiles.LIST,5,obj("path",".")));Consumer<Boolean> late=ui.answer;
         expired.close(false,true);int count=messages.size();late.accept(true);check(count==messages.size(),"late consent ignored");
+        Path linked=Files.createLink(root.resolve("link"),source);
+        try{WorkspaceFiles.bytes(source);throw new AssertionError("hard link");}catch(IOException expected){}Files.delete(linked);
+        Path big=root.resolve("big.txt");Files.writeString(big,"data12345\n".repeat(7500)+"unique-line-7501\n");
+        Files.writeString(root.resolve(".env"),"never-visible-should-not-leak");
+        String scan=ProjectScan.scan(root,".","unique-line");check(scan.contains("7501")&&!scan.contains("never-visible"),"search");
+        check(!ProjectScan.scan(root,".","never-visible").contains("never-visible"),"hidden search");
+        check(!ProjectScan.scan(root,".",null).contains(".env"),"tree");
+        List<JSONObject> replies=new ArrayList<>();Dialogs fileUi=new Dialogs();
+        ProjectReview docs=new ProjectReview(root.toString(),fileUi,Runnable::run,replies::add);
+        docs.handle(201,event(WorkspaceFiles.RANGE,20,obj("path","big.txt","startLine",7501,"endLine",7504)));fileUi.answer.accept(true);
+        check(replies.get(0).toString().contains("unique-line-7501"),"large file");
+        docs.handle(202,event(WorkspaceFiles.EDIT,21,obj("path","big.txt","oldText","unique-line","newText","first")));
+        docs.handle(203,event(WorkspaceFiles.EDIT,22,obj("path","big.txt","oldText","first","newText","updated")));
+        docs.handle(204,event(WorkspaceFiles.CREATE,23,obj("path","one/two/a.py","content","text")));
+        docs.close(true,false);
+        check(fileUi.previews.size()==2&&fileUi.previews.get(0).after.contains("updated-7501"),"same-file multiple edits");
+        check(!Files.exists(root.resolve("one"))&&Files.readString(big).contains("unique-line"),"nothing auto-applied");
+        String version=Files.readString(big);
+        Files.createDirectories(root.resolve("one/two"));Files.writeString(root.resolve("one/two/a.py"),"conflict");
+        try{WorkspaceFiles.saveAll(fileUi.previews);throw new AssertionError("preflight");}catch(IOException expected){}
+        check(Files.readString(big).equals(version),"second target conflict leaves first untouched");
+        Files.delete(root.resolve("one/two/a.py"));Files.delete(root.resolve("one/two"));Files.delete(root.resolve("one"));
+        WorkspaceFiles.saveAll(fileUi.previews);check(Files.readString(root.resolve("one/two/a.py")).equals("text"),"nested file");
+        WorkspaceFiles.saveAll(WorkspaceFiles.reversed(fileUi.previews));check(Files.readString(big).equals(version)&&!Files.exists(root.resolve("one")),"batch undo");
+        System.out.println("PASS authorization-bound search/tree/ranges, hardlink denial, nested multi-file saves, conflict and grouped undo");
         System.out.println("PASS: document approval / no auto-save / conflict / undo / symlink and credential rejection / late approval");
     }
 }

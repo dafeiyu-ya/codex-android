@@ -1,6 +1,23 @@
-# Pocket CLI · Android 0.4.0
+# Pocket CLI · Android 0.5.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.5.0 · 本机项目与 Codex 线程
+
+`ai.codexia` · 版本码 10 · 使用与 0.4.0 相同的安装身份和工具快照。直接覆盖，不需要清除数据。首次安装仍走下述 0.4.0 的模块流程；已经完整安装 Devkit 的设备不应因升级重复选包。
+
+### 在手机上开发
+
+进入原生「项目」，从目标目录新建对话。可以直接说：「找出加法函数为什么返回了差值，修复实现，在 tests/unit 下补回归用例，一起交给我审核。不要运行命令。」工作台通过 `thread/start` 注册项目工具，是否调用由实际模型决定。已有的官方持久线程继续按原 ID 恢复，不替换它的工具清单；旧版会话如缺少新工具，需在原项目中新建对话。
+
+- **读项目**：`pocket_list` 和 `pocket_tree` 列出单层或递归目录。`pocket_search` 是字面量查找，不执行脚本。需先确认目录范围；会向模型发送匹配行片段，单次最多 80 处，目录大小、深度和扫描预算有限。`pocket_read` 读取 64 KiB 以内的 UTF-8 文件，`pocket_read_lines` 对 1 MiB 以内的文件分段读取（每次最多 400 行、64 KiB）。请仅同意向模型发送可分享的内容；按文件名筛选不能识别所有源码里硬编码的秘密。
+- **改项目**：`pocket_propose_edit` 在本轮已读取的代码上做唯一文本替换，允许多次修改同一草稿；`pocket_propose_create` 可创建包含新父目录的文件。此时磁盘不动。`pocket_review` 最多一次提交 12 个文件，逐项预览，最后必须点「确认保存」才写盘。保存、拒绝或冲突结果返回当前轮。未主动提交的有效草稿在正常结束后仍由客户端展示，不能代表 CLI 已获知最终保存结果。
+- **保护和撤销**：启动保存前先全组检查，写入时再核对原文，单文件临时写入后换名。部分失败时仅回退仍匹配的已写文件；不保证掉电或系统强杀下的跨文件原子性。`/undo` 需在相应会话中预览并确认；历史只保存在当前进程，有容量上限，切换账号会清空。安卓侧检查常规文件和链接数，不跟随软链接，不自动接受覆盖。
+- **提问和插话**：普通问题通过工作台已有问答卡片提交，回答按运行 ID、问题 ID 和当前官方线程绑定。插话按钮走 `turn/steer`，必须匹配当前 turn；没有确认时不自动重发。普通发送仍可排队。额外系统权限和 Shell 提权不是问题卡片，不能用这个通道批准。
+- **多会话**：设置 → 后台与并行，可选择 1–4 个不同会话同时运行（默认 1）。共享一个原版 App Server，每个运行单独绑定官方线程、回合和文件确认。相同会话按顺序运行，定时任务只在空闲时单独运行。项目默认型号和思考强度的更新会影响该项目的新对话。
+- **历史与恢复**：聊天历史记录计划、工具状态和插话，工具状态不复制项目原文或搜索结果。按账号保存运行中和排队中的消息与部分回复。非正常退出后显示继续、重发或忽略入口，未确认的请求、授权和附件不自动重放。恢复标记不是对全部 CLI 历史的备份。
+
+正式 CLI、Host 与 bwrap 与 0.4.0 完全一致，工具链加载器不进入其进程环境。本机的 Linux 只读沙箱探针没有通过时，仍关闭模型 Shell；手动终端是独立功能。没有以宿主命令代跑受限操作。构建环境以回环模型和模拟用户批准测通真实 CLI + Host → Java 文档处理 → 原线程恢复读回；并行调度、插话和用户问答使用离线协议夹具，未使用真实用户授权或在设备上替用户安装。
 
 ## 0.4.0 · 原生工作台、工具模块和组件市场
 
@@ -100,7 +117,7 @@ export ANDROID_SDK_ROOT=/path/to/Android/Sdk
 export ANDROID_JAR=$(ls "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)
 bash scripts/build.sh
 # JVM 测试依赖 libandroid-json-java；可设置 ANDROID_JSON_JAR
-bash scripts/test.sh --live out/pocket-cli-0.4.0-arm64.apk
+bash scripts/test.sh --live out/pocket-cli-0.5.0-arm64.apk
 ```
 
 `--live` 限 ARM64 Linux，使用隔离临时 HOME、原版程序和本机模拟模型，额外验证已签名 APK 的网关启动、请求签名、会话重放、书签、文件冲突、跨账号隔离、原生块解码。网关测试由构建机 Node 运行 APK 中的资源，不能替代 Android 内嵌 Node 真机测试。
@@ -121,7 +138,7 @@ Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
-bash scripts/test.sh --live out/pocket-cli-0.4.0-arm64.apk  # 从最终 APK 提取并测试
+bash scripts/test.sh --live out/pocket-cli-0.5.0-arm64.apk  # 从最终 APK 提取并测试
 ```
 
 本版在 ARM64 Ubuntu 工作区（Android 内核上的 proot，不是 Android APK 的运行环境）实测 CLI 版本、stdio 初始化、读未登录状态、创建/关闭/重建临时只读线程。`command/exec` 返回 1，原因 `cannot establish app-server socket mount isolation`。这不是安卓真机验收。设备码 403、浏览器授权成功/失败/超时、消息、停止、错序和注销采用离线合成事件测试；没有授权真实 ChatGPT 账号、没有请求付费模型。正式 APK 需在目标设备确认安装、SELinux/seccomp、网络、登录、工具、停止和生存期。

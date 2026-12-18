@@ -57,20 +57,17 @@ final class Session implements Closeable {
     private boolean loggedIn, shell, hostReady, dirty, stopPending;
     private int nextId, generation;
     private long turnSerial;
-    private ProjectReview.Ui reviewUi;
-    private ProjectReview review;
-    void reviewWith(ProjectReview.Ui ui){reviewUi=ui;}
-    private void endReview(boolean success,boolean reject){
-        ProjectReview prev=review;review=null;if(prev!=null)prev.close(success,reject);
-    }
+    interface ReviewFactory { ProjectReview.Ui create(String sid,String id,String cwd); }
+    private ReviewFactory reviewFactory;
+    void reviewWith(ProjectReview.Ui ui){reviewFactory=ui::scope;}
+    void reviewFactory(ReviewFactory factory){reviewFactory=factory;}
     private SampleRead sample;
-    private CodexTurn workspace;
-    private String accountScope="", boundDir="";
+    private String accountScope="";
     private org.json.JSONArray models=new org.json.JSONArray();
     private Consumer<JSONObject> relay;
     void attach(Consumer<JSONObject> sink) { relay=sink; }
     private void signal() {
-        if(relay!=null) relay.accept(obj("op","identity","loggedIn",loggedIn,"ready",phase==Phase.READY,
+        if(relay!=null) relay.accept(obj("op","identity","loggedIn",loggedIn,"ready",phase==Phase.READY||!running.isEmpty(),"documents",hostReady&&reviewFactory!=null,"shell",shell,
             "scope",loggedIn?accountScope:"","model",model,"models",models));
     }
     private Process proc;
@@ -81,7 +78,7 @@ final class Session implements Closeable {
     private boolean browserAfterRestart;
     void changeNetwork(boolean localDns, boolean freshLogin) {
         action(()->{
-            if((phase!=Phase.READY && phase!=Phase.FAILED)||workspace!=null)return;
+            if((phase!=Phase.READY && phase!=Phase.FAILED)||!running.isEmpty())return;
             browserAfterRestart=freshLogin&&!loggedIn;
             step(Phase.STARTING,"正在切换 Codex 网络…");
             shutdown();
@@ -224,23 +221,15 @@ final class Session implements Closeable {
             return;
         }
         if (msg.has("id")) {
-            if ("item/tool/call".equals(method)) {
-                JSONObject q=msg.optJSONObject("params");
-                Object requestId=msg.get("id");
-                if(q!=null&&WorkspaceFiles.supports(q.optString("tool"))) {
-                    if(review!=null && phase==Phase.RUNNING && !stopPending && workspace!=null && loggedIn
-                            && !turn.isEmpty() && turn.equals(q.optString("turnId")) && thread.equals(q.optString("threadId")))
-                        review.handle(requestId,q);
-                    else send(WorkspaceFiles.reply(requestId,false,"No active user-approved workspace turn"));
-                }else readSample(requestId,q);
-                return;
-            }
-            send(Wire.refuse(method, msg.get("id")));
-            log("! 已拒绝额外授权或不支持的工具请求");
-            JSONObject p = msg.optJSONObject("params");
-            if (inTurn() && p != null && thread.equals(p.optString("threadId")) && turn.equals(p.optString("turnId")))
+            JSONObject q=msg.optJSONObject("params");Object request=msg.get("id");
+            Lane lane=q==null?null:subscribed.get(q.optString("threadId"));
+            if(lane!=null){lane.request(method,request,q);return;}
+            if(method.equals("item/tool/requestUserInput")){send(obj("id",request,"result",obj("answers",obj())));return;}
+            if(method.equals("item/tool/call")){readSample(request,q);return;}
+            send(Wire.refuse(method,request));log("! 已拒绝额外授权或不支持的工具请求");
+            if(inTurn()&&q!=null&&thread.equals(q.optString("threadId"))&&turn.equals(q.optString("turnId")))
                 items.put("denied", "\n[未授予额外权限]\n");
-            changed(); return;
+            changed();return;
         }
         JSONObject params = msg.optJSONObject("params");
         if (params == null) return;
@@ -272,7 +261,9 @@ final class Session implements Closeable {
         if (method.equals("account/updated") && loggedIn && params.isNull("authMode") && phase != Phase.STARTING) {
             loggedIn = false; fail("授权已失效，请重新连接"); return;
         }
-        if (!inTurn() || !thread.equals(params.optString("threadId"))) return;
+        Lane lane=subscribed.get(params.optString("threadId"));
+        if(lane!=null){lane.event(method,params);return;}
+        if (!running.isEmpty() || !inTurn() || !thread.equals(params.optString("threadId"))) return;
         if (method.equals("turn/started")) {
             adopt(params.getJSONObject("turn").getString("id")); return;
         }
@@ -289,7 +280,6 @@ final class Session implements Closeable {
             log("turn/completed · " + text); finish(text); return;
         }
         if (!turn.equals(params.optString("turnId"))) return;
-        if (workspace != null) workspace.event(method,params);
         if (sample != null && method.equals("item/completed")) sample.observe(params.optJSONObject("item"));
         if (method.equals("error")) {
             status = params.optBoolean("willRetry") ? "服务正在重试…" : "本轮发生错误";
@@ -320,7 +310,7 @@ final class Session implements Closeable {
         rpc("account/read", obj("refreshToken", false), (r, e) -> {
             if (e != null) { fail("account/read · " + e); return; }
             loggedIn = r.optJSONObject("account") != null;
-            accountScope=CodexTurn.scope(r); models=new org.json.JSONArray(); boundDir="";
+            accountScope=CodexTurn.scope(r); models=new org.json.JSONArray();
             log("✓ account/read · " + (loggedIn ? "已授权" : "未登录"));
             resetThread();
         });
@@ -434,80 +424,232 @@ final class Session implements Closeable {
         });
     }
     private boolean inTurn() { return phase == Phase.SENDING || phase == Phase.RUNNING || phase == Phase.STOPPING; }
-    void workspaceTurn(JSONObject m, java.io.File root) {
-        action(() -> {
+    /** The CLI process owns all threads. No mutable turn fields are shared between workspace lanes. */
+    private final Map<String,Lane> running=new HashMap<>(),subscribed=new HashMap<>();
+    private final class Lane {
+        final CodexTurn run;
+        String tid="",turnId="";
+        boolean ending,interruptSent;
+        ProjectReview review;
+        SampleRead check;
+        final Map<String,TurnQuestion> questions=new HashMap<>();
+        final Map<String,String> toolCalls=new HashMap<>();
+        Lane(CodexTurn run){this.run=run;}
+        boolean live(){return running.get(run.id)==this&&!ending;}
+        void open()throws Exception{
+            if(run.cancelled){end("",true);return;}
+            boolean resume=!run.thread.isEmpty();
+            boolean interactive=!run.scheduled&&hostReady&&reviewFactory!=null;
+            JSONObject params=Wire.start(run.cwd,shell&&!run.scheduled);
+            if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)
+                params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
+            if(resume){
+                params.remove("ephemeral");params.remove("dynamicTools");
+                params.put("threadId",run.thread).put("excludeTurns",true);
+            }else{
+                params.put("ephemeral",false);
+                if(!interactive)params.remove("dynamicTools");
+                else {
+                    org.json.JSONArray tools=new org.json.JSONArray();
+                    tools.put(SampleRead.spec());
+                    WorkspaceFiles.register(tools);tools.put(TurnQuestion.spec());
+                    params.put("dynamicTools",tools);
+                }
+            }
+            if(interactive)params.put("developerInstructions",WorkspaceFiles.GUIDE);
+            rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
+                if(!live())return;
+                if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
+                String actual=Wire.checkedThread(r,run.cwd,false);
+                if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)){
+                    fail("线程返回了错误的会话标识");return;
+                }
+                tid=actual;subscribed.put(tid,this);
+                run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model);
+                if(run.cancelled){end("",true);return;}
+                if(interactive){
+                    ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
+                    review=new ProjectReview(run.cwd,ui,job->action(job::run),this::documentReply);
+                    if(run.text.contains(SampleRead.NAME))check=new SampleRead(files.cwd);
+                }
+                rpc("turn/start",run.prompt(tid),(reply,error)->{
+                    if(!live())return;
+                    if(error!=null){end("发送失败 · "+error,false);return;}
+                    adoptTurn(reply.getJSONObject("turn").getString("id"));
+                });
+            });
+        }
+        void adoptTurn(String id)throws Exception{
+            if(!live()||!turnId.isEmpty()||id.isEmpty()||finished.contains(tid+":"+id))return;
+            turnId=id;
+            if(run.cancelled)interruptTurn();else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
+        }
+        boolean accepts(JSONObject p){
+            return live()&&!run.cancelled&&loggedIn&&!run.scheduled&&!turnId.isEmpty()&&turnId.equals(p.optString("turnId"))&&tid.equals(p.optString("threadId"));
+        }
+        void documentReply(JSONObject result){
+            if(!live())return;
+            try{
+                String key=toolCalls.remove(result.optString("id"));
+                if(key!=null)run.documentResult(key,result.getJSONObject("result"));
+                send(result);
+            }catch(Exception e){fail("文件请求连接已断开");}
+        }
+        void request(String method,Object id,JSONObject p)throws Exception{
+            boolean tool=method.equals("item/tool/call"),ask=method.equals("item/tool/requestUserInput");
+            if(!accepts(p)){
+                if(ask)send(obj("id",id,"result",obj("answers",obj())));
+                else send(tool?WorkspaceFiles.reply(id,false,"No matching interactive turn"):Wire.refuse(method,id));
+                return;
+            }
+            String name=p.optString("tool");
+            if(ask||tool&&name.equals(TurnQuestion.ASK)){
+                try{
+                    if(questions.size()>=4||tool&&(!p.isNull("namespace")||p.optString("callId").isEmpty()||review==null))throw new IllegalArgumentException();
+                    TurnQuestion q=new TurnQuestion(id,p,tool);
+                    questions.put(q.token,q);relay.accept(q.card(run.id));
+                    loop.schedule(()->action(()->answer(q.token,null)),300,TimeUnit.SECONDS);
+                }catch(Exception bad){send(ask?obj("id",id,"result",obj("answers",obj())):WorkspaceFiles.reply(id,false,"Unsupported question"));}
+            }else if(tool&&review!=null&&WorkspaceFiles.supports(name)){
+                String key=p.optString("callId");
+                if(key.isEmpty()||key.length()>160){send(WorkspaceFiles.reply(id,false,"Invalid call"));return;}
+                run.documentStart(key,name,p.optJSONObject("arguments"));
+                toolCalls.put(String.valueOf(id),key);review.handle(id,p);
+            }else if(tool&&check!=null&&check.accept(p,tid,turnId)){
+                SampleRead current=check;
+                rpc("fs/readFile",check.readParams(),(r,e)->{
+                    String data=accepts(p)&&check==current&&e==null?current.validate(r):null;
+                    send(SampleRead.response(id,data));
+                });
+            }else{
+                send(tool?WorkspaceFiles.reply(id,false,"Not available"):Wire.refuse(method,id));
+                if(method.endsWith("requestApproval"))run.notice("已拒绝额外权限，未改变沙箱策略");
+            }
+        }
+        void answer(String token,JSONObject answers)throws Exception{
+            TurnQuestion q=questions.remove(token);if(q==null||!live())return;
+            send(q.response(answers));relay.accept(obj("op","resolved","id",run.id,"token",token,"accepted",answers!=null));
+        }
+        void cancelQuestions()throws Exception{
+            for(String token:java.util.List.copyOf(questions.keySet()))answer(token,null);
+        }
+        void event(String method,JSONObject p)throws Exception{
+            if(!live())return;
+            if(method.equals("turn/started")){adoptTurn(p.getJSONObject("turn").getString("id"));return;}
+            if(method.equals("thread/closed")){end("线程已关闭",true);return;}
+            if(turnId.isEmpty())return;
+            if(method.equals("turn/completed")){
+                JSONObject result=p.getJSONObject("turn");
+                if(!turnId.equals(result.optString("id")))return;
+                String state=result.optString("status");
+                JSONObject error=result.optJSONObject("error");
+                boolean stopped=state.equals("interrupted")||run.cancelled;
+                end(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
+            }else if(turnId.equals(p.optString("turnId"))){
+                if(check!=null&&method.equals("item/completed"))check.observe(p.optJSONObject("item"));
+                run.event(method,p);
+            }
+        }
+        void stopRun()throws Exception{
+            if(!live()||run.cancelled)return;
+            run.cancelled=true;
+            if(review!=null)review.close(false,true);
+            cancelQuestions();
+            if(!turnId.isEmpty())interruptTurn();
+        }
+        void interruptTurn()throws IOException{
+            if(interruptSent)return;interruptSent=true;
+            rpc("turn/interrupt",obj("threadId",tid,"turnId",turnId),(r,e)->{
+                if(e!=null&&live())run.notice("正在等待 Codex 确认停止");
+            });
+            loop.schedule(()->{if(live())fail("中断超时，已关闭进程");},12,TimeUnit.SECONDS);
+        }
+        void end(String error,boolean stopped)throws Exception{
+            if(!live())return;
+            cancelQuestions();ending=true;
+            if(review!=null)review.close(!stopped&&error.isEmpty(),false);
+            String note=check==null?"":"[验证] "+check.outcome();
+            if(check!=null)check.close();
+            if(!turnId.isEmpty()){
+                finished.add(tid+":"+turnId);if(finished.size()>128)finished.remove(finished.iterator().next());
+            }
+            if(tid.isEmpty()){release(error,note,stopped);return;}
+            rpc("thread/unsubscribe",obj("threadId",tid),(r,e)->{
+                if(e!=null)log("! 官方线程取消订阅失败");
+                release(error,note,stopped);
+            });
+        }
+        void release(String error,String note,boolean stopped){
+            subscribed.remove(tid,this);running.remove(run.id,this);
+            run.complete(error,note,stopped);
+            if(running.isEmpty())step(Phase.READY,stopped?"已停止":error.isEmpty()?"已完成":error);
+            else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
+        }
+        void shutdownLane(){
+            ending=true;if(review!=null)review.close(false,false);if(check!=null)check.close();questions.clear();
+            run.disconnected();
+        }
+    }
+    void workspaceTurn(JSONObject m,java.io.File root){
+        action(()->{
             CodexTurn next=new CodexTurn(m,relay);
-            if(phase!=Phase.READY || !loggedIn || workspace!=null || next.text.trim().isEmpty() || next.text.length()>12000) {
+            if(!loggedIn||phase!=Phase.READY&&running.isEmpty()||next.id.isEmpty()||running.size()>=4||running.containsKey(next.id)
+                 ||next.text.isBlank()||next.text.length()>12000||!next.scope.isEmpty()&&!accountScope.equals(next.scope)){
                 next.complete("Codex 当前不可用，请检查登录和运行状态","",false);return;
             }
-            java.io.File dir=new java.io.File(next.cwd).getCanonicalFile();
-            String base=root.getCanonicalPath(),cwd=dir.getPath();
-            if(!dir.isDirectory() || (!base.equals(cwd)&& !cwd.startsWith(base+"/")) || !next.cwd.equals(cwd)
-                    || (!next.thread.isEmpty()&&!next.thread.matches("[A-Za-z0-9_-]{8,128}"))) {
-                next.complete("会话目录或线程标识无效","",false);return;
+            for(Lane old:running.values())if(next.scheduled||old.run.scheduled||old.run.session.equals(next.session)
+                 ||!next.thread.isEmpty()&&(next.thread.equals(old.run.thread)||next.thread.equals(old.tid))){
+                next.complete("该线程正在运行","",false);return;
             }
-            try {next.prepareAttachments(root.getCanonicalFile().toPath());}
-            catch(Exception unavailable){next.complete("附件无法读取：仅支持工作区内的 UTF-8 文本（64 KiB）或图片（8 MiB）","",false);return;}
-            workspace=next;
-            if(!next.thread.isEmpty() && next.thread.equals(thread) && cwd.equals(boundDir)) { dispatch(next.text); return; }
-            step(Phase.STARTING,"切换 Codex 线程…");
-            String previous=thread;thread="";boundDir="";
-            if(previous.isEmpty()) openWorkspace(next);
-            else rpc("thread/unsubscribe",obj("threadId",previous),(r,e)->{
-                if(e!=null) rejectWorkspace("无法关闭旧线程");else openWorkspace(next);
+            try{
+                java.io.File dir=new java.io.File(next.cwd).getCanonicalFile();
+                String base=root.getCanonicalPath(),cwd=dir.getPath();
+                if(!dir.isDirectory()||(!base.equals(cwd)&&!cwd.startsWith(base+"/"))||!next.cwd.equals(cwd)
+                     ||(!next.thread.isEmpty()&&!next.thread.matches("[A-Za-z0-9_-]{8,128}"))){
+                    next.complete("会话目录或线程标识无效","",false);return;
+                }
+                next.prepareAttachments(root.getCanonicalFile().toPath());
+            }catch(Exception bad){next.complete("无法读取工作区文件或附件，请检查路径、大小与类型","",false);return;}
+            Lane lane=new Lane(next);running.put(next.id,lane);
+            step(Phase.SENDING,"正在发送…");lane.open();
+        });
+    }
+    void workspaceSteer(JSONObject m){
+        action(()->{
+            Lane lane=running.get(m.optString("id"));String ticket=m.optString("ticket");
+            String text=m.optString("text");
+            if(lane==null||!lane.live()||lane.run.scheduled||!loggedIn||lane.run.cancelled||lane.turnId.isEmpty()
+                    ||!accountScope.equals(m.optString("scope"))||!lane.run.session.equals(m.optString("sid"))||text.isBlank()||text.length()>12000){
+                relay.accept(obj("op","steered","ticket",ticket,"ok",false));return;
+            }
+            String expected=lane.turnId;
+            JSONObject params=Wire.prompt(lane.tid,text).put("expectedTurnId",expected).put("clientUserMessageId",ticket);
+            rpc("turn/steer",params,(response,error)->{
+                boolean ok=error==null&&expected.equals(response.optString("turnId"));
+                relay.accept(obj("op","steered","id",lane.run.id,"ticket",ticket,"ok",ok));
             });
         });
     }
-    private void openWorkspace(CodexTurn next) throws Exception {
-        if(next.cancelled){rejectWorkspace("已停止");return;}
-        boolean resume=!next.thread.isEmpty();
-        JSONObject params=Wire.start(next.cwd,shell&&!next.scheduled);
-        if(next.autoCompactWindow>=100000 && next.autoCompactWindow<=1000000)
-            params.getJSONObject("config").put("model_auto_compact_token_limit",next.autoCompactWindow);
-        if(!hostReady||next.scheduled)params.remove("dynamicTools");
-        if(resume){
-            params.remove("ephemeral");params.remove("dynamicTools");
-            params.put("threadId",next.thread).put("excludeTurns",true);
-        } else {
-            params.put("ephemeral",false);
-            if(!next.scheduled && hostReady && reviewUi!=null) WorkspaceFiles.register(params.getJSONArray("dynamicTools"));
-        }
-        rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
-            if(e!=null){rejectWorkspace((resume?"无法恢复原线程：":"无法新建线程：")+e);return;}
-            String actual=Wire.checkedThread(r,next.cwd,false);
-            if(resume&&!actual.equals(next.thread)){fail("恢复返回了其他线程");return;}
-            thread=actual;boundDir=next.cwd;model=r.optString("model",model);
-            if(next.cancelled){rejectWorkspace("已停止");return;}
-            next.bound(thread,model);dispatch(next.text);
-        });
-    }
-    void workspaceStop(String id) {
-        action(()->{if(workspace!=null && workspace.id.equals(id)){workspace.cancelled=true;if(inTurn())stop();}});
-    }
-    private void rejectWorkspace(String reason){
-        if(workspace!=null){workspace.complete(reason,"",workspace.cancelled);workspace=null;}
-        step(Phase.READY,reason);
-    }
+    void workspaceStop(String id){action(()->{Lane lane=running.get(id);if(lane!=null)lane.stopRun();});}
+    void workspaceAnswer(JSONObject m){action(()->{
+        Lane lane=running.get(m.optString("id"));
+        if(lane!=null&&loggedIn&&!lane.run.cancelled)lane.answer(m.optString("token"),m.optJSONObject("answers"));
+    });}
     void sendText(String text) {
         action(()->{if(phase==Phase.READY && loggedIn && !text.trim().isEmpty() && text.length()<=12000)dispatch(text);});
     }
     private void dispatch(String text) throws Exception {
-            if ((workspace==null||!workspace.scheduled) && text.contains(SampleRead.NAME)) {
+            if (text.contains(SampleRead.NAME)) {
                 if (!hostReady) {
-                    rejectWorkspace("Code Mode Host 不可用，未发送测试请求"); return;
+                    step(Phase.READY,"Code Mode Host 不可用，未发送测试请求"); return;
                 }
                 try { sample = new SampleRead(files.cwd); }
-                catch (IOException unavailable) { rejectWorkspace("无法创建测试文件，未发送消息"); return; }
-            }
-            if(workspace!=null && !workspace.scheduled && reviewUi!=null && hostReady) {
-                review=new ProjectReview(workspace.cwd,reviewUi,r->action(r::run),message->{
-                    try {send(message);}catch(IOException ex){fail("文件请求连接已断开");}
-                });
+                catch (IOException unavailable) { step(Phase.READY,"无法创建测试文件，未发送消息"); return; }
             }
             items.clear(); history.append("你\n").append(text).append("\n\nCodex\n");
             turn = ""; stopPending = false; final long serial = ++turnSerial;
             step(Phase.SENDING, "正在发送…");
-            rpc("turn/start", workspace==null ? Wire.prompt(thread, text) : workspace.prompt(thread), (r, e) -> {
+            rpc("turn/start", Wire.prompt(thread, text), (r, e) -> {
                 if (serial != turnSerial || !inTurn()) return;
                 if (e != null) { log("! turn/start · " + e); finish("发送失败 · " + e); return; }
                 adopt(r.getJSONObject("turn").getString("id"));
@@ -521,7 +663,7 @@ final class Session implements Closeable {
     void stop() {
         action(() -> {
             if (!inTurn() || stopPending) return;
-            endReview(false,true);
+            if(!running.isEmpty())return;
             stopPending = true; step(Phase.STOPPING, "正在停止…");
             if (!turn.isEmpty()) interrupt();
         });
@@ -534,13 +676,6 @@ final class Session implements Closeable {
         loop.schedule(() -> { if (serial == turnSerial && phase == Phase.STOPPING) fail("中断超时，已关闭进程"); }, 12, TimeUnit.SECONDS);
     }
     private void finish(String state) {
-        endReview(!stopPending && (state.equals("已完成")||state.equals("读文件验证通过")),false);
-        if(workspace!=null) {
-            boolean stopped=state.equals("已停止");
-            boolean ok=state.equals("已完成")||state.equals("读文件验证通过");
-            String note=sample==null?"":"[验证] "+sample.outcome();
-            workspace.complete(ok||stopped?"":state, note, stopped);workspace=null;
-        }
         if (sample != null) {
             if (state.startsWith("读文件验证")) {
                 String outcome = sample.outcome();
@@ -562,9 +697,9 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
-        if(workspace!=null){workspace.complete("Codex 已断开","",true);workspace=null;}
-        endReview(false,false);
-        accountScope=boundDir="";models=new org.json.JSONArray();
+        for(Lane lane:running.values())lane.shutdownLane();
+        running.clear();subscribed.clear();
+        accountScope="";models=new org.json.JSONArray();
         ++generation; ++turnSerial; hostReady = false; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);
         timers.clear(); pending.clear();
