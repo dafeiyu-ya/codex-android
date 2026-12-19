@@ -143,8 +143,9 @@ final class WorkspaceGateway {
         NativeHostBridge.resetGatewayBoot();Env.spawnKey=key.toString();
         String boot=AppFiles.assetText(app,"app/boot.mjs");
         if(boot==null)throw new IOException("网关引导资源缺失");
-        ProcessBuilder builder=new ProcessBuilder(new File(env.nativeLib,"libworknode.so").getAbsolutePath(),
-                "--input-type=module","-e",boot,env.app.getPath(),String.valueOf(AppConfig.PORT)).directory(env.app);
+        GwRuntime gw=new GwRuntime(app,env);gw.verify();
+        ProcessBuilder builder=new ProcessBuilder(env.cmd(gw.node().getPath(),"--openssl-config=/dev/null",
+                "--input-type=module","-e",boot,env.app.getPath(),String.valueOf(AppConfig.PORT))).directory(env.app);
         Map<String,String> vars=builder.environment();vars.clear();
         env.apply(vars);
         vars.put("CCAPP_BUILTIN_ISLAND","1");
@@ -153,12 +154,12 @@ final class WorkspaceGateway {
         vars.put("CCAPP_COMP_TARGET_PKG",env.pkg);
         String childPreload=vars.get("LD_PRELOAD");
         vars.put("CCAPP_CHILD_LD_PRELOAD",childPreload);
-        vars.put("LD_PRELOAD",childPreload.replace(new File(env.usr,"lib/libtermux-exec-linker-ld-preload.so").getPath(),env.nlib("libtermux-exec-linker-ld-preload.so")));
-        vars.put("LD_LIBRARY_PATH",env.nativeLib);
+        vars.put("LD_PRELOAD",childPreload.replace(new File(env.usr,"lib/libtermux-exec-linker-ld-preload.so").getPath(),gw.preload().getPath()));
+        vars.put("LD_LIBRARY_PATH",gw.dir.getPath());
         vars.put("CCAPP_CHILD_LD_LIBRARY_PATH","");
         vars.put("CCAPP_CHILD_NODE",env.bin("node").getPath());
         vars.put("CCAPP_NODE_OPTIONS",vars.remove("NODE_OPTIONS"));
-        vars.put("TERMUX_EXEC__PROC_SELF_EXE",env.nlib("libworknode.so"));
+        vars.put("TERMUX_EXEC__PROC_SELF_EXE",gw.node().getPath());
         vars.put("TZ",java.util.TimeZone.getDefault().getID());
         vars.put("CCAPP_PREFIX",env.usr.getPath());vars.put("CCAPP_WORKSPACE",workspace.getCanonicalPath());
         vars.put("CCAPP_UI_HOST",Env.host());vars.put("CCAPP_SPAWN_KEY","stdin");

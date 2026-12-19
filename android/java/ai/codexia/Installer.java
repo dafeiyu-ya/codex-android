@@ -23,13 +23,15 @@ final class Installer {
 
     private final Env env;
     private android.content.Context context;
+    private GwRuntime gateway;
     void prepare(android.content.Context app) throws Exception {
         context=app.getApplicationContext();
         if (!AppConfig.APP_PKG.equals(env.pkg) || env.pkg.length()!=10) throw new IOException("工具包前缀不匹配");
         java.nio.file.Files.createDirectories(env.workspace().toPath());
         AppFiles.ensureSynced(context,env,false,null,null);
         if(!AppFiles.tampered(context,env.app).isEmpty())throw new IOException("工作台资源校验失败");
-        GwRuntime.install(context,env);
+        GwRuntime.verifyShims(context,env);
+        gateway=new GwRuntime(context,env);
         // 0.3 used a symlink to an APK-specific cache. Do not traverse it when carrying over packages.
         if(java.nio.file.Files.isSymbolicLink(env.usr.toPath())) {
             java.nio.file.Path link=java.nio.file.Files.readSymbolicLink(env.usr.toPath());
@@ -41,13 +43,38 @@ final class Installer {
         dropTrash();
     }
 
-    /** Run only the APK-pinned Node and relocator, with no user shell or CLI environment. */
+    /** Repair only the gateway runtime. Never reset or replace a user's installed Devkit. */
+    void ensureGateway()throws Exception{
+        if(gateway.ensure(env.usr))return;
+        JSONObject pin=DevkitCatalog.pin(context);
+        byte[] index=DevkitCatalog.download(context,this,pin);
+        JSONObject b=moduleById(new JSONObject(new String(index,StandardCharsets.UTF_8)),"base");
+        if(b==null)throw new IOException("清单缺少基础模块");
+        JSONObject gz=b.getJSONObject("gz"),tar=b.getJSONObject("tar");
+        long need=gz.getLong("bytes")+tar.getLong("bytes")+(200L<<20);
+        long free=new android.os.StatFs(env.files.getPath()).getAvailableBytes();
+        if(need>free)throw new NoSpace(need,free);
+        ui.step("网关库与固定版本不符，正在从已校验的基础包恢复…");
+        String name=gz.getString("file");
+        File archive=download(pin.getString("base")+name,new File(env.files,name),gz.getLong("bytes"),gz.getString("sha256"));
+        File stage=java.nio.file.Files.createTempDirectory(env.files.toPath(),"gw-stage-").toFile();
+        try{
+            extractInto(stage,new FileInputStream(archive),archive.length(),true,tar.getString("sha256"));
+            if(!gateway.ensure(stage))throw new IOException("基础包不含匹配的网关运行库");
+            archive.delete();
+        }finally{deleteTree(stage);}
+    }
+
+    /** Bootstrap Node from the authenticated staging tree before relocating the remaining tools. */
     private void relocate(File stage) throws IOException {
+        ui.step("正在核对网关运行库…");
+        if(!gateway.ensure(stage))throw new IOException("工具包中的网关运行库与当前版本不匹配");
         ui.step("正在适配开发工具包路径…");
-        ProcessBuilder pb=new ProcessBuilder(env.nlib("libworknode.so"),
-            new File(env.app,"gw/devkit-stage.mjs").getPath(),stage.getPath()).directory(env.files).redirectErrorStream(true);
+        gateway.verify();
+        ProcessBuilder pb=new ProcessBuilder(env.cmd(gateway.node().getPath(),"--openssl-config=/dev/null",
+            new File(env.app,"gw/devkit-stage.mjs").getPath(),stage.getPath())).directory(env.files).redirectErrorStream(true);
         pb.environment().clear();
-        pb.environment().put("LD_LIBRARY_PATH",env.nativeLib);
+        pb.environment().put("LD_LIBRARY_PATH",gateway.dir.getPath());
         pb.environment().put("HOME",env.home.getPath());
         pb.environment().put("PATH","/system/bin");
         Process child=pb.start();
@@ -707,19 +734,26 @@ final class Installer {
      * @param mirrorFirst 先走镜像（当前没有镜像线路，恒 false）
      */
     void installModules(byte[] mjBytes, java.util.Collection<String> want, String base, String identity, boolean mirrorFirst) throws IOException {
+        installSelected(mjBytes,want,base,identity,mirrorFirst,null);
+    }
+    void installLocalBase(byte[] index,String base,String identity,Source local)throws IOException{
+        installSelected(index,java.util.List.of(),base,identity,false,local);
+    }
+    private void installSelected(byte[] mjBytes,java.util.Collection<String> want,String base,String identity,boolean mirrorFirst,Source local)throws IOException{
         JSONObject mj;
         try { mj = new JSONObject(new String(mjBytes, StandardCharsets.UTF_8)); } catch (org.json.JSONException e) { throw new IOException(Tr.t("模块清单坏了"), e); }
         java.util.List<JSONObject> order = moduleOrder(mj, want);
+        if(local!=null&&(order.size()!=1||!"base".equals(order.get(0).optString("id"))))throw new IOException("本地基础模块清单无效");
         long dl = 0, unpacked = 0;
         for (JSONObject m : order) {
             JSONObject gz = m.optJSONObject("gz"), tar = m.optJSONObject("tar");
             if (gz == null || tar == null) throw new IOException(Tr.t("模块清单坏了"));
             File have = new File(env.files, gz.optString("file"));
             // 已落盘但内容不对的模块包也要重下（E-08）：以前只要文件在就按 0 算，低估最多单个模块（最大 164 MB）
-            if(!DevkitCatalog.cached(m))dl += gz.optLong("bytes") - reusableBytes(have, gz.optLong("bytes"), gz.optString("sha256"));
+            if(local==null)dl += gz.optLong("bytes") - reusableBytes(have, gz.optLong("bytes"), gz.optString("sha256"));
             unpacked += tar.optLong("bytes");
         }
-        // 峰值：还要下的 + 已下的压缩包（解完一块删一块，按全部算）+ 解开后的全部 + 余量
+        // 剩余下载量 + 解包空间 + 网关独立运行库及临时空间。
         long need = Math.max(0, dl) + unpacked + (400L << 20);
         long free = new android.os.StatFs(env.files.getPath()).getAvailableBytes();
         if (free < need) throw new NoSpace(need, free);
@@ -728,11 +762,11 @@ final class Installer {
         for (JSONObject m : order) {
             JSONObject gz = m.optJSONObject("gz");
             String file = gz.optString("file"), gh = base + file, mirror = DEVKIT_MIRROR == null ? null : DEVKIT_MIRROR + tag + "/" + file;
-            if (DevkitCatalog.cached(m)) {
+            if (local!=null) {
                 gzs.add(null);
                 continue;
             }
-            ui.step(Tr.f("下载模块「{0}」{1} MB…", moduleName(m), String.valueOf(gz.optLong("bytes") >> 20)));
+            ui.step("["+(gzs.size()+1)+"/"+order.size()+"] "+Tr.f("下载模块「{0}」{1} MB…", moduleName(m), String.valueOf(gz.optLong("bytes") >> 20)));
             gzs.add(download(mirrorFirst ? mirror : gh, mirrorFirst ? gh : mirror, new File(env.files, file), gz.optLong("bytes"), gz.optString("sha256")));
         }
         File tmp = usrNew();
@@ -744,22 +778,35 @@ final class Installer {
             ui.step(Tr.f("解包「{0}」…", moduleName(m)));
             File gz = gzs.get(i);
             if(gz==null) {
-                extractInto(tmp, context.getAssets().open("devkit-base.tar.gz"), m.optJSONObject("gz").optLong("bytes"), true,
+                extractInto(tmp, local.open(), m.optJSONObject("gz").optLong("bytes"), true,
                         m.optJSONObject("tar").optString("sha256"));
             } else extractInto(tmp, new FileInputStream(gz), gz.length(), true, m.optJSONObject("tar").optString("sha256"));
             ids.put(m.optString("id"));
         }
-        write(new File(tmp, MODULES_JSON), new String(mjBytes, StandardCharsets.UTF_8));
+        for(JSONObject m:order)checkModuleFiles(tmp,m,false);
+        java.nio.file.Files.write(new File(tmp,MODULES_JSON).toPath(),mjBytes);
         JSONObject p = new JSONObject();
         try { p.put("base", base).put("sha256", identity == null ? "" : identity).put("modules", ids).put("snapshot", mj.optString("snapshot")); }
         catch (org.json.JSONException ignored) {}
         relocate(tmp);
+        if(!java.util.Arrays.equals(mjBytes,java.nio.file.Files.readAllBytes(new File(tmp,MODULES_JSON).toPath())))throw new IOException("模块清单在适配时发生了变化");
         write(new File(tmp, PENDING), p + "\n");
         swapIn(tmp);
         finish();
+        ui.step("✓ 已核对 "+order.size()+" 个模块（含基础包和共享依赖）");
         for (File gz : gzs) if(gz!=null)gz.delete();          // 解完就删
     }
 
+    static void checkModuleFiles(File root,JSONObject m,boolean installed)throws IOException{
+        File dir=new File(root,m.optString("dir"));
+        if(!dir.getCanonicalPath().startsWith(root.getCanonicalPath()+"/")||!dir.isDirectory())throw new IOException("模块目录无效："+moduleName(m));
+        for(String marker:new String[]{"MANIFEST","FILES",".ok"}){
+            if(".ok".equals(marker)&&(!installed||"base".equals(m.optString("kind"))))continue;
+            File file=new File(dir,marker);
+            if(!java.nio.file.Files.isRegularFile(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||file.length()==0)
+                throw new IOException("模块未完整安装："+moduleName(m)+" · "+marker);
+        }
+    }
     static String moduleName(JSONObject m) {
         String id = m.optString("id");
         JSONObject n = m.optJSONObject("name");
@@ -828,7 +875,7 @@ final class Installer {
         File old = usrOld(), pend = new File(env.usr, PENDING);
         JSONObject p;
         try { p = new JSONObject(new String(java.nio.file.Files.readAllBytes(pend.toPath()), StandardCharsets.UTF_8)); }
-        catch (Exception e) { p = new JSONObject(); }
+        catch (Exception e) { throw new IOException("安装记录损坏，未提交工具包",e); }
         if (old.isDirectory()) carryOverOnce(old, sameDevkit(old, p), p.optString("sha256", ""));
         new File(env.usr, "tmp").mkdirs();
         env.home.mkdirs();
@@ -836,14 +883,28 @@ final class Installer {
         // 模块化：其余各块按依赖顺序跑自己的 first-run，再写 .ok（网关据此认「已装」）
         java.util.List<JSONObject> modList = new java.util.ArrayList<>();
         org.json.JSONArray mods = p.optJSONArray("modules");
-        JSONObject mj = readModules();
-        if (mods != null && mj != null) for (int i = 0; i < mods.length(); i++) {
-            JSONObject m = moduleById(mj, mods.optString(i));
-            if (m != null && !"base".equals(m.optString("kind"))) modList.add(m);
+        if(mods!=null){
+            JSONObject mj;
+            try{
+                byte[] raw=java.nio.file.Files.readAllBytes(new File(env.usr,MODULES_JSON).toPath());
+                DevkitCatalog.checked(context,DevkitCatalog.pin(context),raw);
+                mj=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+            }catch(Exception invalid){throw new IOException("模块清单未通过校验，未登记为已安装",invalid);}
+            java.util.List<String> ids=new java.util.ArrayList<>();
+            for(int i=0;i<mods.length();i++)ids.add(mods.optString(i));
+            java.util.List<JSONObject> order=moduleOrder(mj,ids);
+            if(order.size()!=ids.size())throw new IOException("模块依赖记录不完整");
+            for(int i=0;i<order.size();i++){
+                JSONObject m=order.get(i);
+                if(!ids.get(i).equals(m.optString("id")))throw new IOException("模块依赖顺序不符");
+                checkModuleFiles(env.usr,m,false);
+                if(!"base".equals(m.optString("kind")))modList.add(m);
+            }
         }
         java.util.List<File> modDirs = firstRuns(modList);
         writeResolvConf();
         for (File dir : modDirs) write(new File(dir, ".ok"), "{\"at\":" + System.currentTimeMillis() + "}\n");
+        for(JSONObject m:modList)checkModuleFiles(env.usr,m,true);
         try { p.put("at", System.currentTimeMillis()); } catch (org.json.JSONException ignored) {}
         write(new File(env.usr, ".devkit-ok"), p + "\n");       // 从这一刻起才算装好
         pend.delete();

@@ -1,11 +1,12 @@
-"""Upstream Android PTY/loader and a verbatim signed Devkit base cache. No CLI inputs."""
+"""Only the upstream PTY, loader and native shims. Devkit archives stay on the build host."""
 import hashlib,json,shutil,subprocess,zipfile
 from pathlib import Path
 NAMES={'libcc'+s+'.so' for s in ('ptyhost','execshim','execshimb','enosys','enosysrun','nodump','run','7zz')}|{'libldlinux.so'}
 def sha(b): return hashlib.sha256(b).hexdigest()
 def check(ok,msg):
     if not ok: raise RuntimeError(msg)
-def prepare(archive,out,pins,relocate):
+def prepare(out,relocate):
+    pins={}
     subprocess.run(['node','scripts/catalog.mjs'],check=True)
     dst=out/'native-tools';dst.mkdir(exist_ok=True)
     pre=Path('android/prebuilt'); ld=pre/'glibc/ld-linux-aarch64.so.1'; seven=pre/'libcc7zz.so'
@@ -22,16 +23,13 @@ def prepare(archive,out,pins,relocate):
     for name in NAMES:pins[name]=sha((dst/name).read_bytes())
     (out/'assets/native-devkit.json').write_text(json.dumps({n:pins[n] for n in NAMES},sort_keys=True))
     shutil.copytree('third_party/7zip',out/'assets/licenses/7zip',dirs_exist_ok=True)
-    shutil.copyfile(archive,out/'base.cache')
 def pack(out,z):
     for n in sorted(NAMES):z.write(out/'native-tools'/n,'lib/arm64-v8a/'+n)
-    z.write(out/'base.cache','assets/devkit-base.tar.gz',compress_type=zipfile.ZIP_STORED)
 def verify(z,gw):
     native=json.loads(z.read('assets/native-devkit.json'));root='lib/arm64-v8a/'
     check(set(native)==NAMES and not set(native)&gw,'unexpected native files')
     for k,d in native.items():check(sha(z.read(root+k))==d,'digest '+k)
     m=z.read('assets/app/catalog/modules.json'); pin=json.loads(z.read('assets/devkit-pin.json'))
     check(sha(m)==pin['modules']['sha256'],'bad release')
-    base=json.loads(m)['modules'][0]['gz']
-    with z.open('assets/devkit-base.tar.gz') as s:check(hashlib.file_digest(s,'sha256').hexdigest()==base['sha256'],'base cache')
+    check(not any(n.endswith(('.tar.gz','.tgz','.tar.zst','.tar','.deb','base.cache')) for n in z.namelist()),'unexpected Devkit payload')
     return [root+k for k in list(native)]

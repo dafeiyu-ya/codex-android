@@ -43,7 +43,10 @@ export function modulesInfo() {
     const raw=fs.readFileSync(path.join(DK,'modules.json'));
     if(crypto.createHash('sha256').update(raw).digest('hex')!=='b6a472c26faa311adc5b63b02f5cbbf26b952539617afa30cad74a672590ff78')return null;
     j=JSON.parse(raw);
-    for(const m of j.modules)if(m.kind==='base')m.desc={zh:'命令行基本工具、Git / SSH、Python、Node.js、adb、glibc。',en:'Command line tools, Git, SSH, Python, Node.js, adb and glibc.'};
+    for(const m of j.modules){
+      if(m.kind==='base')m.desc={zh:'命令行基本工具、Git / SSH、Python、Node.js、adb、glibc。',en:'Command line tools, Git, SSH, Python, Node.js, adb and glibc.'};
+      else for(const [lang,d] of Object.entries(m.desc||{}))if(typeof d==='string')m.desc[lang]=d.replace(/Claude(?: Code)?/g,'Codex');
+    }
   } catch { return null; }
   // 0.6.9 审计 198 P1-19：modules.json 是合法 JSON 但形状不对（modules 不是数组、里面混了 null
   // 或缺 id / dir 的条目）时，坏条目会一路带到 envFactsKey 的定时器里抛 TypeError，

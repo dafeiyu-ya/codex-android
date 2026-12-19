@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
                 // 模块化工具包（钉子里有 modules.json）：取清单、按钉子核 sha256，让用户勾模块，再按块装
                 org.json.JSONObject pm = pin.optJSONObject("modules");
                 if (pm != null) {
-                    byte[] bytes=DevkitCatalog.modules(this,pin);
+                    byte[] bytes=DevkitCatalog.download(this,ins,pin);
                     java.util.List<String> want = chooseModules(new org.json.JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
                     keepInstallAlive();
                     ins.installModules(bytes, want, base, pin.getJSONObject("gz").getString("sha256"), false);
@@ -164,13 +164,13 @@ public class MainActivity extends Activity {
             q.setTextColor(fg);
             q.setTextSize(14);
             q.setPadding(0, dp(4), 0, dp(8));
-            String txt = Tr.f("开发工具包约 {0} MB（解开后约 {1} GB），从哪里装？",
+            String txt = Tr.f("开发工具整包约 {0} MB（解开后约 {1} GB）。在线安装可按需选择模块。",
                 String.valueOf(gz.optLong("bytes") >> 20), String.format(java.util.Locale.ROOT, "%.1f", (tar != null ? tar.optLong("bytes") : 0) / 1073741824.0));
             if (part.length() > 0) txt += "\n" + Tr.f("已经下了 {0} MB，会接着续传。", String.valueOf(part.length() >> 20));
             q.setText(txt);
             chooser.addView(q);
             String[][] opts = {
-                {"github", Tr.t("从 GitHub 下载"), Tr.t("基础包已缓存，可按需下载其余模块")},
+                {"github", Tr.t("从 GitHub 下载"), Tr.t("下载基础工具包，按需选择其他模块及其依赖")},
                 {"local", Tr.t("选择本地文件…"), Tr.t("已经下好的 devkit-ai.geminia.tar.gz（或 .tar）；装之前核对是不是发布版")},
             };
             for (String[] o : opts) {
@@ -245,15 +245,19 @@ public class MainActivity extends Activity {
             chooserFoot.removeAllViews();
             TextView q = new TextView(this);
             q.setTextColor(fg); q.setTextSize(14); q.setPadding(0, dp(4), 0, dp(8));
-            q.setText(Tr.t("开发工具包按用途分成了模块。勾上要装的，以后也可以在「扩展」页随时加装或卸载。"));
+            q.setText(Tr.t("基础模块必装，共享运行库随勾选的模块自动安装。以后可在「扩展」中加装或卸载。"));
             chooser.addView(q);
             TextView sum = new TextView(this);
             Runnable recalc = () -> {
                 long dl = 0, inst = 0;
+                java.util.List<String> shared=new java.util.ArrayList<>();
                 try {
-                    for (org.json.JSONObject b : Installer.moduleOrder(mj, on)) { if(!DevkitCatalog.cached(b))dl += b.getJSONObject("gz").optLong("bytes"); inst += b.optLong("installed"); }
-                } catch (Exception ignored) {}
-                sum.setText(Tr.f("合计下载约 {0} MB，装好后约 {1} GB", String.valueOf(dl >> 20), String.format(java.util.Locale.ROOT, "%.1f", inst / 1073741824.0)));
+                    for (org.json.JSONObject b : Installer.moduleOrder(mj, on)) {
+                        dl+=b.getJSONObject("gz").getLong("bytes");inst+=b.optLong("installed");
+                        if("shared".equals(b.optString("kind")))shared.add(b.optString("id").replaceFirst("^lib-",""));
+                    }
+                } catch (Exception bad) {sum.setText("模块依赖清单无效");return;}
+                sum.setText(Tr.f("合计下载约 {0} MB，装好后约 {1} GB", String.valueOf(dl >> 20), String.format(java.util.Locale.ROOT, "%.1f", inst / 1073741824.0))+(shared.isEmpty()?"":"\n共享运行库："+String.join("、",shared)));
             };
             for (int i = 0; i < all.length(); i++) {
                 org.json.JSONObject m = all.optJSONObject(i);
@@ -261,9 +265,7 @@ public class MainActivity extends Activity {
                 String id = m.optString("id");
                 boolean req = m.optBoolean("required");
                 android.widget.CheckBox cb = new android.widget.CheckBox(this);
-                org.json.JSONObject d = m.optJSONObject("desc");
-                String desc = d == null ? "" : d.optString(Tr.lang().startsWith("zh") ? "zh" : "en", d.optString("zh"));
-                if(req)desc=Tr.t("命令行基本工具、Git / SSH、Python、Node.js、adb 和 glibc。已随安装包缓存。");
+                String desc=DevkitCatalog.displayDescription(m);
                 cb.setText(Installer.moduleName(m) + (req ? "  · " + Tr.t("必装") : "") + "  · " + Tr.f("约 {0} MB", String.valueOf(m.optLong("installed") >> 20)) + "\n" + desc);
                 cb.setTextColor(req ? dim : fg);
                 cb.setTextSize(13);
@@ -377,9 +379,10 @@ public class MainActivity extends Activity {
         org.json.JSONObject pin=DevkitCatalog.pin(this);
         String sha=pin.getJSONObject("gz").getString("sha256"),tar=pin.getJSONObject("tar").getString("sha256");
         boolean gzip="gz".equals(scan[1]);
-        if(DevkitCatalog.BASE_SHA.equals(scan[0])) {
-            byte[] bytes=DevkitCatalog.modules(this,pin);
-            ins.installModules(bytes,java.util.List.of(),pin.getString("base"),sha,false);
+        if(gzip&&DevkitCatalog.BASE_SHA.equals(scan[0])) {
+            byte[] bytes=DevkitCatalog.localIndex(this,pin);
+            keepInstallAlive();
+            ins.installLocalBase(bytes,pin.getString("base"),sha,src);
             return true;
         }
         if(!(gzip?sha:tar).equals(scan[0]))throw new java.io.IOException("文件校验不匹配，请选 "+pin.getString("tag")+" 的整包 tar.gz / tar 或基础包 tar.gz");
@@ -405,12 +408,13 @@ public class MainActivity extends Activity {
             } else if("modules".equals(operation)) {
                 operation="";
                 org.json.JSONObject pin=DevkitCatalog.pin(this);
-                byte[] bytes=DevkitCatalog.modules(this,pin);
+                byte[] bytes=DevkitCatalog.download(this,ins,pin);
                 java.util.List<String> selected=chooseModules(new org.json.JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8)));
                 keepInstallAlive();
                 ins.installModules(bytes,selected,pin.getString("base"),pin.getJSONObject("gz").getString("sha256"),false);
             } else if(!env.devkitReady())installFirstDevkit(ins);
             if(!env.devkitReady()||!env.ldsoMatches())throw new java.io.IOException("工具包尚未就绪，请重新安装");
+            ins.ensureGateway();
             String key=Long.toString(env.devkitInfo().optLong("at"));
             SharedPreferences sp=getSharedPreferences("devkit",MODE_PRIVATE);
             if(!key.equals(sp.getString("at",""))){

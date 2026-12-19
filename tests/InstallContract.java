@@ -35,7 +35,10 @@ public final class InstallContract {
                     public void symlink(String target,File link)throws IOException{Files.createSymbolicLink(link.toPath(),Path.of(target));}
                     public void link(File target,File link)throws IOException{Files.createLink(link.toPath(),target.toPath());}
                 };
-            try(InputStream in=new java.security.DigestInputStream(new GZIPInputStream(apk.getInputStream(apk.getEntry("assets/devkit-base.tar.gz")),65536),digest)){
+            if(apk.getEntry("assets/devkit-base.tar.gz")!=null||apk.getEntry("lib/arm64-v8a/libworknode.so")!=null)throw new AssertionError("embedded Devkit or Node");
+            Path archive=Path.of(System.getenv().getOrDefault("CODEX_CACHE","cache"),"devkit-base.tar.gz");
+            if(!Installer.sha256(archive.toFile()).equals(order.get(0).getJSONObject("gz").getString("sha256")))throw new AssertionError("base");
+            try(InputStream in=new java.security.DigestInputStream(new GZIPInputStream(Files.newInputStream(archive),65536),digest)){
                 Installer.untar(in,stage.toFile(),"usr/",hostFs);
                 in.transferTo(java.io.OutputStream.nullOutputStream());
             }
