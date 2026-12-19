@@ -32,13 +32,11 @@ final class NativeDrawerController implements DrawerCallbacks {
         String currentSessionId();
         void onSwitchToNewChat();
         void onSwitchToSession(SessionSummary summary, String searchQuery);
-        void onSwitchToBookmark(DrawerModels.BookmarkItem bm);
         void onWorkspaceDirDetected(String workspaceDir);
         default void onProjectMoved(String movedSid, String nextCwd) {}
         boolean isSessionRunning(String sessionId);
         boolean isDestroyed();
         default void onOpenSessionsPage() {}
-        default void onOpenBookmarksPage() {}
         default void onNavPinsChanged(List<String> pins) {}
     }
 
@@ -80,7 +78,6 @@ final class NativeDrawerController implements DrawerCallbacks {
 
     @Override public void onNewChat() { host.onSwitchToNewChat(); }
     @Override public void onOpenSessionsPage() { host.onOpenSessionsPage(); }
-    @Override public void onOpenBookmarksPage() { host.onOpenBookmarksPage(); }
     @Override public void onNavPinsChanged(List<String> pins) { host.onNavPinsChanged(pins); }
     @Override public void onSelectSession(SessionSummary summary, String searchQuery) { host.onSwitchToSession(summary, searchQuery); }
 
@@ -286,30 +283,6 @@ final class NativeDrawerController implements DrawerCallbacks {
         runIo(() -> {
             NativeDrawerClient.OpResult r = NativeDrawerClient.purgeTrash(act, List.of(), true);
             postUi(() -> { if (r.ok()) { toast("回收站已清空"); onLoadTrash(); } else toast(r.error()); });
-        });
-    }
-
-    @Override
-    public void onLoadBookmarks() {
-        runIo(() -> {
-            NativeDrawerClient.BookmarksResult r = NativeDrawerClient.fetchBookmarks(act, null);
-            postUi(() -> {
-                if (r.ok()) drawer.setBookmarks(r.items(), "");
-                else drawer.setBookmarks(List.of(), r.error());
-            });
-        });
-    }
-
-    @Override public void onOpenBookmark(DrawerModels.BookmarkItem bm) { host.onSwitchToBookmark(bm); }
-
-    @Override
-    public void onDeleteBookmark(String bookmarkId) {
-        runIo(() -> {
-            NativeDrawerClient.OpResult r = NativeDrawerClient.deleteBookmarks(act, List.of(bookmarkId));
-            postUi(() -> {
-                if (r.ok()) { onLoadBookmarks(); chatView.controller().refreshSessionBookmarks(); }
-                else toast("删除书签失败：" + r.error());
-            });
         });
     }
 

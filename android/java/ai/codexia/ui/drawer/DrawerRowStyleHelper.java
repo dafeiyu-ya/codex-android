@@ -77,12 +77,6 @@ final class DrawerRowStyleHelper {
         return NativeTheme.f("删除于 {0} · {1} KB", when, Math.max(1L, t.sizeBytes() / 1024L));
     }
 
-    static String formatBookmarkMeta(DrawerModels.BookmarkItem b) {
-        String who = "user".equals(b.role()) ? NativeTheme.t("提问") : NativeTheme.t("回复");
-        String when = b.at() > 0L ? FMT_STAMP.get().format(new Date(b.at())) : "";
-        return who + (when.isEmpty() ? "" : (" · " + when));
-    }
-
     static LinearLayout rowBox(Context c, NativeTheme theme, int orientation, int l, int t, int r, int b) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(orientation);

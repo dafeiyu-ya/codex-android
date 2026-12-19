@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** 原生中栏「项目」整页（列表双列响应式卡片 + 详情 AGENTS.md 错锁/未保存保护 + 默认设置 + MCP/文件/记忆/会话/定时任务）。 */
+/** 原生中栏「项目」整页（列表双列响应式卡片 + 详情 AGENTS.md 错锁/未保存保护 + 默认设置 + MCP/文件/记忆/会话）。 */
 public final class ProjectsPageView extends FrameLayout implements CenterPageView {
     private static final int MP = ViewGroup.LayoutParams.MATCH_PARENT, WC = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final int WIDE_GRID_BP_DP = 640, MAX_FILES = 12, MAX_SESSIONS = 30;
@@ -46,14 +46,14 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     private final Context appCtx; private final CenterPageHost host; private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread th = new Thread(r, "hachimia-projects-page"); th.setDaemon(true); return th; });
-    private final AtomicInteger listGen = new AtomicInteger(), detailGen = new AtomicInteger(), globalModelsGen = new AtomicInteger(), browseModelsGen = new AtomicInteger(), schedGen = new AtomicInteger();
+    private final AtomicInteger listGen = new AtomicInteger(), detailGen = new AtomicInteger(), globalModelsGen = new AtomicInteger(), browseModelsGen = new AtomicInteger();
     private final Map<String, ProjectModels.ProviderModelsOption> browseCache = new HashMap<>();
     private NativeTheme theme; private boolean visible, listLoaded, savingInstr, patchingDefault, creatingProject, deletingProject, wideGrid;
     private volatile boolean destroyed; private int insetL, insetT, insetR, insetB;
     private String listErr = "", currentProjectId = "", detailErr = "", instrDraftText = "", pendingDraftId = "", pendingDraftText = "", loadingBrowseProv = "";
     private ProjectModels.ProjectsListData listData = ProjectModels.ProjectsListData.EMPTY;
     private ProjectModels.ProjectDetail detail; private ProjectModels.ProjectInstr detailInstr;
-    private ProjectModels.SchedBriefData schedData = ProjectModels.SchedBriefData.EMPTY; private ProjectModels.ProviderModelsOption globalModels;
+    private ProjectModels.ProviderModelsOption globalModels;
     private View instrActionsRow; private PageShellKit.StatusPill instrDirtyPill; private TextView instrSaveBtn;
     private PopupWindow activePopup; private FormControlsKit.GoldenDialog activeDialog, nestedDialog; private Runnable activeDialogCleanup;
 
@@ -81,7 +81,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     @Override public void onResume() {
         if (!visible || destroyed) return;
         globalModels = null; browseCache.clear(); loadingBrowseProv = ""; globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet();
-        loadProjects(); loadSchedBrief(); if (!currentProjectId.isEmpty()) { ensureGlobalModels(); if (detail != null && detail.project() != null) ensureProviderModels(detail.project().provider()); loadProjectDetail(currentProjectId); }
+        loadProjects(); if (!currentProjectId.isEmpty()) { ensureGlobalModels(); if (detail != null && detail.project() != null) ensureProviderModels(detail.project().provider()); loadProjectDetail(currentProjectId); }
     }
     @Override public boolean confirmLeave(Runnable proceed) {
         if (destroyed || currentProjectId.isEmpty() || !isInstrDirty()) return false;
@@ -97,8 +97,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
     @Override public void onStreamEvent(NativeStreamEvent ev) {
         if (!visible || destroyed || ev == null) return;
-        if (ev instanceof NativeStreamEvent.SchedSignal) loadSchedBrief();
-        else if (ev instanceof NativeStreamEvent.SessionsChanged || ev instanceof NativeStreamEvent.SessionCreated || ev instanceof NativeStreamEvent.SessionMeta || ev instanceof NativeStreamEvent.SessionGone) { loadProjects(); if (!currentProjectId.isEmpty()) loadProjectDetail(currentProjectId); }
+        if (ev instanceof NativeStreamEvent.SessionsChanged || ev instanceof NativeStreamEvent.SessionCreated || ev instanceof NativeStreamEvent.SessionMeta || ev instanceof NativeStreamEvent.SessionGone) { loadProjects(); if (!currentProjectId.isEmpty()) loadProjectDetail(currentProjectId); }
     }
     @Override public void applyTheme(NativeTheme next) { if (next != null) { theme = next; setBackgroundColor(SkinPageMetrics.pageBgColor(next.tokens, next.dark)); pageWrap.applyTheme(next); render(); } }
     @Override public void setInsets(int left, int top, int right, int bottom) {
@@ -109,13 +108,13 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     @Override public void destroy() { destroyed = true; visible = false; bumpAllSeq(); dismissOverlays(); ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) { super.onSizeChanged(w, h, oldw, oldh); if (w > 0 && theme != null) { boolean nw = w >= theme.dp(WIDE_GRID_BP_DP); if (nw != wideGrid) { wideGrid = nw; if (currentProjectId.isEmpty() && listLoaded) post(this::render); } } }
 
-    private void bumpAllSeq() { listGen.incrementAndGet(); detailGen.incrementAndGet(); globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet(); schedGen.incrementAndGet(); loadingBrowseProv = ""; }
+    private void bumpAllSeq() { listGen.incrementAndGet(); detailGen.incrementAndGet(); globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet(); loadingBrowseProv = ""; }
     private void resetDetailState() { detail = null; detailInstr = null; detailErr = ""; instrDraftText = ""; browseModelsGen.incrementAndGet(); loadingBrowseProv = ""; }
     private void guardLeave(Runnable action) { if (!confirmLeave(action)) action.run(); }
     private void applyEnterTarget(String target) {
         if (destroyed) return;
         if (!target.equals(currentProjectId)) { detailGen.incrementAndGet(); currentProjectId = target; resetDetailState(); scrollView.scrollTo(0, 0); }
-        updateHeader(); render(); loadProjects(); loadSchedBrief(); if (!currentProjectId.isEmpty()) { ensureGlobalModels(); loadProjectDetail(currentProjectId); }
+        updateHeader(); render(); loadProjects(); if (!currentProjectId.isEmpty()) { ensureGlobalModels(); loadProjectDetail(currentProjectId); }
     }
     private boolean isInstrDirty() { return detailInstr != null && !detailInstr.hasError() && !instrDraftText.equals(detailInstr.text()); }
     private void updateHeader() {
@@ -139,13 +138,6 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
             updateHeader(); if (currentProjectId.isEmpty()) render();
         }, null);
     }
-    private void loadSchedBrief() {
-        final int gen = schedGen.incrementAndGet();
-        runAsync(() -> NativePagesClient.fetchProjectSchedTasks(appCtx), r -> {
-            if (gen != schedGen.get() || !r.ok() || r.data() == null || r.data().equals(schedData)) return;
-            schedData = r.data(); if (detail != null && detail.project() != null) detail = detail.withSchedTasks(schedData.tasksForProject(detail.project().id())); render();
-        }, null);
-    }
     private void loadProjectDetail(String id) {
         final int gen = detailGen.incrementAndGet();
         runAsync(() -> NativePagesClient.fetchProjectDetailBundle(appCtx, id), bundle -> {
@@ -153,7 +145,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
             NativePagesClient.ProjectDetailResult dr = bundle.detail(); NativePagesClient.ProjectInstrResult ir = bundle.instr();
             if (!dr.ok() || dr.detail() == null) { detailErr = dr.error(); render(); return; }
             boolean keepDraft = detail != null && detail.project() != null && id.equals(detail.project().id()) && isInstrDirty();
-            detail = dr.detail().withSchedTasks(schedData.tasksForProject(id)); detailErr = "";
+            detail = dr.detail(); detailErr = "";
             String md = ProjectModels.joinPath(detail.project().path(), "AGENTS.md");
             ProjectModels.ProjectInstr nextInstr = (ir != null && ir.ok() && ir.instr() != null) ? new ProjectModels.ProjectInstr(ir.instr().text(), md, ir.instr().exists(), "") : new ProjectModels.ProjectInstr("", md, false, ir == null ? "?" : ir.error()); detailInstr = nextInstr;
             if (nextInstr.hasError()) instrDraftText = "";
@@ -286,9 +278,8 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         card.addView(head, new LinearLayout.LayoutParams(MP, WC));
         TextView pt = ProjectDialogs.tv(ctx, theme, 12f, false, theme.fgMuted); pt.setTypeface(theme.monoTypeface); pt.setSingleLine(true); pt.setEllipsize(TextUtils.TruncateAt.START); pt.setText(p.path());
         card.addView(pt, ProjectDialogs.llp(MP, WC, 0, theme.dp(4), 0, 0));
-        int sc = schedData.tasksForProject(p.id()).size();
         String meta = ProjectModels.formatProjectSummary(p, NativeTheme.f("{0} 个对话", p.sessions()), ProjectDialogs.formatRelTime(p.activityTime()), NativeTheme.t("目录不在了"))
-            + (p.memory() > 0 ? (" · " + NativeTheme.t("记忆") + " " + p.memory()) : "") + (sc > 0 ? (" · " + NativeTheme.t("定时任务") + " " + sc) : "");
+            + (p.memory() > 0 ? (" · " + NativeTheme.t("记忆") + " " + p.memory()) : "");
         TextView mt = ProjectDialogs.tv(ctx, theme, 12f, false, p.exists() ? theme.fgSub : theme.warnColor); mt.setText(meta); mt.setMaxLines(2); mt.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(mt, ProjectDialogs.llp(MP, WC, 0, theme.dp(5), 0, theme.dp(8)));
         card.addView(buildQuickStrip(ctx, p, true, 0), new LinearLayout.LayoutParams(MP, WC));
@@ -312,7 +303,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         dp.setText(proj.exists() ? proj.path() : (proj.path() + " · " + NativeTheme.t("目录不在了")));
         root.addView(dp, ProjectDialogs.llp(MP, WC, 0, theme.dp(4), 0, theme.dp(10)));
         root.addView(buildQuickStrip(ctx, proj, false, detail.memoryCount()), new LinearLayout.LayoutParams(MP, WC));
-        buildInstrSection(ctx, root); buildDefaultsAndMcpSection(ctx, root, proj); buildFilesSection(ctx, root, proj); buildMemoryAndSessionsAndSched(ctx, root, proj);
+        buildInstrSection(ctx, root); buildDefaultsAndMcpSection(ctx, root, proj); buildFilesSection(ctx, root, proj); buildMemoryAndSessions(ctx, root, proj);
     }
 
     private void buildInstrSection(Context ctx, LinearLayout root) {
@@ -385,7 +376,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         }
         if (files.size() > MAX_FILES) { TextView m = ProjectDialogs.clickable(ProjectDialogs.noticeTv(ctx, theme, NativeTheme.f("还有 {0} 项", files.size() - MAX_FILES))); m.setOnClickListener(v -> { if (host != null) host.openFiles(proj.path()); }); card.addRow(m); }
     }
-    private void buildMemoryAndSessionsAndSched(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
+    private void buildMemoryAndSessions(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
         PageShellKit.CardList mem = addSecCard(ctx, root, "ic_bookmark", NativeTheme.t("记忆"), null, null, null);
         mem.addRow(ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.f("{0} 条", detail.memoryCount()), true, NativeTheme.t("项目 memory 目录里的 Markdown 笔记"),
             detail.memoryCount() > 0 ? PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("查看"), "ghost", true, () -> openMemoryDialog(proj)) : null));
@@ -395,18 +386,10 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         else {
             for (int i = 0, lim = Math.min(MAX_SESSIONS, ss.size()); i < lim; i++) {
                 ProjectModels.ProjectSession s = ss.get(i);
-                LinearLayout row = ProjectDialogs.clickable(ProjectDialogs.twoLineRow(ctx, theme, schedData.sids().contains(s.id()) ? "ic_tool_clock" : null, theme.tokens.fg3Decor, s.title().isEmpty() ? NativeTheme.t("(无标题)") : s.title(), false, ProjectDialogs.formatRelTime(s.mtime()), null));
+                LinearLayout row = ProjectDialogs.clickable(ProjectDialogs.twoLineRow(ctx, theme, null, theme.tokens.fg3Decor, s.title().isEmpty() ? NativeTheme.t("(无标题)") : s.title(), false, ProjectDialogs.formatRelTime(s.mtime()), null));
                 row.setOnClickListener(v -> guardLeave(() -> { if (host != null) host.openSession(s.id(), ""); })); sc.addRow(row);
             }
             if (ss.size() > MAX_SESSIONS) sc.addRow(ProjectDialogs.noticeTv(ctx, theme, NativeTheme.f("还有 {0} 个", ss.size() - MAX_SESSIONS)));
-        }
-        PageShellKit.CardList tc = addSecCard(ctx, root, "ic_tool_clock", NativeTheme.t("定时任务"), null, NativeTheme.t("新建"), () -> guardLeave(() -> { if (host != null) host.openPage("sched", "new:" + proj.id()); }));
-        List<ProjectModels.SchedTaskBrief> tasks = detail.schedTasks();
-        if (tasks.isEmpty()) tc.addRow(ProjectDialogs.noticeTv(ctx, theme, NativeTheme.t("没有")));
-        else for (ProjectModels.SchedTaskBrief tk : tasks) {
-            LinearLayout row = ProjectDialogs.clickable(ProjectDialogs.twoLineRow(ctx, theme, "ic_tool_clock", theme.tokens.fg3Decor, tk.name(), true, ProjectDialogs.formatFreqText(tk.freq()),
-                new PageShellKit.StatusPill(ctx, theme, tk.on() ? "acc" : "neutral", NativeTheme.t(tk.on() ? "开" : "关"), false)));
-            row.setOnClickListener(v -> guardLeave(() -> { if (host != null) host.openPage("sched", tk.id()); })); tc.addRow(row);
         }
     }
 

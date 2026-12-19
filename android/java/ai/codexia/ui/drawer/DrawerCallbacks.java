@@ -23,13 +23,8 @@ public interface DrawerCallbacks {
     void onRestoreTrash(String id);
     void onPurgeTrash(String id);
     void onEmptyTrash();
-    void onLoadBookmarks();
-    void onOpenBookmark(DrawerModels.BookmarkItem bm);
-    void onDeleteBookmark(String bookmarkId);
     default void onOpenSessionsPage() {}
-    default void onOpenBookmarksPage() {}
     default void onOpenProjects() {}
-    default void onOpenScheduledTasks() {}
     default void onOpenExtensions() {}
     default void onOpenCapabilities() {}
     default void onOpenUsage() {}
@@ -37,7 +32,6 @@ public interface DrawerCallbacks {
     default void onOpenChangelog() {}
     default void onCustomizePins() {}
     default void onNavPinsChanged(List<String> pins) {}
-    default void onToggleBookmarks() {}
     default void onToggleTrash() {}
     default void onToggleSearch() {}
     default void onMoveSessionToProject(SessionSummary summary) {}
@@ -46,16 +40,14 @@ public interface DrawerCallbacks {
     static DrawerCallbacks withNavHandlers(
         DrawerCallbacks base,
         Runnable onProjects,
-        Runnable onScheduledTasks,
         Runnable onExtensions
     ) {
-        return withNavHandlers(base, onProjects, onScheduledTasks, onExtensions, null, null, null, null, null);
+        return withNavHandlers(base, onProjects, onExtensions, null, null, null, null, null);
     }
 
     static DrawerCallbacks withNavHandlers(
         DrawerCallbacks base,
         Runnable onProjects,
-        Runnable onScheduledTasks,
         Runnable onExtensions,
         Runnable onCapabilities,
         Runnable onUsage,
@@ -78,14 +70,9 @@ public interface DrawerCallbacks {
             @Override public void onRestoreTrash(String id) { if (base != null) base.onRestoreTrash(id); }
             @Override public void onPurgeTrash(String id) { if (base != null) base.onPurgeTrash(id); }
             @Override public void onEmptyTrash() { if (base != null) base.onEmptyTrash(); }
-            @Override public void onLoadBookmarks() { if (base != null) base.onLoadBookmarks(); }
-            @Override public void onOpenBookmark(DrawerModels.BookmarkItem b) { if (base != null) base.onOpenBookmark(b); }
-            @Override public void onDeleteBookmark(String id) { if (base != null) base.onDeleteBookmark(id); }
             @Override public void onOpenSessionsPage() { if (base != null) base.onOpenSessionsPage(); }
-            @Override public void onOpenBookmarksPage() { if (base != null) base.onOpenBookmarksPage(); }
             @Override public void onNavPinsChanged(List<String> pins) { if (base != null) base.onNavPinsChanged(pins); }
             @Override public void onOpenProjects() { if (onProjects != null) onProjects.run(); }
-            @Override public void onOpenScheduledTasks() { if (onScheduledTasks != null) onScheduledTasks.run(); }
             @Override public void onOpenExtensions() { if (onExtensions != null) onExtensions.run(); }
             @Override public void onOpenCapabilities() {
                 if (onCapabilities != null) onCapabilities.run();
@@ -107,7 +94,6 @@ public interface DrawerCallbacks {
                 if (onCustomizePins != null) onCustomizePins.run();
                 else if (base != null) base.onCustomizePins();
             }
-            @Override public void onToggleBookmarks() { if (base != null) base.onToggleBookmarks(); }
             @Override public void onToggleTrash() { if (base != null) base.onToggleTrash(); }
             @Override public void onToggleSearch() { if (base != null) base.onToggleSearch(); }
             @Override public void onMoveSessionToProject(SessionSummary s) { if (base != null) base.onMoveSessionToProject(s); }

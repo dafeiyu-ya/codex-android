@@ -12,7 +12,6 @@ public interface BlockHostCallbacks {
     int HIDE_COPY = 1;
     int HIDE_RESEND = 2;
     int HIDE_SHARE = 4;
-    int HIDE_MARK = 8;
     int HIDE_DEL = 16;
     int HIDE_SELECT = 32;
 
@@ -39,9 +38,6 @@ public interface BlockHostCallbacks {
     }
 
     /** P2：查询某条消息是否已加入书签。 */
-    default boolean isMessageBookmarked(String msgId) {
-        return false;
-    }
 
     /** M2：查询长代码块是否已展开全部（默认折叠前 120 行）。 */
     default boolean isCodeExpanded(String blockId) {

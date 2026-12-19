@@ -41,8 +41,6 @@ public final class NativeDrawerClient {
 
     public record SearchResult(boolean ok, DrawerModels.SearchResultPage page, String error) {}
     public record TrashResult(boolean ok, DrawerModels.TrashPage page, String error) {}
-    public record BookmarksResult(boolean ok, List<DrawerModels.BookmarkItem> items, String error) {}
-    public record AddBookmarkResult(boolean ok, DrawerModels.BookmarkItem item, int statusCode, String error) {}
     public record OpResult(boolean ok, String error) {}
     public record BatchTrashResult(boolean ok, List<String> done, List<String> failed, List<String> busy, String error) {
         public int doneCount() { return done == null ? 0 : done.size(); }
@@ -53,7 +51,6 @@ public final class NativeDrawerClient {
     public record MoveResult(boolean ok, String cwd, String error) {}
     public record ProjectItem(String id, String name, String path, String color) {}
     public record ProjectsResult(boolean ok, List<ProjectItem> projects, String workspace, String error) {}
-    public record SessionsAuxResult(ProjectsResult projects, Set<String> schedSids) {}
     public record ExportResult(boolean ok, int count, String file, boolean shared, String error) {}
 
     private NativeDrawerClient() {}
@@ -190,56 +187,6 @@ public final class NativeDrawerClient {
         return new OpResult(res.ok(), res.ok() ? "" : res.error());
     }
 
-    public static BookmarksResult fetchBookmarks(Context ctx, String sessionIdOrNull) {
-        String path = (sessionIdOrNull != null && !sessionIdOrNull.isEmpty())
-            ? "/api/bookmarks?session=" + Uri.encode(sessionIdOrNull)
-            : "/api/bookmarks";
-        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, path);
-        if (!res.ok()) return new BookmarksResult(false, List.of(), res.error());
-        try {
-            return new BookmarksResult(true, DrawerCodec.parseBookmarks(res.body()), "");
-        } catch (Exception e) {
-            return new BookmarksResult(false, List.of(), "解析书签失败：" + e.getMessage());
-        }
-    }
-
-    public static String buildAddBookmarkJson(String sessionId, String uuid, int para, String role, String excerpt, int nth) {
-        return JsonWriter.stringify(buildBookmarkBody(sessionId, uuid, "", role, para, excerpt, nth));
-    }
-    private static Map<String, Object> buildBookmarkBody(String sessionId, String uuid, String head, String role, int para, String excerpt, int nth) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("session", sessionId == null ? "" : sessionId);
-        if (uuid != null && !uuid.isEmpty()) body.put("uuid", uuid);
-        if (head != null && !head.isEmpty()) body.put("head", head);
-        body.put("role", "user".equals(role) ? "user" : "assistant");
-        body.put("para", Math.max(0, para)); body.put("excerpt", excerpt == null ? "" : excerpt);
-        if (nth > 0) body.put("nth", nth);
-        return body;
-    }
-
-    public static AddBookmarkResult addBookmark(Context ctx, String sessionId, String uuid, String head, String role, int para, String excerpt) {
-        return addBookmark(ctx, sessionId, uuid, head, role, para, excerpt, 0);
-    }
-    public static AddBookmarkResult addBookmark(Context ctx, String sessionId, String uuid, String head, String role, int para, String excerpt, int nth) {
-        Map<String, Object> body = buildBookmarkBody(sessionId, uuid, head, role, para, excerpt, nth);
-        DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(ctx, "/api/bookmarks", body, 10000);
-        if (!res.ok()) return new AddBookmarkResult(false, null, res.statusCode(), res.error());
-        try {
-            Map<String, Object> it = MiniJson.asObj(MiniJson.asObj(MiniJson.parse(res.body())).get("item"));
-            DrawerModels.BookmarkItem bm = new DrawerModels.BookmarkItem(
-                MiniJson.str(it, "id", ""), MiniJson.str(it, "sid", sessionId), "", MiniJson.str(it, "uuid", uuid),
-                MiniJson.numLong(it, "off", -1L), MiniJson.numInt(it, "para", para), MiniJson.str(it, "role", role),
-                MiniJson.str(it, "excerpt", excerpt), MiniJson.numTimestampMs(it, "at", System.currentTimeMillis()));
-            return new AddBookmarkResult(true, bm, res.statusCode(), "");
-        } catch (Exception e) { return new AddBookmarkResult(false, null, res.statusCode(), e.getMessage()); }
-    }
-
-    public static OpResult deleteBookmarks(Context ctx, List<String> ids) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(
-            ctx, "/api/bookmarks/del", Map.of("ids", ids == null ? List.of() : ids), 10000);
-        return new OpResult(res.ok(), res.ok() ? "" : res.error());
-    }
-
     public static ProjectsResult fetchProjects(Context ctx) {
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/projects");
         if (!res.ok()) return new ProjectsResult(false, List.of(), "", res.error());
@@ -291,21 +238,6 @@ public final class NativeDrawerClient {
 
     public static DevBridgeClient.SessionsResult fetchSessions(Context ctx, int limit) {
         return DevBridgeClient.fetchSessions(ctx, limit <= 0 ? SessionsPageLogic.DEFAULT_PAGE_LIMIT : limit);
-    }
-
-    public static Set<String> fetchSchedSids(Context ctx) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/sched", 6000);
-        return res.ok() ? SessionsPageLogic.parseSchedSids(res.body()) : Set.of();
-    }
-
-    /** 并行拉取会话管理页所需的项目列表与定时任务关联会话 ID。 */
-    public static SessionsAuxResult fetchSessionsAux(Context ctx) {
-        return fetchSessionsAuxWith(() -> fetchProjects(ctx), () -> fetchSchedSids(ctx), null);
-    }
-
-    static SessionsAuxResult fetchSessionsAuxWith(Supplier<ProjectsResult> projCall, Supplier<Set<String>> schedCall, ExecutorService exec) {
-        var pair = ParallelNet.pair(exec, projCall, () -> new ProjectsResult(false, List.of(), "", "?"), schedCall, Set::of);
-        return new SessionsAuxResult(pair.first(), pair.second() == null ? Set.of() : pair.second());
     }
 
     public static ExportResult exportSession(Context ctx, String sessionId) {

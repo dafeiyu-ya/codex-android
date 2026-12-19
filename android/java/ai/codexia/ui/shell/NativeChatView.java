@@ -268,11 +268,6 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         NativeDetailDialogs.dismissQuotaPopover(); recyclerView.stopScroll(); resetViewCaches(); layoutHelper.prepareAnchoredOpen();
         controller.openSessionWithSearch(summary, query); syncStateImmediate();
     }
-    public void openSessionAtBookmark(SessionSummary summary, DrawerModels.BookmarkItem bm) {
-        if (summary == null) return;
-        NativeDetailDialogs.dismissQuotaPopover(); recyclerView.stopScroll(); resetViewCaches(); layoutHelper.prepareAnchoredOpen();
-        controller.openSessionAtBookmark(summary, bm); syncStateImmediate();
-    }
 
     public void scrollToBlockPosition(int index) { layoutHelper.scrollToBlockPosition(index); }
     public void scrollToBlockAndHighlight(int index) {
@@ -300,7 +295,7 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         if (touched) layoutHelper.postUpdateStickState();
     }
 
-    public void refreshFootersForBookmarks() {
+    public void refreshMessageFooters() {
         List<UiBlock> blocks = adapter.currentBlocks();
         for (int i = 0, n = blocks.size(); i < n; i++) {
             if ("msg_footer".equals(blocks.get(i).blockType())) adapter.notifyBlockPositionUpdated(i);
@@ -316,7 +311,7 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         int nb = NativeChatStreamHelper.parseMsgActsMask(val, false);
         if (nu == userMsgActsHideMask && nb == botMsgActsHideMask) return;
         userMsgActsHideMask = nu; botMsgActsHideMask = nb;
-        refreshFootersForBookmarks();
+        refreshMessageFooters();
     }
 
     void refreshExternalImages() { NativeChatStreamHelper.notifyExternalImages(adapter, null); }
@@ -443,5 +438,4 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
 
     @Override public LiveStatusModels.PendingPermInfo getPendingPerm(String permId) { return hostDelegate != null ? hostDelegate.getPendingPerm(permId) : null; }
     @Override public List<DrawerModels.AgentRecord> getAgentsForToolIds(List<String> toolIds) { return controller.agentsForToolIds(toolIds); }
-    @Override public boolean isMessageBookmarked(String msgId) { return controller.isMessageBookmarked(msgId); }
 }

@@ -475,8 +475,7 @@ public final class ToolStepContentFormatter {
             case "share_file": return NativeTheme.t("分享文件");
             case "app_list": return NativeTheme.t("查看应用列表");
             case "open": return NativeTheme.t("打开应用或链接");
-            case "android_exec": return NativeTheme.t("系统命令");
-            case "pocket_device_settings": return NativeTheme.t("打开系统设置");
+            case "android_exec": return NativeTheme.t("特权命令");
             case "pocket_propose_create": return NativeTheme.t("拟新建");
             case "pocket_propose_edit": return NativeTheme.t("拟修改");
             case "pocket_review": return NativeTheme.t("提交保存");

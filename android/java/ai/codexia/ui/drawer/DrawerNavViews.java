@@ -26,19 +26,18 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
- * 左栏竖排导航（#side-nav：默认常驻 对话/项目/定时任务 + 「更多」原地展开与原地勾选「自定常驻项…」）。
+ * 左栏竖排导航（#side-nav：默认常驻 对话/项目 + 「更多」原地展开与原地勾选「自定常驻项…」）。
  * 1:1 对齐主力 13-nav-menus.js；底部账户栏拆入 DrawerAccountFooter。
  */
 final class DrawerNavViews {
     static final List<String> ALL_NAV_IDS = List.of(
-        "sessions", "projects", "sched", "bookmarks", "ext", "caps", "usage"
+        "sessions", "projects", "ext", "caps", "usage"
     );
-    static final List<String> DEFAULT_PINS = List.of("sessions", "projects", "sched");
+    static final List<String> DEFAULT_PINS = List.of("sessions", "projects");
 
     interface NavActionListener {
         default void onOpenSessions() {}
         void onOpenProjects();
-        void onOpenScheduledTasks();
         void onOpenExtensions();
         void onOpenCapabilities();
         void onOpenUsage();
@@ -46,7 +45,6 @@ final class DrawerNavViews {
         void onOpenChangelog();
         void onCustomizePins();
         default void onNavPinsChanged(List<String> pins) {}
-        void onToggleBookmarks();
         void onToggleTrash();
         void onToggleSearchFilter();
     }
@@ -147,10 +145,6 @@ final class DrawerNavViews {
             () -> { if (navListener != null) navListener.onOpenSessions(); }));
         metas.put("projects", new NavMeta("projects", "ic_folder", "项目",
             () -> { if (navListener != null) navListener.onOpenProjects(); }));
-        metas.put("sched", new NavMeta("sched", "ic_stopwatch", "定时任务",
-            () -> { if (navListener != null) navListener.onOpenScheduledTasks(); }));
-        metas.put("bookmarks", new NavMeta("bookmarks", "ic_bookmark", "书签",
-            () -> { if (navListener != null) navListener.onToggleBookmarks(); }));
         metas.put("ext", new NavMeta("ext", "ic_puzzle", "扩展",
             () -> { if (navListener != null) navListener.onOpenExtensions(); }));
         metas.put("caps", new NavMeta("caps", "ic_bolt", "能力",
@@ -321,7 +315,6 @@ final class DrawerNavViews {
         styleNavHolder(moreItem, false, rules, radius);
         for (NavItemHolder item : activeRows) {
             boolean active = !navEditMode && !activePage.isEmpty() && activePage.equals(item.id);
-            if (!navEditMode && !active && this.lastActiveMode == SessionDrawerView.Mode.BOOKMARKS && "bookmarks".equals(item.id)) active = true;
             styleNavHolder(item, active, rules, radius);
         }
     }

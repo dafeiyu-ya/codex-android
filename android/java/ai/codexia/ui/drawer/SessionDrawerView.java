@@ -31,12 +31,12 @@ import java.util.Objects;
 
 /**
  * P2 左栏纯原生会话抽屉（1:1 对齐 Web 左栏结构）：
- * - 顶部 #side-head + 左对齐 #side-new + 竖排 #side-nav（对话 / 书签 / 回收站）
- * - 单行 .sr-item 最近对话列表（时间分组 + 折叠记忆 + 全文搜索 + 书签/回收站）
+ * - 顶部 #side-head + 左对齐 #side-new + 竖排 #side-nav（对话 / 回收站）
+ * - 单行 .sr-item 最近对话列表（时间分组 + 折叠记忆 + 全文搜索 + 回收站）
  * - 底部固定 .side-acct 账户/外观栏（0dp 右边界，由宿主拖拽分割条绘制唯一边线）
  */
 public final class SessionDrawerView extends LinearLayout implements DrawerListAdapter.RowListener {
-    public enum Mode { SESSIONS, BOOKMARKS, TRASH }
+    public enum Mode { SESSIONS, TRASH }
 
     private static final String PREF_FOLD = "native_drawer_fold_v1";
 
@@ -67,7 +67,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
     private String searchError = "";
     private List<DrawerModels.TrashItem> trashItems = List.of();
     private int trashKeepDays = 30;
-    private List<DrawerModels.BookmarkItem> bookmarks = List.of();
     private LiveStatusModels.LiveSnapshot liveSnapshot = LiveStatusModels.LiveSnapshot.EMPTY;
     private List<String> visibleMiscIds = List.of();
     private final Map<String, Boolean> foldState = new HashMap<>();
@@ -98,7 +97,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
                     if (callbacks != null) callbacks.onOpenSessionsPage();
                 }
                 @Override public void onOpenProjects() { if (callbacks != null) callbacks.onOpenProjects(); }
-                @Override public void onOpenScheduledTasks() { if (callbacks != null) callbacks.onOpenScheduledTasks(); }
                 @Override public void onOpenExtensions() { if (callbacks != null) callbacks.onOpenExtensions(); }
                 @Override public void onOpenCapabilities() { if (callbacks != null) callbacks.onOpenCapabilities(); }
                 @Override public void onOpenUsage() { if (callbacks != null) callbacks.onOpenUsage(); }
@@ -106,9 +104,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
                 @Override public void onOpenChangelog() { if (callbacks != null) callbacks.onOpenChangelog(); }
                 @Override public void onCustomizePins() { if (callbacks != null) callbacks.onCustomizePins(); }
                 @Override public void onNavPinsChanged(List<String> pins) { if (callbacks != null) callbacks.onNavPinsChanged(pins); }
-                @Override public void onToggleBookmarks() {
-                    if (callbacks != null) callbacks.onOpenBookmarksPage();
-                }
                 @Override public void onToggleTrash() {
                     switchMode(mode == Mode.TRASH ? Mode.SESSIONS : Mode.TRASH);
                     if (callbacks != null) callbacks.onToggleTrash();
@@ -252,18 +247,17 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
         }
     }
 
-    private String sessionsStatus = "", trashStatus = "", bookmarksStatus = "";
+    private String sessionsStatus = "", trashStatus = "";
 
     private void setModeStatus(Mode target, String msg) {
         String safe = msg == null ? "" : msg;
         if (target == Mode.SESSIONS) sessionsStatus = safe;
         else if (target == Mode.TRASH) trashStatus = safe;
-        else bookmarksStatus = safe;
         if (mode == target) chrome.setStatusText(safe);
     }
 
     private String statusForMode(Mode m) {
-        return m == Mode.SESSIONS ? sessionsStatus : (m == Mode.TRASH ? trashStatus : bookmarksStatus);
+        return m == Mode.SESSIONS ? sessionsStatus : trashStatus;
     }
 
     public void setSessions(List<SessionSummary> list, int total, String statusMsg) {
@@ -286,11 +280,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
         if (mode == Mode.TRASH) rebuildRows();
     }
 
-    public void setBookmarks(List<DrawerModels.BookmarkItem> items, String error) {
-        this.bookmarks = items == null ? List.of() : List.copyOf(items);
-        setModeStatus(Mode.BOOKMARKS, error != null && !error.isEmpty() ? NativeTheme.f("书签读取失败：{0}", error) : "");
-        if (mode == Mode.BOOKMARKS) rebuildRows();
-    }
 
     public void setLiveSnapshot(LiveStatusModels.LiveSnapshot snap) {
         LiveStatusModels.LiveSnapshot next = snap == null ? LiveStatusModels.LiveSnapshot.EMPTY : snap;
@@ -352,8 +341,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
             else callbacks.onRefreshSessions();
         } else if (mode == Mode.TRASH) {
             callbacks.onLoadTrash();
-        } else {
-            callbacks.onLoadBookmarks();
         }
     }
 
@@ -361,10 +348,6 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
         if (mode == Mode.TRASH) {
             chrome.updateTrashBar(trashKeepDays, trashItems.isEmpty());
             adapter.submitList(DrawerRowBuilder.buildTrashRows(trashItems));
-            return;
-        }
-        if (mode == Mode.BOOKMARKS) {
-            adapter.submitList(DrawerRowBuilder.buildBookmarkRows(bookmarks, sessions));
             return;
         }
         boolean searching = !searchQuery.trim().isEmpty();
@@ -444,7 +427,5 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
     }
     @Override public void onRestoreTrash(String id) { if (callbacks != null) callbacks.onRestoreTrash(id); }
     @Override public void onPurgeTrash(String id) { DrawerDialogs.confirmPurgeSingle(ctx, theme, id, callbacks); }
-    @Override public void onBookmarkClicked(DrawerModels.BookmarkItem item) { if (callbacks != null) callbacks.onOpenBookmark(item); }
-    @Override public void onDeleteBookmark(String id) { if (callbacks != null) callbacks.onDeleteBookmark(id); }
     @Override public void onLoadMoreClicked() { if (callbacks != null) callbacks.onLoadMoreSessions(); }
 }

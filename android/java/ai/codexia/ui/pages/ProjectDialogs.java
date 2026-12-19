@@ -338,25 +338,7 @@ public final class ProjectDialogs {
         return DateFormat.getDateInstance(DateFormat.SHORT, appLocale()).format(new Date(ms));
     }
 
-    static String formatFreqText(ProjectModels.SchedFreq f) {
-        if (f == null) return ""; String tm = f.time();
-        return switch (f.kind()) {
-            case "daily" -> NativeTheme.f("每天 {0}", tm);
-            case "weekly" -> {
-                List<Integer> ds = new ArrayList<>(f.days()); Collections.sort(ds);
-                if (ds.size() == 7) yield NativeTheme.f("每天 {0}", tm);
-                if (ds.equals(List.of(1, 2, 3, 4, 5))) yield NativeTheme.f("工作日 {0}", tm);
-                Locale loc = appLocale(); String[] wds = DateFormatSymbols.getInstance(loc).getShortWeekdays();
-                List<String> ns = new ArrayList<>(ds.size());
-                for (int d : ds) { int i = (d % 7) + 1; String s = i >= 1 && i < wds.length ? wds[i] : String.valueOf(d); ns.add("zh".equals(loc.getLanguage()) ? s.replaceFirst("^(周|週|星期)", "") : s); }
-                yield NativeTheme.f("每周{0} {1}", String.join(("zh".equals(loc.getLanguage()) || "ja".equals(loc.getLanguage())) ? "、" : ", ", ns), tm);
-            }
-            case "monthly" -> "last".equals(f.day()) ? NativeTheme.f("每月最后一天 {0}", tm) : NativeTheme.f("每月 {0} 号 {1}", f.day().isEmpty() ? "1" : f.day(), tm);
-            case "every" -> NativeTheme.f("每隔 {0} 小时（{1}–{2}）", f.hours(), f.from(), f.to());
-            case "once" -> NativeTheme.f("仅一次 · {0} {1}", f.date(), tm);
-            case "cron" -> "cron " + f.cron(); default -> "";
-        };
-    }
+
 
     static TextView tv(Context c, NativeTheme t, float sp, boolean bold, int col) { TextView v = new TextView(c); v.setIncludeFontPadding(false); v.setTextSize(TypedValue.COMPLEX_UNIT_SP, t.uiSp(sp)); v.setTypeface(bold ? t.uiBoldTypeface : t.uiTypeface); v.setTextColor(col); return v; }
     static ImageView iv(Context c) { ImageView v = new ImageView(c); v.setScaleType(ImageView.ScaleType.CENTER_INSIDE); return v; }

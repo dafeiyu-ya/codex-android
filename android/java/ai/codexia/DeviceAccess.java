@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
@@ -59,7 +58,7 @@ public final class DeviceAccess implements Session.Access {
             org.json.JSONObject x=rows.optJSONObject(i);
             text.append(android.text.format.DateFormat.format("HH:mm:ss",x.optLong("t"))).append("  ").append(x.optString("by")).append("\n").append(x.optString("cmd")).append(" · exit ").append(x.optInt("rc")).append(" · ").append(x.optLong("ms")).append(" ms\n\n");
         }
-        new AlertDialog.Builder(a).setTitle("本次启动 · 最近 30 次设备操作").setMessage(text.length()==0?"暂无设备操作":text.toString()).setPositiveButton("关闭",null).show();
+        new AlertDialog.Builder(a).setTitle("本次启动 · 最近 30 次特权调用").setMessage(text.length()==0?"暂无设备操作":text.toString()).setPositiveButton("关闭",null).show();
     }
     private static int serial;
     private static final int REQUEST=1301;
@@ -82,7 +81,13 @@ public final class DeviceAccess implements Session.Access {
             if(!Shizuku.pingBinder()||Shizuku.isPreV11()){message(a,"请先在 Shizuku 中启动服务，再点击疯狂模式。");return;}
             if(Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED){
                 int uid=Shizuku.getUid();if(uid!=0&&uid!=2000){message(a,"不支持当前 Shizuku 身份");return;}
-                choose(a,new Source(uid==0?"Shizuku · Root":"Shizuku · ADB","",uid,UUID.randomUUID().toString()),ok);return;
+                Source src=new Source(uid==0?"Shizuku · Root":"Shizuku · ADB","",uid,UUID.randomUUID().toString());
+                IO.execute(()->{
+                    boolean match=false;
+                    try{Session.ExecResult r=run(src,"id -u",8000);match=r.code()==0&&Integer.toString(uid).equals(r.text().trim());}catch(Exception ignored){}
+                    boolean ready=match;UI.post(()->{if(seq!=serial||a.isDestroyed()||a.isFinishing())return;
+                        if(ready)choose(a,src,ok);else message(a,"Shizuku 命令身份核验失败，未切换权限");});
+                });return;
             }
             Shizuku.OnRequestPermissionResultListener listener=new Shizuku.OnRequestPermissionResultListener(){
                 public void onRequestPermissionResult(int code,int result){
@@ -119,9 +124,9 @@ public final class DeviceAccess implements Session.Access {
         });});
     }
     private static void dialog(Activity a,Runnable ok,boolean manage){
-        String current=selected==null?"未选择":selected.label;
-        String[] choices=manage?new String[]{"连接 Shizuku","连接 Root","仅断开设备权限","最近设备操作","断开并清除全部项目信任"}:new String[]{"Shizuku","Root"};
-        new AlertDialog.Builder(a).setTitle("疯狂模式 · "+current).setItems(choices,(d,n)->{
+        String current=selected==null?"未选择":selected.label+" · UID "+selected.uid;
+        String[] choices=manage?new String[]{"连接 Shizuku","连接 Root","断开特权通道","最近特权命令","断开并清除全部项目信任"}:new String[]{"Shizuku","Root"};
+        new AlertDialog.Builder(a).setTitle("命令执行身份 · "+current).setItems(choices,(d,n)->{
             if(n==0)shizuku(a,ok);
             else if(n==1)new AlertDialog.Builder(a).setTitle("直接使用 Root？").setMessage("系统将向 Pocket CLI 授权。Root 管理器可能按整个应用 UID 记住授权，其他终端和脚本也可能使用它。建议优先使用 Shizuku，或只允许本次。")
                 .setNegativeButton("取消",null).setPositiveButton("请求 Root",(x,y)->root(a,ok)).show();
@@ -143,7 +148,7 @@ public final class DeviceAccess implements Session.Access {
     }
     public void device(String expected,Consumer<Session.DeviceInfo> done){
         IO.execute(()->{Source s=selected;
-            done.accept(valid(s)&&(expected.isEmpty()||s.lease.equals(expected))?new Session.DeviceInfo(s.lease,s.label,""):null);
+            done.accept(valid(s)&&(expected.isEmpty()||s.lease.equals(expected))?new Session.DeviceInfo(s.lease,s.label+" · UID "+s.uid,""):null);
         });
     }
     public void execute(String lease,String command,java.util.function.BooleanSupplier live,Consumer<Session.ExecResult> done){
@@ -187,21 +192,6 @@ public final class DeviceAccess implements Session.Access {
             byte[] b=new byte[2048];int n,total=0;while((n=in.read(b))>0){out.write(b,0,Math.min(n,16384-out.size()));total+=n;}
             return out.toString(StandardCharsets.UTF_8.name())+(total>16384?"\n[已截断]":"");
         }});new Thread(task,"priv-output").start();return task;
-    }
-    public void settings(String screen,Consumer<Boolean> done){
-        UI.post(()->{
-            MainActivity owner=WorkspaceGateway.visibleActivity();
-            if(owner==null){done.accept(false);return;}
-            Intent i=switch(screen){
-                case "display"->new Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS);
-                case "storage"->new Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS);
-                case "battery"->new Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS);
-                case "app"->new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+owner.getPackageName()));
-                default->null;
-            };
-            if(i==null){done.accept(false);return;}
-            try{owner.startActivity(i);done.accept(true);}catch(RuntimeException e){done.accept(false);}
-        });
     }
     private static KeyStore keys()throws Exception{KeyStore s=KeyStore.getInstance("AndroidKeyStore");s.load(null);return s;}
     public boolean trusted(String id){try{return keys().containsAlias(PREFIX+id);}catch(Exception e){return false;}}

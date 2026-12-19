@@ -75,15 +75,14 @@ public final class NativeChatStreamHelper {
         this.host = host; this.pageBlockBudget = pageBlockBudget; this.maxJumpPages = maxJumpPages;
     }
 
-    void locateAndJumpAsync(long gen, String sid, ChatState cur, String query, DrawerModels.BookmarkItem bm) {
+    void locateAndJumpAsync(long gen, String sid, ChatState cur, String query) {
         ChatState st = cur;
         for (int step = 0; step < maxJumpPages; step++) {
             if (host.isDestroyed() || gen != host.viewGenCounter()) return;
-            int idx = bm != null ? DrawerLogic.findBookmarkBlockIndex(st.blocks(), bm.uuid(), bm.para(), bm.excerpt())
-                : DrawerLogic.findSearchHitBlockIndex(st.blocks(), query);
+            int idx = DrawerLogic.findSearchHitBlockIndex(st.blocks(), query);
             if (idx >= 0) {
                 final int hitIdx = idx;
-                String msg = bm != null ? "已定位到书签位置" : ("已定位到「" + query + "」");
+                String msg = ("已定位到「" + query + "」");
                 postJumpLanded(gen, hitIdx, msg);
                 return;
             }
@@ -94,7 +93,7 @@ public final class NativeChatStreamHelper {
             if (t != null) RichTextFormatter.prewarmBlocks(older.page().blocks(), t);
             st = store.dispatch(s -> s.viewGen() == gen ? s.withOlderPage(older.page()) : s);
         }
-        postJumpLanded(gen, -1, bm != null ? "未在当前历史中找到书签位置" : ("未在最近历史中找到「" + query + "」"));
+        postJumpLanded(gen, -1, ("未在最近历史中找到「" + query + "」"));
     }
 
     private void postJumpLanded(long gen, int idx, String msg) {
@@ -112,19 +111,6 @@ public final class NativeChatStreamHelper {
                 if (host.isDestroyed() || gen != host.viewGenCounter()) return;
                 aux.replaceAgents(r.agents());
                 if (host.globalListener() != null) host.globalListener().onAgentsUpdated();
-            });
-        });
-    }
-
-    void fetchSessionBookmarksAsync(long gen, String sid) {
-        final long ticket = aux.nextBookmarksTicket();
-        io.execute(() -> {
-            NativeDrawerClient.BookmarksResult r = NativeDrawerClient.fetchBookmarks(appCtx, sid);
-            if (host.isDestroyed() || gen != host.viewGenCounter() || !r.ok() || !aux.isBookmarksTicketCurrent(ticket)) return;
-            ui.post(() -> {
-                if (host.isDestroyed() || gen != host.viewGenCounter() || !aux.isBookmarksTicketCurrent(ticket)) return;
-                aux.replaceBookmarks(r.items());
-                if (host.globalListener() != null) host.globalListener().onBookmarksUpdated();
             });
         });
     }
@@ -197,7 +183,6 @@ public final class NativeChatStreamHelper {
         else if (ev instanceof NativeStreamEvent.Compacted c && liveness.matchesCurrentView(sid, c.sessionId(), c.runId())) acceptAndEnqueue(gen, ev);
         else if (ev instanceof NativeStreamEvent.Compacting cp && liveness.matchesCurrentView(sid, cp.sessionId(), cp.runId())) { acceptAndEnqueue(gen, ev); host.notifyLivenessChanged(); }
         else if (ev instanceof NativeStreamEvent.SessionMeta sm && !sid.isEmpty() && sid.equals(sm.sessionId()) && !sm.title().isEmpty()) batcher.enqueue(gen, sm);
-        else if (ev instanceof NativeStreamEvent.BookmarksChanged bc && !sid.isEmpty() && (bc.sessionId().isEmpty() || sid.equals(bc.sessionId()))) fetchSessionBookmarksAsync(gen, sid);
         else if (ev instanceof NativeStreamEvent.SessionGone sg) {
             if (!sg.sessionId().isEmpty()) pageCache.invalidate(sg.sessionId());
             if (!sid.isEmpty() && sid.equals(sg.sessionId())) batcher.enqueue(gen, sg);
@@ -212,7 +197,6 @@ public final class NativeChatStreamHelper {
             || ev instanceof NativeStreamEvent.Usage
             || ev instanceof NativeStreamEvent.Compacted
             || ev instanceof NativeStreamEvent.Compacting
-            || ev instanceof NativeStreamEvent.BookmarksChanged
             || ev instanceof NativeStreamEvent.SessionSwitched);
     }
 
@@ -338,7 +322,6 @@ public final class NativeChatStreamHelper {
             else if ("select".equals(k)) mask |= BlockHostCallbacks.HIDE_SELECT;
             else if ("resend".equals(k)) mask |= BlockHostCallbacks.HIDE_RESEND;
             else if ("share".equals(k)) mask |= BlockHostCallbacks.HIDE_SHARE;
-            else if ("mark".equals(k)) mask |= BlockHostCallbacks.HIDE_MARK;
             else if ("del".equals(k)) mask |= BlockHostCallbacks.HIDE_DEL;
         }
         return mask;

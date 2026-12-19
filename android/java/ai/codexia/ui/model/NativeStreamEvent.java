@@ -22,7 +22,6 @@ public sealed interface NativeStreamEvent permits
     NativeStreamEvent.TasksUpdate,
     NativeStreamEvent.PermModeChanged,
     NativeStreamEvent.SessionModelChanged,
-    NativeStreamEvent.BookmarksChanged,
     NativeStreamEvent.Usage,
     NativeStreamEvent.Compacted,
     NativeStreamEvent.Compacting,
@@ -32,7 +31,6 @@ public sealed interface NativeStreamEvent permits
     NativeStreamEvent.AgEvent,
     NativeStreamEvent.SubDoneEvent,
     NativeStreamEvent.SessionSwitched,
-    NativeStreamEvent.SchedSignal,
     NativeStreamEvent.CapsUpdated,
     NativeStreamEvent.Heartbeat {
 
@@ -184,12 +182,6 @@ public sealed interface NativeStreamEvent permits
         }
     }
 
-    record BookmarksChanged(String sessionId, String op) implements NativeStreamEvent {
-        public BookmarksChanged {
-            sessionId = UiBlock.safe(sessionId);
-            op = UiBlock.safe(op);
-        }
-    }
 
     record Usage(String sessionId, String runId, int contextTokens, int contextWindow) implements NativeStreamEvent {
         public Usage {
@@ -275,15 +267,6 @@ public sealed interface NativeStreamEvent permits
             runId = UiBlock.safe(runId);
             fromSessionId = UiBlock.safe(fromSessionId);
             sessionId = UiBlock.safe(sessionId);
-        }
-    }
-
-    record SchedSignal(String kind, String taskId, String runId, String status) implements NativeStreamEvent {
-        public SchedSignal {
-            kind = UiBlock.safe(kind);
-            taskId = UiBlock.safe(taskId);
-            runId = UiBlock.safe(runId);
-            status = UiBlock.safe(status);
         }
     }
 

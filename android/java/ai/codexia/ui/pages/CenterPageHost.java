@@ -47,8 +47,6 @@ public interface CenterPageHost {
     /** 打开指定会话并可选定位搜索词。 */
     void openSession(String sessionId, String query);
 
-    /** 跳转到指定书签位置。 */
-    void openBookmark(DrawerModels.BookmarkItem item);
 
     /** 新建对话并绑定可选项目上下文。 */
     void newChat(String projectId, String projectPath, String projectName);

@@ -42,70 +42,13 @@ final class NativeWorkspaceSessionOps {
     private final ExecutorService io;
     private final NativeChatView chatView;
     private final ComposerView composer;
-    private final Runnable onBookmarksMutated;
-    private final Set<String> pendingBookmarkMsgs = new HashSet<>();
     private View undoBanner;
     private Runnable dismissUndoTask;
 
     NativeWorkspaceSessionOps(Activity act, Handler ui, ExecutorService io,
-                              NativeChatView chatView, ComposerView composer, Runnable onBookmarksMutated) {
+                              NativeChatView chatView, ComposerView composer) {
         this.act = act; this.ui = ui; this.io = io;
-        this.chatView = chatView; this.composer = composer; this.onBookmarksMutated = onBookmarksMutated;
-    }
-
-    void handleToggleBookmark(String sessionId, String blockId, String payload) {
-        handleToggleBookmark(sessionId, blockId, payload, "");
-    }
-
-    void handleToggleBookmark(String sessionId, String blockId, String payload, String fallbackRunId) {
-        if (sessionId == null || sessionId.isEmpty()) { toast("请等待首轮回复保存后再添加书签"); return; }
-        try {
-            Map<String, Object> m = MiniJson.asObj(MiniJson.parse(payload));
-            String msgId = MiniJson.str(m, "msgId", ""), role = MiniJson.str(m, "role", "assistant"), copyText = MiniJson.str(m, "copyText", "");
-            if (msgId.isEmpty() || !pendingBookmarkMsgs.add(msgId)) return;
-            List<String> existing = chatView.controller().bookmarkIdsForMsg(msgId);
-            if (!existing.isEmpty()) {
-                io.execute(() -> {
-                    NativeDrawerClient.OpResult r = NativeDrawerClient.deleteBookmarks(act, existing);
-                    ui.post(() -> {
-                        pendingBookmarkMsgs.remove(msgId);
-                        if (r.ok()) {
-                            for (String bmId : existing) chatView.controller().removeBookmarkLocally(sessionId, bmId, msgId);
-                            chatView.refreshFootersForBookmarks();
-                            toast("已取消书签");
-                            chatView.controller().refreshSessionBookmarks();
-                            if (onBookmarksMutated != null) onBookmarksMutated.run();
-                        } else toast("取消书签失败：" + r.error());
-                    });
-                });
-                return;
-            }
-            String uuid = DrawerLogic.extractUuidFromMsgId(msgId);
-            String activeRunId = chatView.controller().store().getState().liveStreaming()
-                ? ((fallbackRunId != null && !fallbackRunId.isEmpty()) ? fallbackRunId : chatView.controller().trackedRunId())
-                : "";
-            int nth = uuid.isEmpty()
-                ? DrawerLogic.countLaterBookmarkMatches(chatView.controller().store().getState().blocks(), blockId, role, copyText, activeRunId)
-                : 0;
-            String head = copyText.trim();
-            if (head.length() > 200) head = head.substring(0, 200);
-            String excerpt = head.replaceAll("\\s+", " ");
-            if (excerpt.length() > 120) excerpt = excerpt.substring(0, 120);
-            final String fHead = head, fExcerpt = excerpt;
-            io.execute(() -> {
-                NativeDrawerClient.AddBookmarkResult r = NativeDrawerClient.addBookmark(act, sessionId, uuid, fHead, role, 0, fExcerpt, nth);
-                ui.post(() -> {
-                    pendingBookmarkMsgs.remove(msgId);
-                    if (r.ok()) {
-                        if (r.item() != null) chatView.controller().bindBookmarkLocally(sessionId, msgId, r.item());
-                        chatView.refreshFootersForBookmarks();
-                        toast("已添加书签");
-                        chatView.controller().refreshSessionBookmarks();
-                        if (onBookmarksMutated != null) onBookmarksMutated.run();
-                    } else toast(r.statusCode() == 409 ? "该会话书签数量已达上限" : ("添加书签失败：" + r.error()));
-                });
-            });
-        } catch (Exception e) { toast("书签操作失败：" + e.getMessage()); }
+        this.chatView = chatView; this.composer = composer;
     }
 
     void handleShareMsg(String payload) {

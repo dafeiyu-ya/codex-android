@@ -37,7 +37,6 @@ public final class NativePagesClient {
 
     public record McpStatusResult(boolean ok, List<CapsModels.McpServer> servers, String rawOut, String error) {}
 
-    public record BookmarksPageResult(boolean ok, List<DrawerModels.BookmarkItem> items, boolean unreadable, String error) {}
 
     public record ProjectsListResult(boolean ok, ProjectModels.ProjectsListData data, String error) {}
 
@@ -59,7 +58,6 @@ public final class NativePagesClient {
 
     public record BrowseModelsResult(boolean ok, ProjectModels.ProviderModelsOption option, String error) {}
 
-    public record ProjectSchedResult(boolean ok, ProjectModels.SchedBriefData data, String error) {}
 
     private NativePagesClient() {}
 
@@ -95,11 +93,6 @@ public final class NativePagesClient {
         return res.ok() ? parseMcpListBody(res.body()) : new McpStatusResult(false, List.of(), "", res.error());
     }
 
-    public static BookmarksPageResult fetchBookmarksPage(Context ctx) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(
-            ctx, "/api/bookmarks", TIMEOUT_CAPS_MS);
-        return res.ok() ? parseBookmarksPageBody(res.body()) : new BookmarksPageResult(false, List.of(), false, res.error());
-    }
 
     /** 纯 JVM 可测：解析 /api/capabilities 响应体。 */
     public static CapsResult parseCapabilitiesBody(String body) {
@@ -137,16 +130,6 @@ public final class NativePagesClient {
         }
     }
 
-    /** 纯 JVM 可测：解析 /api/bookmarks 响应体（保留 unreadable 标记）。 */
-    public static BookmarksPageResult parseBookmarksPageBody(String body) {
-        try {
-            Map<String, Object> root = MiniJson.asObj(MiniJson.parse(body));
-            boolean unreadable = MiniJson.bool(root, "unreadable", false);
-            return new BookmarksPageResult(true, DrawerCodec.parseBookmarks(body), unreadable, "");
-        } catch (Exception e) {
-            return new BookmarksPageResult(false, List.of(), false, e.getMessage() == null ? "parse error" : e.getMessage());
-        }
-    }
 
     // ── Wave 3A：项目管理接口（对齐 gateway/gw/projects.mjs、models.mjs、sched.mjs） ──
 
@@ -240,10 +223,6 @@ public final class NativePagesClient {
         return res.ok() ? parseBrowseModelsBody(res.body()) : new BrowseModelsResult(false, ProjectModels.ProviderModelsOption.EMPTY, safeErr(res.error()));
     }
 
-    public static ProjectSchedResult fetchProjectSchedTasks(Context ctx) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/sched", TIMEOUT_SETTINGS_MS);
-        return res.ok() ? parseProjectSchedBody(res.body()) : new ProjectSchedResult(false, ProjectModels.SchedBriefData.EMPTY, safeErr(res.error()));
-    }
 
     /** 纯 JVM 可测：解析 /api/projects 列表响应。 */
     public static ProjectsListResult parseProjectsListBody(String body) {
@@ -304,11 +283,6 @@ public final class NativePagesClient {
         catch (Exception e) { return new BrowseModelsResult(false, ProjectModels.ProviderModelsOption.EMPTY, parseErr(e)); }
     }
 
-    /** 纯 JVM 可测：解析 /api/sched 任务摘要响应。 */
-    public static ProjectSchedResult parseProjectSchedBody(String body) {
-        try { return new ProjectSchedResult(true, ProjectModels.parseSchedBrief(body), ""); }
-        catch (Exception e) { return new ProjectSchedResult(false, ProjectModels.SchedBriefData.EMPTY, parseErr(e)); }
-    }
 
     private static String enc(String s) { return Uri.encode(s == null ? "" : s); }
     private static String safeErr(String err) { return err == null || err.isEmpty() ? "?" : err; }

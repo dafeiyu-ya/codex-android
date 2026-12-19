@@ -413,12 +413,12 @@ function takeSessionSnap(skipRunId, lastId) {
 
 const PASSTHROUGH_TYPES = new Set([
   "state", "session_created", "session_gone", "session_meta", "sessions_changed",
-  "session_msg_deleted", "session_msg_restored", "bookmarks_changed",
+  "session_msg_deleted", "session_msg_restored",
   "session_model", "perm_mode", "tasks", "run_start", "run_end",
   "usage", "compacted", "compacting",
   "ag", "sub_done", "sub_progress", "sub_text", "sub_resume", "bg_done",
   "quota", "billing", "run_tokens",
-  "sched", "sched_note", "caps_updated",
+  "caps_updated",
 ]);
 const GATED_LIVE_TYPES = new Set(["session_created", "ag", "sub_done", "bg_done", "sub_progress", "sub_text", "sub_resume"]);
 const BLOCK_BASELINE_TYPES = new Set([

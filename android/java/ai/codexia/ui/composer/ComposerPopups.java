@@ -127,7 +127,7 @@ public final class ComposerPopups {
             }
 
             LinearLayout actions=new LinearLayout(ctx);actions.setOrientation(LinearLayout.HORIZONTAL);
-            String[] ids={"plan","review","device","follow"},labels={"计划","审查","设备授权","跟随默认"};
+            String[] ids={"plan","review","device","follow"},labels={"计划","审查","执行身份","跟随默认"};
             for(int n=0;n<ids.length;n++){
                 final String id=ids[n];TextView b=new TextView(ctx);b.setText(labels[n]);b.setTextSize(12);b.setTextColor(theme.accent);b.setGravity(Gravity.CENTER);
                 b.setOnClickListener(v->{if(pop!=null)pop.dismiss();else if(sheet[0]!=null)sheet[0].dismiss();if(cb!=null)cb.onChangePermMode(id);});

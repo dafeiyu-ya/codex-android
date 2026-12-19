@@ -250,60 +250,6 @@ final class DrawerRowBinder {
         h.purgeBtn.setOnClickListener(v -> { if (listener != null) listener.onPurgeTrash(t.id()); });
     }
 
-    DrawerListAdapter.TextVH createBmGroupHolder(Context c, NativeTheme theme) {
-        TextView tv = DrawerRowStyleHelper.text(c, theme, theme.uiSp(12f), true, 1);
-        tv.setPadding(theme.dp(8), theme.dp(10), theme.dp(8), theme.dp(4));
-        tv.setLayoutParams(DrawerRowStyleHelper.matchWrap());
-        return new DrawerListAdapter.TextVH(tv);
-    }
-
-    void bindBmGroup(DrawerListAdapter.TextVH h, DrawerRow.BookmarkGroup g, NativeTheme theme) {
-        h.tv.setText(g.title().isEmpty() ? NativeTheme.t("(无标题会话)") : g.title());
-        h.tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(12f));
-        if (h.lastTheme != theme) {
-            DrawerRowStyleHelper.styleTv(h.tv, theme.accent, theme.uiBoldTypeface);
-            h.lastTheme = theme;
-        }
-        h.tv.setOnClickListener(null);
-    }
-
-    DrawerListAdapter.BookmarkVH createBmRowHolder(Context c, NativeTheme theme) {
-        LinearLayout card = DrawerRowStyleHelper.rowBox(c, theme, LinearLayout.HORIZONTAL, 12, 9, 6, 9);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setLayoutParams(DrawerRowStyleHelper.cardLp(theme, 5));
-        LinearLayout main = new LinearLayout(c);
-        main.setOrientation(LinearLayout.VERTICAL);
-        card.addView(main, DrawerRowStyleHelper.weight1Wrap());
-        TextView ex = DrawerRowStyleHelper.text(c, theme, theme.uiSp(13.5f), false, 2);
-        main.addView(ex);
-        TextView sub = DrawerRowStyleHelper.text(c, theme, theme.uiSp(11.5f), false, 1);
-        sub.setPadding(0, theme.dp(3), 0, 0);
-        main.addView(sub);
-        ImageView del = DrawerRowStyleHelper.makeCompactIconTarget(c, theme, NativeTheme.t("删除书签"), 34, 8);
-        card.addView(del);
-        return new DrawerListAdapter.BookmarkVH(card, ex, sub, del);
-    }
-
-    void bindBookmark(DrawerListAdapter.BookmarkVH h, DrawerRow.BookmarkRow row,
-                      NativeTheme theme, DrawerListAdapter.RowListener listener) {
-        DrawerModels.BookmarkItem b = row.item();
-        h.excerpt.setText(b.excerpt().isEmpty() ? "…" : b.excerpt());
-        h.excerpt.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(13.5f));
-        h.sub.setText(DrawerRowStyleHelper.formatBookmarkMeta(b));
-        h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(11.5f));
-
-        if (h.lastTheme != theme) {
-            DrawerRowStyleHelper.applyPill(
-                h.cardBg, theme, theme.tokens.bg3, theme.tokens.border, theme.tokens.cornerChipDp);
-            DrawerRowStyleHelper.styleTv(h.excerpt, theme.fg, theme.uiTypeface);
-            DrawerRowStyleHelper.styleTv(h.sub, theme.fgMuted, theme.uiTypeface);
-            ThemeIcons.applyTo(h.delBtn, "ic_close", theme.fgMuted);
-            h.lastTheme = theme;
-        }
-        h.delBtn.setOnClickListener(v -> { if (listener != null) listener.onDeleteBookmark(b.id()); });
-        h.itemView.setOnClickListener(v -> { if (listener != null) listener.onBookmarkClicked(b); });
-    }
-
     DrawerListAdapter.TextVH createFooterHolder(Context c, NativeTheme theme) {
         TextView tv = DrawerRowStyleHelper.text(c, theme, theme.uiSp(12.5f), false, 3);
         tv.setGravity(Gravity.CENTER);

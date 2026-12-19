@@ -158,7 +158,6 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
         if (ev instanceof NativeStreamEvent.SessionsChanged) { if (mode == Mode.TRASH) loadTrash(); else loadSessions(); }
         else if (ev instanceof NativeStreamEvent.SessionMeta sm) applyMetaPatch(sm);
         else if (ev instanceof NativeStreamEvent.SessionGone sg) { removeSessionLocal(sg.sessionId()); if (mode == Mode.TRASH) loadTrash(); else loadSessions(); }
-        else if (ev instanceof NativeStreamEvent.SchedSignal) loadAuxData();
     }
     @Override public void onLanguageChanged() { if (!destroyed) { searchBox.setHint(NativeTheme.t("搜索对话内容…")); refreshBtn.setContentDescription(NativeTheme.t("刷新列表")); kebabBtn.setContentDescription(NativeTheme.t("更多")); renderAll(); adapter.refreshLocalizedLabels(); } }
     private void syncPadding() { if (theme != null) { int h = theme.dp(16); setPadding(h + insetL, theme.dp(SkinPageMetrics.G3_DP) + insetT, h + insetR, 0); recycler.setPadding(0, 0, 0, theme.dp(SkinPageMetrics.G5_DP) + insetB); } }
@@ -174,10 +173,10 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
     }
     private void loadAuxData() {
         final int seq = ++auxSeq;
-        runIo(() -> { NativeDrawerClient.SessionsAuxResult aux = NativeDrawerClient.fetchSessionsAux(appCtx); NativeDrawerClient.ProjectsResult pr = aux.projects(); Set<String> sids = aux.schedSids(); postUi(() -> {
+        runIo(() -> { NativeDrawerClient.ProjectsResult pr = NativeDrawerClient.fetchProjects(appCtx); postUi(() -> {
             if (seq != auxSeq) return;
             if (pr.ok()) { List<SessionsPageLogic.ProjectRef> refs = new ArrayList<>(pr.projects().size()); for (NativeDrawerClient.ProjectItem p : pr.projects()) refs.add(new SessionsPageLogic.ProjectRef(p.id(), p.name(), p.path(), p.color())); projects = List.copyOf(refs); }
-            schedSids = sids; if (visible && mode != Mode.TRASH) renderAll();
+            if (visible && mode != Mode.TRASH) renderAll();
         }); }, null);
     }
     private void loadTrash() {

@@ -58,27 +58,6 @@ public final class DrawerModels {
         }
     }
 
-    public record BookmarkItem(
-        String id,
-        String sid,
-        String title,
-        String uuid,
-        long off,
-        int para,
-        String role,
-        String excerpt,
-        long at
-    ) {
-        public BookmarkItem {
-            id = UiBlock.safe(id);
-            sid = UiBlock.safe(sid);
-            title = UiBlock.safe(title);
-            uuid = UiBlock.safe(uuid);
-            role = "user".equals(role) ? "user" : "assistant";
-            excerpt = UiBlock.safe(excerpt);
-        }
-    }
-
     public record AgentTraceItem(
         String mid,
         String kind,

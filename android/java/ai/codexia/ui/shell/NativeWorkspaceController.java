@@ -83,14 +83,13 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         Runnable openUsage = () -> openPageOrFallback("usage", metaSync::onOpenUsageDetail);
         this.drawerProxy = DrawerCallbacks.withNavHandlers(drawerCtrl,
             () -> openPageOrFallback("projects", null),
-            () -> openPageOrFallback("sched", null),
             () -> openPageOrFallback("ext", null),
             this::onOpenCapabilities,
             openUsage,
             () -> openPageOrFallback("help", null),
             () -> openPageOrFallback("changelog", null),
             () -> { /* 原地编辑常驻项已由 DrawerNavViews 接管 */ });
-        this.actions = new NativeWorkspaceActions(act, ui, io, chatView, composer, drawerCtrl::onLoadBookmarks);
+        this.actions = new NativeWorkspaceActions(act, ui, io, chatView, composer);
         chatView.setQuotaCallbacks(metaSync::refreshQuotaOnly, openUsage);
         this.composerRouter = new NativeWorkspaceComposerRouter(
             act, ui, io, chatView, composer, drawerCtrl, metaSync, createRouterHost());
@@ -151,7 +150,6 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
             metaSync.refreshProjectsAsync();
             NativeBridgeEventsHelper.handleProjectDeletedApi(this, drawerCtrl, metaSync, apiPath);
         }
-        if (apiPath.startsWith("/api/bookmarks")) { drawerCtrl.onLoadBookmarks(); chatView.refreshFootersForBookmarks(); }
         if (apiPath.startsWith("/api/perm/mode")) metaSync.refreshPermModeAndQuota();
     }
 
@@ -179,7 +177,6 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
     @Override public String currentSessionId() { return chatView.controller().store().getState().sessionId(); }
     @Override public boolean isDestroyed() { return destroyed; }
     @Override public void onOpenSessionsPage() { openPageOrFallback("sessions", null); }
-    @Override public void onOpenBookmarksPage() { openPageOrFallback("bookmarks", drawerCtrl::onLoadBookmarks); }
     @Override public void onNavPinsChanged(List<String> pins) { if (saveNavPins != null) saveNavPins.accept(pins); }
     @Override public void syncModeLabel(){if(!destroyed)syncStripsAndDrawer();}
     @Override public void applyGlobalPermissionMode(String mode) { permModeTracker.applyGlobal(mode); composer.updatePermMode(permModeTracker.effectiveModeForRun(currentSessionId(), activeRunForCurrent(), chatView.controller().trackedRunId())); }
@@ -239,13 +236,6 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         if (!summary.cwd().isEmpty()) composer.setWorkspaceDir(summary.cwd());
         if (searchQuery != null && !searchQuery.isEmpty()) chatView.openSessionWithSearch(summary, searchQuery);
         else chatView.openSession(summary);
-        finishSessionSwitch();
-    }
-    @Override public void onSwitchToBookmark(DrawerModels.BookmarkItem bm) {
-        if (bm == null || bm.sid().isEmpty()) return;
-        prepareSessionSwitch(); drawerCtrl.noteActiveSession(bm.sid());
-        SessionSummary target = new SessionSummary(bm.sid(), bm.title().isEmpty() ? "(无标题)" : bm.title(), bm.at(), 0L, false, 0, "");
-        drawer.setActiveSessionId(bm.sid()); composer.switchSession(bm.sid()); chatView.openSessionAtBookmark(target, bm);
         finishSessionSwitch();
     }
 
@@ -347,7 +337,6 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
     }
 
     @Override public void onAgentsUpdated() { chatView.refreshInteractiveBlocks(); }
-    @Override public void onBookmarksUpdated() { chatView.refreshFootersForBookmarks(); }
     @Override public void onJumpLanded(int blockIndex, String toastMsg) {
         if (blockIndex >= 0) chatView.scrollToBlockAndHighlight(blockIndex);
         if (toastMsg != null && !toastMsg.isEmpty()) toast(toastMsg);

@@ -170,7 +170,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private void refreshTexts() {
         headingView.setText(NativeTheme.t("后台与并行")); bgBlock.headerRow().setTitle(NativeTheme.t("后台运行"));
         bgOpenBtn.setText(NativeTheme.t("去系统设置")); bgAckBtn.setText(NativeTheme.t("已设置好，清除提示"));
-        parallelRow.setTitle(NativeTheme.t("最多同时跑几个会话"));parallelRow.setDescription(NativeTheme.t("不同会话可同时运行。同一会话按顺序处理，定时任务单独运行。"));
+        parallelRow.setTitle(NativeTheme.t("最多同时跑几个会话"));parallelRow.setDescription(NativeTheme.t("同一会话按顺序处理。完全访问和疯狂模式独占执行。"));
         parallelSeg.setOptions(new String[] { "1", "2", "3", "4" }, new String[] { "1", "2", "3", "4" }); parallelSaveBtn.setText(NativeTheme.t("保存"));
         execBlock.headerRow().setTitle(NativeTheme.t("执行方式"));
         execBlock.headerRow().setDescription(NativeTheme.t("开发工具通过系统加载器运行，Codex 直接使用官方安装文件。"));execSeg.setVisibility(GONE);

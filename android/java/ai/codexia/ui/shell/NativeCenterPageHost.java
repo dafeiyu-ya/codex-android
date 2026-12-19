@@ -23,7 +23,6 @@ import ai.codexia.ui.model.DrawerModels;
 import ai.codexia.ui.model.LiveStatusModels;
 import ai.codexia.ui.model.NativeStreamEvent;
 import ai.codexia.ui.model.SessionSummary;
-import ai.codexia.ui.pages.BookmarksPageView;
 import ai.codexia.ui.pages.CapsPageView;
 import ai.codexia.ui.pages.CenterPageHost;
 import ai.codexia.ui.pages.CenterPageView;
@@ -31,7 +30,6 @@ import ai.codexia.ui.pages.ChangelogPageView;
 import ai.codexia.ui.pages.ExtPageView;
 import ai.codexia.ui.pages.HelpPageView;
 import ai.codexia.ui.pages.ProjectsPageView;
-import ai.codexia.ui.pages.SchedPageView;
 import ai.codexia.ui.pages.SessionsPageView;
 import ai.codexia.ui.pages.UsagePageView;
 import ai.codexia.ui.theme.NativeTheme;
@@ -64,8 +62,8 @@ public final class NativeCenterPageHost implements CenterPageHost {
     }
 
     private static final Map<String, String> PAGE_TITLES = Map.of(
-        "sessions", "对话", "projects", "项目", "sched", "定时任务",
-        "bookmarks", "书签", "usage", "用量", "caps", "能力",
+        "sessions", "对话", "projects", "项目",
+        "usage", "用量", "caps", "能力",
         "ext", "扩展", "help", "帮助", "changelog", "更新日志"
     );
 
@@ -278,13 +276,11 @@ public final class NativeCenterPageHost implements CenterPageHost {
 
     private CenterPageView createPage(String page) {
         return switch (page) {
-            case "bookmarks" -> new BookmarksPageView(act, theme, this);
             case "caps" -> new CapsPageView(act, theme, this);
             case "help" -> new HelpPageView(act, theme, this);
             case "changelog" -> new ChangelogPageView(act, theme, this);
             case "sessions" -> new SessionsPageView(act, theme, this);
             case "projects" -> new ProjectsPageView(act, theme, this);
-            case "sched" -> new SchedPageView(act, theme, this);
             case "usage" -> new UsagePageView(act, theme, this);
             case "ext" -> new ExtPageView(act, theme, this);
             default -> null;
@@ -327,13 +323,6 @@ public final class NativeCenterPageHost implements CenterPageHost {
         coordHooks.onCloseSettingsIfOpen();
         close();
         controller.onSwitchToSession(new SessionSummary(sessionId, "", 0L, 0L, false, 0, ""), query == null ? "" : query);
-    }
-
-    @Override public void openBookmark(DrawerModels.BookmarkItem item) {
-        if (destroyed || item == null || item.sid().isEmpty()) return;
-        coordHooks.onCloseSettingsIfOpen();
-        close();
-        controller.onSwitchToBookmark(item);
     }
 
     @Override public void newChat(String projectId, String projectPath, String projectName) {

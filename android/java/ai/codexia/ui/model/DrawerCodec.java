@@ -56,29 +56,6 @@ public final class DrawerCodec {
         return new DrawerModels.TrashPage(out, MiniJson.numInt(root, "keepDays", 30));
     }
 
-    public static List<DrawerModels.BookmarkItem> parseBookmarks(String json) {
-        Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));
-        List<Object> raw = MiniJson.asArr(root.get("items"));
-        List<DrawerModels.BookmarkItem> out = new ArrayList<>(raw.size());
-        for (Object o : raw) {
-            Map<String, Object> m = MiniJson.asObj(o);
-            String id = MiniJson.str(m, "id", "");
-            if (id.isEmpty()) continue;
-            out.add(new DrawerModels.BookmarkItem(
-                id,
-                MiniJson.str(m, "sid", ""),
-                MiniJson.str(m, "title", ""),
-                MiniJson.str(m, "uuid", ""),
-                MiniJson.numLong(m, "off", -1L),
-                MiniJson.numInt(m, "para", 0),
-                MiniJson.str(m, "role", "assistant"),
-                MiniJson.str(m, "excerpt", ""),
-                MiniJson.numTimestampMs(m, "at", 0L)
-            ));
-        }
-        return Collections.unmodifiableList(out);
-    }
-
     /** 归并 /api/session/:id/agents 的 spawn/done/resume/msg/msg_ok/summary 联络簿记录。 */
     public static List<DrawerModels.AgentRecord> parseAgentsLedger(String json) {
         Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));

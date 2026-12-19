@@ -150,36 +150,6 @@ public final class DrawerLogic {
         return sessions;
     }
 
-    /** 在块列表里按书签 uuid+para 或摘录文本精准定位目标块下标（未找到返回 -1）。 */
-    public static int findBookmarkBlockIndex(List<UiBlock> blocks, String uuid, int para, String excerpt) {
-        if (blocks == null || blocks.isEmpty()) return -1;
-        if (uuid != null && !uuid.isEmpty()) {
-            String uId = "u:" + uuid;
-            String aId = "a:" + uuid;
-            List<Integer> bodyIdx = new ArrayList<>();
-            int firstMsgIdx = -1;
-            for (int i = 0; i < blocks.size(); i++) {
-                UiBlock b = blocks.get(i);
-                if (uId.equals(b.msgId()) || aId.equals(b.msgId())) {
-                    if (firstMsgIdx < 0) firstMsgIdx = i;
-                    if (!(b instanceof MsgHeaderBlock) && !(b instanceof MsgFooterBlock)) {
-                        bodyIdx.add(i);
-                    }
-                }
-            }
-            if (!bodyIdx.isEmpty()) {
-                int clamped = Math.max(0, Math.min(bodyIdx.size() - 1, para));
-                return bodyIdx.get(clamped);
-            }
-            if (firstMsgIdx >= 0) return firstMsgIdx;
-        }
-        if (excerpt != null && !excerpt.trim().isEmpty()) {
-            String trimmed = excerpt.trim();
-            return findSearchHitBlockIndex(blocks, trimmed.substring(0, Math.min(36, trimmed.length())));
-        }
-        return -1;
-    }
-
     /** 在块列表里从新往旧搜索匹配关键词的块下标（空白归一化、不区分大小写，未找到返回 -1）。 */
     public static int findSearchHitBlockIndex(List<UiBlock> blocks, String query) {
         if (blocks == null || blocks.isEmpty() || query == null) return -1;
@@ -202,42 +172,6 @@ public final class DrawerLogic {
             return msgId.substring(2);
         }
         return "";
-    }
-
-    /** #8：统计当前块之后同角色、同正文前缀的消息页脚数，用于实时消息认领传给后端的 nth 参数。 */
-    public static int countLaterBookmarkMatches(List<UiBlock> blocks, String clickedBlockId, String targetRole, String bodyText) {
-        return countLaterBookmarkMatches(blocks, clickedBlockId, targetRole, bodyText, "");
-    }
-
-    /** #8 / R2-A02：仅跳过当前仍在运行中的 live:&lt;activeRunId&gt;: 用户未落盘块，其余已落盘 live:rN 与 u:/a: 块均计入 nth。 */
-    public static int countLaterBookmarkMatches(
-        List<UiBlock> blocks, String clickedBlockId, String targetRole, String bodyText, String activeRunId
-    ) {
-        if (blocks == null || blocks.isEmpty() || clickedBlockId == null || clickedBlockId.isEmpty()) return 0;
-        String want = bodyText == null ? "" : bodyText.trim();
-        if (want.length() > 200) want = want.substring(0, 200);
-        if (want.isEmpty()) return 0;
-        String role = targetRole == null ? "" : targetRole;
-        String activeLiveUserPrefix = (activeRunId != null && !activeRunId.isEmpty()) ? ("live:" + activeRunId + ":") : "";
-        int start = -1;
-        for (int i = 0; i < blocks.size(); i++) {
-            if (clickedBlockId.equals(blocks.get(i).blockId())) {
-                start = i;
-                break;
-            }
-        }
-        if (start < 0) return 0;
-        int count = 0;
-        for (int i = start + 1; i < blocks.size(); i++) {
-            if (blocks.get(i) instanceof MsgFooterBlock fb && role.equals(fb.role())) {
-                if (!activeLiveUserPrefix.isEmpty() && "user".equals(fb.role()) && fb.msgId().startsWith(activeLiveUserPrefix)) {
-                    continue;
-                }
-                String txt = fb.copyText() == null ? "" : fb.copyText().trim();
-                if (txt.startsWith(want)) count++;
-            }
-        }
-        return count;
     }
 
     public enum BootAction { OPEN_SESSION, OPEN_NEW_CHAT, NO_OP }

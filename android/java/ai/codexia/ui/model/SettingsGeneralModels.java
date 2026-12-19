@@ -20,7 +20,7 @@ public final class SettingsGeneralModels {
     public static final long FONT_MAX_BYTES = 40L * 1024L * 1024L;
     public static final String DEFAULT_ACCENT_HEX = "#4285f4";
     public static final List<String> TOPBAR_DEFAULT_ORDER = UiPrefsCodec.DEFAULT_TOPBAR_ORDER;
-    public static final List<String> MSG_ACTS_USER = List.of("copy", "select", "resend", "mark", "del"), MSG_ACTS_BOT = List.of("copy", "select", "share", "mark", "del");
+    public static final List<String> MSG_ACTS_USER = List.of("copy", "select", "resend", "del"), MSG_ACTS_BOT = List.of("copy", "select", "share", "del");
     private static final Pattern AVATAR_DATA_URL_RE = Pattern.compile("^data:image/(?:png|jpe?g|gif|webp|avif|bmp);base64,[A-Za-z0-9+/]++={0,2}$", Pattern.CASE_INSENSITIVE);
     private static final Pattern FONT_ID_RE = Pattern.compile("^[0-9a-f]{12}$"), HEX6_RE = Pattern.compile("^#?([0-9a-fA-F]{6})$"), HEX8_RE = Pattern.compile("^#[0-9a-fA-F]{2}([0-9a-fA-F]{6})$");
     private static final Set<String> VALID_FONT_EXTS = Set.of("ttf", "otf", "woff", "woff2");

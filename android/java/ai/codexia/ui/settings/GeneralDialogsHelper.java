@@ -250,8 +250,8 @@ public final class GeneralDialogsHelper {
             bg.setStroke(t.borderPx(1f), shown ? t.border : t.tokens.borderSubtle);
             chip.setBackground(bg);
             ImageView iv = new ImageView(ctx); iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            String ic = switch (act) { case "copy" -> "ic_copy"; case "select" -> "ic_text_select"; case "resend" -> "ic_resend"; case "mark" -> "ic_bookmark"; case "del" -> "ic_trash"; case "share" -> "ic_share"; default -> "ic_check"; };
-            String lb = switch (act) { case "copy" -> "复制"; case "select" -> "选择文字"; case "resend" -> "重发"; case "mark" -> "书签"; case "del" -> "删除"; case "share" -> "转发"; default -> act; };
+            String ic = switch (act) { case "copy" -> "ic_copy"; case "select" -> "ic_text_select"; case "resend" -> "ic_resend"; case "del" -> "ic_trash"; case "share" -> "ic_share"; default -> "ic_check"; };
+            String lb = switch (act) { case "copy" -> "复制"; case "select" -> "选择文字"; case "resend" -> "重发"; case "del" -> "删除"; case "share" -> "转发"; default -> act; };
             ThemeIcons.applyTo(iv, ic, shown ? t.fgSub : t.fgMuted); chip.addView(iv, llp(t.dp(15), t.dp(15), 0, 0, t.dp(5), 0));
             TextView lbl = tv(ctx, t, 12.5f, false, shown ? t.fg : t.fgMuted); lbl.setText(NativeTheme.t(lb));
             lbl.setPaintFlags(shown ? (lbl.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG) : (lbl.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG));

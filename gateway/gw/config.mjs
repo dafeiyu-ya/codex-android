@@ -34,7 +34,7 @@ export const LIVE = process.env.CCAPP_TEST !== "1";
 
 // ── 工具函数 ──────────────────────────────────────────────────────────
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// 日志时间带日期、用设备本地时区（sched.mjs 启动时按 persist.sys.timezone 设 TZ）：只有时分秒的话，
+// 日志时间带日期、用设备本地时区：只有时分秒的话，
 // 诊断包跨天/跨时区就分不清先后（FIND-047）。本地时间比 ISO 的 UTC 更贴近用户看到的时刻。
 const pad2 = (n) => String(n).padStart(2, "0");
 export const logTime = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };

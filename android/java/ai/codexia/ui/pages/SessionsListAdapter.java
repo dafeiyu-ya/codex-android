@@ -304,7 +304,7 @@ final class SessionsListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     private static final class SessionVH extends RecyclerView.ViewHolder {
         final LinearLayout contentRow, projBox; final View projDot;
-        final FrameLayout checkBox; final ImageView checkIv, pinIv, schedIv, moreBtn;
+        final FrameLayout checkBox; final ImageView checkIv, pinIv, moreBtn;
         final TextView titleTv, snipTv, timeTv, sizeTv, projTv; final PageShellKit.StatusPill badgePill;
         final GradientDrawable rowBg = new GradientDrawable(), checkBg = new GradientDrawable(), sizeBg = new GradientDrawable(), dotBg = new GradientDrawable();
 
@@ -322,7 +322,6 @@ final class SessionsListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             contentRow.addView(main, new LinearLayout.LayoutParams(0, WC, 1f));
             LinearLayout titleRow = hBox(c);
             pinIv = iv(c); titleRow.addView(pinIv, llp(t.dp(13), t.dp(13), 0, 0, t.dp(4), 0));
-            schedIv = iv(c); titleRow.addView(schedIv, llp(t.dp(13), t.dp(13), 0, 0, t.dp(4), 0));
             titleTv = tv(c, t, 14.5f, false, t.fg); titleTv.setSingleLine(true); titleTv.setEllipsize(TextUtils.TruncateAt.END);
             titleRow.addView(titleTv, new LinearLayout.LayoutParams(0, WC, 1f)); main.addView(titleRow, new LinearLayout.LayoutParams(MP, WC));
             snipTv = tv(c, t, 12.5f, false, t.fgSub); snipTv.setMaxLines(2); snipTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -354,7 +353,6 @@ final class SessionsListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             } else checkBox.setVisibility(View.GONE);
             boolean pinned = s.pinned() > 0L; pinIv.setVisibility(pinned ? View.VISIBLE : View.GONE);
             if (pinned) ThemeIcons.applyTo(pinIv, "ic_pin", rules.pinActiveColor(t.tokens, r.active() && !picked));
-            schedIv.setVisibility(r.scheduled() ? View.VISIBLE : View.GONE); if (r.scheduled()) ThemeIcons.applyTo(schedIv, "ic_tool_clock", rs.mutedColor());
             styleTv(titleTv, t, 14.5f, r.active(), rs.titleColor());
             titleTv.setText(highlightQuery(s.title(), r.query(), t));
             if (!r.snippet().isEmpty()) {

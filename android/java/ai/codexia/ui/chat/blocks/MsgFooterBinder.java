@@ -27,8 +27,8 @@ import java.util.Objects;
 
 /**
  * 消息底栏独立绑定器（1:1 对齐 Web .msg-acts 4 键栏）：
- * - 用户气泡（右对齐）：[复制, 重发, 书签, 删除]
- * - 助手回复（左对齐）：[复制, 转发, 书签, 删除]
+ * - 用户气泡（右对齐）：[复制, 重发, 删除]
+ * - 助手回复（左对齐）：[复制, 转发, 删除]
  */
 public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, LinearLayout> {
     private static final long COPY_RESET_DELAY_MS = 1400L;
@@ -54,9 +54,7 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         boolean showCopy;
         boolean showSelect;
         boolean showSec;
-        boolean canBookmark;
         boolean canDelete;
-        boolean bookmarked;
         boolean copyFeedbackActive;
 
         final Runnable resetCopyIcon = () -> {
@@ -87,11 +85,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
                 actionSink.onBlockAction(action, block.blockId(), buildPayload(block));
             }
         };
-        final View.OnClickListener bookmarkClick = v -> {
-            if (actionSink != null && block != null) {
-                actionSink.onBlockAction("toggle_bookmark", block.blockId(), buildPayload(block));
-            }
-        };
         final View.OnClickListener deleteClick = v -> {
             if (actionSink != null && block != null) {
                 actionSink.onBlockAction("delete_msg", block.blockId(), buildPayload(block));
@@ -113,7 +106,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         boolean showCopy,
         boolean showSelect,
         boolean showSecondary,
-        boolean canBookmark,
         boolean canDelete
     ) {}
 
@@ -122,17 +114,16 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
     }
 
     public static FooterActions resolveFooterActions(MsgFooterBlock fb, int hideMask) {
-        if (fb == null) return new FooterActions(false, false, false, false, false, false);
+        if (fb == null) return new FooterActions(false, false, false, false, false);
         boolean isUser = "user".equals(fb.role());
         boolean isSystem = "system".equals(fb.role());
         boolean hasCopy = !fb.copyText().isEmpty();
         boolean canDelete = !fb.streaming() && !isSystem && (hideMask & BlockHostCallbacks.HIDE_DEL) == 0;
-        boolean canBookmark = hasCopy && !isSystem && (hideMask & BlockHostCallbacks.HIDE_MARK) == 0;
         boolean showCopy = hasCopy && (hideMask & BlockHostCallbacks.HIDE_COPY) == 0;
         boolean showSelect = hasCopy && (hideMask & BlockHostCallbacks.HIDE_SELECT) == 0;
         boolean showSec = hasCopy && (hideMask & (isUser ? BlockHostCallbacks.HIDE_RESEND : BlockHostCallbacks.HIDE_SHARE)) == 0;
-        boolean visible = showCopy || showSelect || showSec || canBookmark || canDelete || !fb.meta().isEmpty();
-        return new FooterActions(visible, showCopy, showSelect, showSec, canBookmark, canDelete);
+        boolean visible = showCopy || showSelect || showSec || canDelete || !fb.meta().isEmpty();
+        return new FooterActions(visible, showCopy, showSelect, showSec, canDelete);
     }
 
     private NativeTheme theme;
@@ -163,9 +154,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         ImageView secBtn = makeIconBtn(ctx, NativeTheme.t("转发"));
         row.addView(secBtn, iconLp(2));
 
-        ImageView markBtn = makeIconBtn(ctx, NativeTheme.t("书签"));
-        row.addView(markBtn, iconLp(2));
-
         ImageView delBtn = makeIconBtn(ctx, NativeTheme.t("删除"));
         row.addView(delBtn, iconLp(2));
 
@@ -179,7 +167,7 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         mlp.setMarginStart(theme.dp(6));
         row.addView(meta, mlp);
 
-        getOrInitState(row, copyBtn, selectBtn, secBtn, markBtn, delBtn);
+        getOrInitState(row, copyBtn, selectBtn, secBtn, delBtn);
         return row;
     }
 
@@ -209,10 +197,9 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         ImageView copyBtn = (ImageView) row.getChildAt(0);
         ImageView selectBtn = (ImageView) row.getChildAt(1);
         ImageView secBtn = (ImageView) row.getChildAt(2);
-        ImageView markBtn = (ImageView) row.getChildAt(3);
-        ImageView delBtn = (ImageView) row.getChildAt(4);
-        TextView meta = (TextView) row.getChildAt(5);
-        StyleState state = getOrInitState(row, copyBtn, selectBtn, secBtn, markBtn, delBtn);
+        ImageView delBtn = (ImageView) row.getChildAt(3);
+        TextView meta = (TextView) row.getChildAt(4);
+        StyleState state = getOrInitState(row, copyBtn, selectBtn, secBtn, delBtn);
 
         state.callbacks = ctx.callbacks();
         state.actionSink = ctx.actionSink();
@@ -231,7 +218,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         boolean showCopy = actions.showCopy();
         boolean showSelect = actions.showSelect();
         boolean showSec = actions.showSecondary();
-        boolean showMark = actions.canBookmark();
         boolean showDel = actions.canDelete();
         String nextMeta = block.meta();
         if (!actions.visible()) {
@@ -258,7 +244,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
             state.collapsed = false;
         }
 
-        boolean marked = ctx.callbacks() != null && ctx.callbacks().isMessageBookmarked(block.msgId());
         boolean themeChanged = state.theme != theme
             || Float.compare(state.fontScale, theme.fontScale) != 0
             || state.useSerif != theme.useSerif
@@ -291,11 +276,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         if (themeChanged || colorChanged || roleChanged) {
             ThemeIcons.applyTo(secBtn, isUser ? "ic_resend" : "ic_share", theme.tokens.fg3Decor);
             secBtn.setContentDescription(NativeTheme.t(isUser ? "重发" : "转发"));
-        }
-        if (themeChanged || colorChanged || !state.initialized || state.bookmarked != marked) {
-            ThemeIcons.applyTo(markBtn, marked ? "ic_bookmark_filled" : "ic_bookmark",
-                marked ? theme.tokens.accent : theme.tokens.fg3Decor);
-            state.bookmarked = marked;
         }
         if (themeChanged || colorChanged || !state.initialized || resetFromFeedback) {
             ThemeIcons.applyTo(copyBtn, "ic_copy", theme.tokens.fg3Decor);
@@ -330,10 +310,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
             state.showSec = showSec;
             secBtn.setVisibility(showSec ? View.VISIBLE : View.GONE);
         }
-        if (!state.initialized || state.canBookmark != showMark) {
-            state.canBookmark = showMark;
-            markBtn.setVisibility(showMark ? View.VISIBLE : View.GONE);
-        }
         if (!state.initialized || state.canDelete != showDel) {
             state.canDelete = showDel;
             delBtn.setVisibility(showDel ? View.VISIBLE : View.GONE);
@@ -357,7 +333,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         ImageView copyBtn,
         ImageView selectBtn,
         ImageView secBtn,
-        ImageView markBtn,
         ImageView delBtn
     ) {
         Object tag = row.getTag();
@@ -367,7 +342,6 @@ public final class MsgFooterBinder implements BlockBinder<MsgFooterBlock, Linear
         copyBtn.setOnClickListener(s.copyClick);
         selectBtn.setOnClickListener(s.selectClick);
         secBtn.setOnClickListener(s.secondaryClick);
-        markBtn.setOnClickListener(s.bookmarkClick);
         delBtn.setOnClickListener(s.deleteClick);
         row.setTag(s);
         return s;

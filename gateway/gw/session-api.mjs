@@ -61,16 +61,16 @@ export async function routeSessionApi(req,res,u,p){
     const draft=u.searchParams.get('draft');
     const selected=!sid&&['fullAccess','insane'].includes(draft)?draft:currentMode(s,project);
     const active=[...RUNS.values()].find(x=>x.sessionId===sid);
-    const labels={plan:'安全模式 · 项目分析',planOnce:'计划',review:'审查',fullAccess:'完全访问',insane:'疯狂模式',dontAsk:'定时对话'};
+    const labels={plan:'安全模式 · 项目分析',planOnce:'计划',review:'审查',fullAccess:'完全访问',insane:'疯狂模式',dontAsk:'历史对话'};
     const actual=active?(labels[active.execution]||'等待授权或准备中'):(labels[s?.lastExecution]||'暂无记录');
     const source=active?active.deviceSource:s?.lastDeviceSource;
     const dev=await hostRequest('priv_status');
-    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n设备通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 管理Shizuku / Root 和项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式额外提供所选来源的 Android 命令，修改设置需确认。`;
+    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n特权命令通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 选择执行身份或管理项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式下，特权命令以选定的 Shizuku 或 Root 身份执行。普通开发命令仍使用应用身份。`;
     return ok({ok:true,text});
   }
   if(get && p==='/api/capabilities'){
     const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
-    const tools=settings.safeMode?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines']:['Edit','Bash',...(mode==='insane'?['android_exec','pocket_device_settings']:[])];
+    const tools=settings.safeMode?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines']:['Edit','Bash',...(mode==='insane'?['android_exec']:[])];
     if(!settings.safeMode){
       const device=await hostRequest('dev_status');
       if(device.on&&Array.isArray(device.tools))for(const t of device.tools)if(t.enabled)tools.push(t.name);

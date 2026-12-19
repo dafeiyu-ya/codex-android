@@ -116,7 +116,6 @@ public final class SessionsPageLogic {
             case "live" -> live != null && live.isLive(s.id());
             case "pin" -> s.pinned() > 0L;
             case "none" -> findProjectForCwd(projects, s.cwd()) == null;
-            case "sched" -> schedSids != null && schedSids.contains(s.id());
             default -> true;
         };
     }
@@ -129,7 +128,6 @@ public final class SessionsPageLogic {
             cand.add(new ChipOption("none", "不在项目里", false));
             for (ProjectRef p : projects) if (p != null && !p.id().isEmpty()) cand.add(new ChipOption("p:" + p.id(), p.name(), true));
         }
-        cand.add(new ChipOption("sched", "定时任务", false));
         List<ChipOption> vis = new ArrayList<>(); String eff = "all";
         for (ChipOption c : cand) {
             boolean keep = "all".equals(c.id());

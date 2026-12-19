@@ -33,8 +33,6 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
         default void onSessionMenuClicked(View anchor, SessionSummary summary) { onSessionMenuClicked(summary); }
         void onRestoreTrash(String id);
         void onPurgeTrash(String id);
-        void onBookmarkClicked(DrawerModels.BookmarkItem item);
-        void onDeleteBookmark(String id);
         void onLoadMoreClicked();
     }
 
@@ -103,20 +101,6 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
         }
     }
 
-    static final class BookmarkVH extends RecyclerView.ViewHolder {
-        final TextView excerpt, sub;
-        final ImageView delBtn;
-        final GradientDrawable cardBg = new GradientDrawable();
-        NativeTheme lastTheme;
-
-        BookmarkVH(View r, TextView excerpt, TextView sub, ImageView delBtn) {
-            super(r);
-            this.excerpt = excerpt;
-            this.sub = sub;
-            this.delBtn = delBtn;
-            r.setBackground(cardBg);
-        }
-    }
 
     static final class TextVH extends RecyclerView.ViewHolder {
         final TextView tv;
@@ -131,7 +115,7 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
         HeaderVH(View v) { super(v); }
     }
 
-    private static final int VT_HEADER = 0, VT_GROUP = 1, VT_SESSION = 2, VT_TRASH = 3, VT_BM_GROUP = 4, VT_BM_ROW = 5, VT_FOOTER = 6;
+    private static final int VT_HEADER = 0, VT_GROUP = 1, VT_SESSION = 2, VT_TRASH = 3, VT_FOOTER = 6;
     private static final String PAYLOAD_ACTIVE = "active";
 
     private static final DiffUtil.ItemCallback<DrawerRow> DIFF = new DiffUtil.ItemCallback<>() {
@@ -200,8 +184,6 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
         if (row instanceof DrawerRow.GroupHeader) return VT_GROUP;
         if (row instanceof DrawerRow.SessionRow) return VT_SESSION;
         if (row instanceof DrawerRow.TrashRow) return VT_TRASH;
-        if (row instanceof DrawerRow.BookmarkGroup) return VT_BM_GROUP;
-        if (row instanceof DrawerRow.BookmarkRow) return VT_BM_ROW;
         return VT_FOOTER;
     }
 
@@ -217,8 +199,6 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
             case VT_GROUP -> rowBinder.createGroupHolder(c, theme);
             case VT_SESSION -> rowBinder.createSessionHolder(c, theme);
             case VT_TRASH -> rowBinder.createTrashHolder(c, theme);
-            case VT_BM_GROUP -> rowBinder.createBmGroupHolder(c, theme);
-            case VT_BM_ROW -> rowBinder.createBmRowHolder(c, theme);
             default -> rowBinder.createFooterHolder(c, theme);
         };
     }
@@ -233,10 +213,6 @@ final class DrawerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHold
             rowBinder.bindSession(h, s, isRowActive(s), theme, listener);
         } else if (row instanceof DrawerRow.TrashRow t && holder instanceof TrashVH h) {
             rowBinder.bindTrash(h, t, theme, listener);
-        } else if (row instanceof DrawerRow.BookmarkGroup bg && holder instanceof TextVH h) {
-            rowBinder.bindBmGroup(h, bg, theme);
-        } else if (row instanceof DrawerRow.BookmarkRow bm && holder instanceof BookmarkVH h) {
-            rowBinder.bindBookmark(h, bm, theme, listener);
         } else if (row instanceof DrawerRow.FooterRow f && holder instanceof TextVH h) {
             rowBinder.bindFooter(h, f, theme, listener);
         }

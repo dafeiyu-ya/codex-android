@@ -21,7 +21,7 @@ import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
 const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
 const exclusive=m=>m==='fullAccess'||m==='insane';
-const queuedMode=q=>q.taskId?'dontAsk':q.reviewOnly?'review':q.planOnly||SETTINGS.safeMode?'plan':currentMode(getSession(q.sessionId));
+const queuedMode=q=>q.reviewOnly?'review':q.planOnly||SETTINGS.safeMode?'plan':currentMode(getSession(q.sessionId));
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
 function steer(r,text,key){
   const ticket=crypto.randomUUID();
@@ -63,12 +63,12 @@ function begin(){
   if(!identity.ready||!identity.loggedIn)return;
   while(RUNS.size<parallelLimit()){
     const active=[...RUNS.values()];
-    if(active.some(r=>r.taskId||exclusive(r.permMode)))return;
-    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!q.taskId&&!exclusive(queuedMode(q))))&&!active.some(r=>r.sessionId===q.sessionId));
+    if(active.some(r=>exclusive(r.permMode)))return;
+    const idx=pending.findIndex(q=>!q.held&&(!active.length||(!exclusive(queuedMode(q))))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
-    if(!r.taskId && (r.permissionKey!==permissionKey(s))){
+    if(r.permissionKey!==permissionKey(s)){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
     Object.assign(r,{permMode:queuedMode(r),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
@@ -85,7 +85,7 @@ function begin(){
     }
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
-    command({op:'turn',reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,scheduled:!!r.taskId,sid:s.id,
+    command({op:'turn',reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
       cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
@@ -120,7 +120,7 @@ function end(r,m){
   emit(r,{type:'run_end',outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,aborted:!!m.aborted,failed:!!m.error,durationMs});
   if(process.env.POCKET_NATIVE&&!m.aborted)command({op:'taskEnded'});
   if(m.aborted||m.error)for(const q of pending)if(q.sessionId===r.sessionId)q.held=true;
-  if(m.disconnected&&!r.taskId)interrupted.push({id:r.id,sessionId:r.sessionId,at:r.startedAt,text:r.text,cause:'Codex 已断开',unstarted:!s?.threadId});
+  if(m.disconnected)interrupted.push({id:r.id,sessionId:r.sessionId,at:r.startedAt,text:r.text,cause:'Codex 已断开',unstarted:!s?.threadId});
   checkpoint(pending);
   state();publish({type:'sessions_changed',op:'update',ids:[r.sessionId]});begin();
 }
@@ -166,7 +166,7 @@ export function onHost(m){
     accumulate(r,s,m);
     if(r.usage){emit(r,{type:'usage',contextTokens:r.context,contextWindow:r.window});emit(r,{type:'run_tokens',out:r.usage.outputTokens});}return;
   }
-  if(m.op==='question'&&Array.isArray(m.questions)&&m.questions.length&&!r.taskId){
+  if(m.op==='question'&&Array.isArray(m.questions)&&m.questions.length){
     if(r.perms.some(q=>q.id===m.token))return;
     const q={id:m.token,tool:'AskUserQuestion',input:{questions:m.questions},reason:'Codex 等待回答',at:Date.now()};
     r.perms.push(q);flushPend(r);emit(r,{type:'perm_request',...q});state();
@@ -241,7 +241,7 @@ export async function routeQueue(req,res,u,p){
   }
   if(p==='/api/perm/answer'){
     const r=RUNS.get(b.runId),q=r?.perms.find(v=>v.id===b.id);
-    if(!q||q.sending||r.taskId||!identity.loggedIn)return sendJson(res,409,{error:'问题已处理或已失效'});
+    if(!q||q.sending||!identity.loggedIn)return sendJson(res,409,{error:'问题已处理或已失效'});
     if(b.always||b.mode||!['allow','deny'].includes(b.behavior))return sendJson(res,400,{error:'不支持永久授权'});
     const answers=Object.create(null);
     if(b.behavior==='allow'){
@@ -311,7 +311,7 @@ export async function routeQueue(req,res,u,p){
   }
   if(['inject','interrupt'].includes(b.mode)){
     const active=[...RUNS.values()].find(r=>r.sessionId===sid);
-    if(!active||active.taskId||active.reviewOnly||active.planOnly||active.permissionKey!==permissionKey(s)||attachments.length||active.perms.length)return sendJson(res,409,{error:'当前轮不支持这条插话，请使用普通发送'});
+    if(!active||active.reviewOnly||active.planOnly||active.permissionKey!==permissionKey(s)||attachments.length||active.perms.length)return sendJson(res,409,{error:'当前轮不支持这条插话，请使用普通发送'});
     const accepted=await steer(active,text,b.idem);
     if(!accepted)return sendJson(res,409,{error:'未获 Codex 插话确认，未自动重发'});
     return sendJson(res,200,{id:active.id,sessionId:sid,started:true,injected:true});
@@ -329,31 +329,9 @@ export async function routeQueue(req,res,u,p){
   pending.push({id,sessionId:sid,attachments,planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
-  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||(planOnly||reviewOnly||SETTINGS.safeMode))&&![...RUNS.values()].some(r=>r.sessionId===sid||r.taskId||exclusive(r.permMode)),injected:false};
+  const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||(planOnly||reviewOnly||SETTINGS.safeMode))&&![...RUNS.values()].some(r=>r.sessionId===sid||exclusive(r.permMode)),injected:false};
   if(b.idem){idem.set(b.idem,result);if(idem.size>400)idem.delete(idem.keys().next().value);}
   sendJson(res,200,result);state();begin();
 }
-
-// This lane can only be entered by the scheduler after its per-account opt-in and disk claim.
-export function launchScheduled(task) {
-  if(!identity.loggedIn || !identity.ready || RUNS.size || pending.length)return null;
-  const proj=task.projectId && projectById(task.projectId);
-  if(task.projectId&&!proj)return null;
-  const cwd=proj?.path || CFG.workspace;
-  if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return null;
-  let s=task.session==='same'&&task.lastSid?getSession(task.lastSid):null;
-  if(task.session==='same'&&task.lastSid && (!s||s.deleted||s.devThread||s.cwd!==cwd))return null;
-  if(!s){
-    s={id:crypto.randomUUID(),title:task.name,mtime:Date.now(),pinned:0,cwd,turns:[],model:task.model||'',effort:task.effort||''};
-    if(!persist(s))return null;
-  }
-  const id=crypto.randomUUID();
-  const prev=task.carryLast&&task.session!=='same'?getSession(task.lastSid):null;
-  const context=prev&&!prev.deleted&&prev.cwd===cwd?prev.turns?.at(-1)?.answer||'':'';
-  const prompt=context?task.prompt+'\n\n上次执行结果（仅作参考）：\n'+context.slice(0,Math.max(0,11900-task.prompt.length)):task.prompt;
-  pending.push({id,sessionId:s.id,cid:'schedule',taskId:task.id,text:prompt,at:Date.now(),held:false});
-  begin();return {id,sid:s.id};
-}
-export function interruptScheduled(id){if(RUNS.get(id)?.taskId)command({op:'stop',id});}
 
 export const QUEUE=pending;export const sidForItem=it=>it.sessionId;export const queueBusy=()=>pending.length>0||RUNS.size>0;

@@ -54,40 +54,12 @@ public final class ProjectModels {
     public record MemoryContent(String file, String name, boolean isIndex, long size, long mtime, String text) {
         public MemoryContent { file = UiBlock.safe(file); name = UiBlock.safe(name); size = Math.max(0L, size); mtime = Math.max(0L, mtime); text = UiBlock.safe(text); }
     }
-    public record SchedFreq(String kind, String time, List<Integer> days, String day, int hours, String from, String to, String date, String cron) {
-        public static final SchedFreq EMPTY = new SchedFreq("", "09:00", List.of(), "", 2, "00:00", "23:59", "", "");
-        public SchedFreq {
-            kind = UiBlock.safe(kind); time = time == null || time.isEmpty() ? "09:00" : time;
-            days = days == null ? List.of() : List.copyOf(days); day = UiBlock.safe(day); hours = hours <= 0 ? 2 : hours;
-            from = from == null || from.isEmpty() ? "00:00" : from; to = to == null || to.isEmpty() ? "23:59" : to;
-            date = UiBlock.safe(date); cron = UiBlock.safe(cron);
-        }
-    }
-    public record SchedTaskBrief(String id, String name, String projectId, boolean on, SchedFreq freq, long nextAt, int runs) {
-        public SchedTaskBrief {
-            id = UiBlock.safe(id); name = UiBlock.safe(name); projectId = UiBlock.safe(projectId);
-            freq = freq == null ? SchedFreq.EMPTY : freq; nextAt = Math.max(0L, nextAt); runs = Math.max(0, runs);
-        }
-    }
-    public record SchedBriefData(List<SchedTaskBrief> tasks, Set<String> sids) {
-        public static final SchedBriefData EMPTY = new SchedBriefData(List.of(), Set.of());
-        public SchedBriefData {
-            tasks = tasks == null ? List.of() : List.copyOf(tasks);
-            sids = sids == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(sids));
-        }
-        public List<SchedTaskBrief> tasksForProject(String projectId) {
-            if (projectId == null || projectId.isEmpty() || tasks.isEmpty()) return List.of();
-            List<SchedTaskBrief> out = new ArrayList<>();
-            for (SchedTaskBrief t : tasks) if (projectId.equals(t.projectId())) out.add(t);
-            return out;
-        }
-    }
     public record ProjectDetail(ProjectSummary project, List<ProjectSession> sessions, List<ProjectFile> files,
-            List<String> mcpServers, String mcpFile, List<MemoryEntry> memory, List<SchedTaskBrief> schedTasks) {
+            List<String> mcpServers, String mcpFile, List<MemoryEntry> memory) {
         public ProjectDetail {
             sessions = sessions == null ? List.of() : List.copyOf(sessions); files = files == null ? List.of() : List.copyOf(files);
             mcpServers = mcpServers == null ? List.of() : List.copyOf(mcpServers); mcpFile = UiBlock.safe(mcpFile);
-            memory = memory == null ? List.of() : List.copyOf(memory); schedTasks = schedTasks == null ? List.of() : List.copyOf(schedTasks);
+            memory = memory == null ? List.of() : List.copyOf(memory);
         }
         public int memoryCount() { return memory.size(); }
         public boolean hasMcpFile() {
@@ -95,8 +67,7 @@ public final class ProjectModels {
             for (ProjectFile f : files) if (!f.dir() && ".mcp.json".equals(f.name())) return true;
             return false;
         }
-        public ProjectDetail withProject(ProjectSummary next) { return new ProjectDetail(next, sessions, files, mcpServers, mcpFile, memory, schedTasks); }
-        public ProjectDetail withSchedTasks(List<SchedTaskBrief> next) { return new ProjectDetail(project, sessions, files, mcpServers, mcpFile, memory, next); }
+        public ProjectDetail withProject(ProjectSummary next) { return new ProjectDetail(next, sessions, files, mcpServers, mcpFile, memory); }
     }
     public record ProjectInstr(String text, String path, boolean exists, String error) {
         public ProjectInstr { text = UiBlock.safe(text); path = UiBlock.safe(path); error = UiBlock.safe(error); }
@@ -162,7 +133,7 @@ public final class ProjectModels {
         }
         List<String> mcp = new ArrayList<>();
         for (Object o : MiniJson.asArr(root.get("mcp"))) if (o instanceof String s && !s.isEmpty()) mcp.add(s);
-        return new ProjectDetail(proj, sessions, files, mcp, joinPath(proj.path(), ".mcp.json"), parseMemoryEntries(root.get("memory")), List.of());
+        return new ProjectDetail(proj, sessions, files, mcp, joinPath(proj.path(), ".mcp.json"), parseMemoryEntries(root.get("memory")));
     }
     public static ProjectInstr parseProjectInstr(String json, String projectPath) {
         Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));
@@ -193,27 +164,6 @@ public final class ProjectModels {
         for (Object o : MiniJson.asArr(m.get("effortLevels"))) if (o instanceof String s && !s.isEmpty()) effs.add(s);
         return new ProviderModelsOption(MiniJson.str(m, "provider", ""), MiniJson.str(m, "listProvider", ""),
             MiniJson.str(m, "globalProvider", ""), provs, models, effs);
-    }
-    public static SchedBriefData parseSchedBrief(String json) {
-        Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));
-        List<SchedTaskBrief> tasks = new ArrayList<>();
-        for (Object o : MiniJson.asArr(root.get("tasks"))) {
-            Map<String, Object> tm = MiniJson.asObj(o); String id = MiniJson.str(tm, "id", "");
-            if (id.isEmpty()) continue;
-            Map<String, Object> fm = MiniJson.asObj(tm.get("freq"));
-            List<Integer> days = new ArrayList<>();
-            for (Object d : MiniJson.asArr(fm.get("days"))) if (d instanceof Number n) days.add(n.intValue());
-            Object rawDay = fm.get("day");
-            String day = rawDay instanceof String s ? s : (rawDay instanceof Number n ? String.valueOf(n.intValue()) : "");
-            SchedFreq freq = new SchedFreq(MiniJson.str(fm, "kind", ""), MiniJson.str(fm, "time", "09:00"), days, day,
-                MiniJson.numInt(fm, "hours", 2), MiniJson.str(fm, "from", "00:00"), MiniJson.str(fm, "to", "23:59"),
-                MiniJson.str(fm, "date", ""), MiniJson.str(fm, "cron", ""));
-            tasks.add(new SchedTaskBrief(id, MiniJson.str(tm, "name", ""), MiniJson.str(tm, "projectId", ""),
-                MiniJson.bool(tm, "on", false), freq, MiniJson.numTimestampMs(tm, "nextAt", 0L), MiniJson.numInt(tm, "runs", 0)));
-        }
-        Set<String> sids = new LinkedHashSet<>();
-        for (Object o : MiniJson.asArr(root.get("sids"))) if (o instanceof String s && !s.isEmpty()) sids.add(s);
-        return new SchedBriefData(tasks, sids);
     }
     public static CreateProjectData parseCreateProject(String json) {
         Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));

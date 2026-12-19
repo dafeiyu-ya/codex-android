@@ -116,10 +116,6 @@ public final class StreamEventCodec {
                 MiniJson.str(m, "effort", ""),
                 MiniJson.str(m, "provider", "")
             );
-            case "bookmarks_changed" -> new NativeStreamEvent.BookmarksChanged(
-                MiniJson.str(m, "sessionId", ""),
-                MiniJson.str(m, "op", "")
-            );
             case "usage" -> new NativeStreamEvent.Usage(
                 MiniJson.str(m, "sessionId", ""),
                 MiniJson.str(m, "runId", ""),
@@ -142,12 +138,6 @@ public final class StreamEventCodec {
             );
             case "quota" -> new NativeStreamEvent.QuotaSignal();
             case "billing" -> new NativeStreamEvent.BillingSignal();
-            case "sched", "sched_note" -> new NativeStreamEvent.SchedSignal(
-                type,
-                MiniJson.str(m, "taskId", MiniJson.str(m, "id", "")),
-                MiniJson.str(m, "runId", ""),
-                MiniJson.str(m, "status", MiniJson.str(m, "op", ""))
-            );
             case "caps_updated" -> new NativeStreamEvent.CapsUpdated();
             case "run_tokens" -> new NativeStreamEvent.RunTokens(
                 MiniJson.str(m, "sessionId", ""),

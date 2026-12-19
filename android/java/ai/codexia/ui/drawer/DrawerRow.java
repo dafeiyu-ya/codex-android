@@ -8,8 +8,6 @@ sealed interface DrawerRow permits
     DrawerRow.GroupHeader,
     DrawerRow.SessionRow,
     DrawerRow.TrashRow,
-    DrawerRow.BookmarkGroup,
-    DrawerRow.BookmarkRow,
     DrawerRow.FooterRow {
 
     String stableId();
@@ -37,14 +35,6 @@ sealed interface DrawerRow permits
 
     record TrashRow(DrawerModels.TrashItem item) implements DrawerRow {
         @Override public String stableId() { return "trash:" + item.id(); }
-    }
-
-    record BookmarkGroup(String sid, String title) implements DrawerRow {
-        @Override public String stableId() { return "bmg:" + sid; }
-    }
-
-    record BookmarkRow(DrawerModels.BookmarkItem item) implements DrawerRow {
-        @Override public String stableId() { return "bm:" + item.id(); }
     }
 
     record FooterRow(String id, String text, boolean clickableLoadMore) implements DrawerRow {

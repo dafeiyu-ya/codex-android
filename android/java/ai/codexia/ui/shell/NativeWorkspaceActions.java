@@ -51,15 +51,14 @@ final class NativeWorkspaceActions {
         Handler ui,
         ExecutorService io,
         NativeChatView chatView,
-        ComposerView composer,
-        Runnable onBookmarksMutated
+        ComposerView composer
     ) {
         this.act = act;
         this.ui = ui;
         this.io = io;
         this.chatView = chatView;
         this.composer = composer;
-        this.sessionOps = new NativeWorkspaceSessionOps(act, ui, io, chatView, composer, onBookmarksMutated);
+        this.sessionOps = new NativeWorkspaceSessionOps(act, ui, io, chatView, composer);
     }
 
     void cancelPendingAgentDialog() {
@@ -209,8 +208,6 @@ final class NativeWorkspaceActions {
             handlePermAnswer(blockId, payload, fallbackRunId);
         } else if ("agent_open".equals(action)) {
             handleOpenAgent(curSessionId, payload);
-        } else if ("toggle_bookmark".equals(action)) {
-            sessionOps.handleToggleBookmark(curSessionId, blockId, payload, fallbackRunId);
         } else if ("share_msg".equals(action)) {
             sessionOps.handleShareMsg(payload);
         } else if ("resend_msg".equals(action)) {

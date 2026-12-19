@@ -112,9 +112,6 @@ with tempfile.TemporaryDirectory() as folder:
         assert page['lastRunOutputTokens']==6 and page['contextWindow']==100000
         print('PASS: duplicate Codex token events counted once, session context restored')
         assert api('/api/sessions/search?q=Title')['results'][0]['id']==sid
-        bm=api('/api/bookmarks',dict(session=sid,role='assistant',head='## Title',para=0,excerpt='Title'))['item']
-        assert api('/api/bookmarks')['items'][0]['id']==bm['id']
-        assert api('/api/bookmarks/del',dict(ids=[bm['id']]))['removed']==1
         assert api('/api/session/'+sid+'/rename',dict(title='renamed'))['ok']
         assert api('/api/sessions')['sessions'][0]['title']=='renamed'
         assert api('/api/models')['provider']=='codex'
@@ -124,21 +121,7 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='identity',scope='b'*64,ready=True,loggedIn=True));time.sleep(.06);assert not api('/api/sessions')['sessions'];api('/api/native/session/'+sid,expect=404)
         write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True));time.sleep(.06)
         assert api('/api/sessions')['sessions'][0]['title']=='renamed'
-        assert api('/api/sched')['allowLogin'] is False
-        freq={'kind':'cron','cron':'0 11 * * 1-5'}
-        assert len(api('/api/sched/preview',dict(freq=freq))['next'])==2
-        t=api('/api/sched',dict(name='test',prompt='local fixture',freq=freq,perm='ro'))['task']
-        target='/api/sched/'+t['id']
-        api(target+'/run',{},expect=409)
-        api('/api/sched/allow-login',dict(on=True),method='PUT')
-        taskrun=api(target+'/run',dict(trial=True))['id']; cmd=recv();assert cmd['id']==taskrun and cmd['scheduled']
-        write(dict(op='end',id=taskrun));time.sleep(.06)
-        assert api(target)['runs'][0]['st']=='ok'
-        assert api(target+'/pause',dict(mode='1d'))['task']['pausedUntil']>0
-        assert not api('/api/sched/allow-login',dict(on=False),method='PUT')['allowLogin']
-        api(target,method='DELETE');assert not api('/api/sched')['tasks']
-        print('PASS scheduler: opt-in, cron, trial dispatch, record, pause, revocation and removal')
-        print('PASS native SSE, live + final Markdown, idempotency, abort, session search, bookmarks, account-scoped history reload')
+        print('PASS native SSE, live + final Markdown, idempotency, abort, session search, account-scoped history reload')
         import concurrent.futures
         write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='other',documents=True,models=[dict(id='other',name='Other',efforts=['high'])]));time.sleep(.06)
         assert api('/api/settings',dict(maxParallel=2))['maxParallel']==2

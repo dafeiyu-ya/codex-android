@@ -39,31 +39,6 @@ public final class DrawerRowBuilder {
         return rows;
     }
 
-    static List<DrawerRow> buildBookmarkRows(
-        List<DrawerModels.BookmarkItem> bookmarks,
-        List<SessionSummary> sessions
-    ) {
-        if (bookmarks == null || bookmarks.isEmpty()) {
-            return List.of(new DrawerRow.FooterRow("bm-empty", NativeTheme.t("暂无书签，点消息底部的书签图标即可添加"), false));
-        }
-        Map<String, String> titles = new LinkedHashMap<>();
-        if (sessions != null) {
-            for (SessionSummary s : sessions) titles.put(s.id(), s.title());
-        }
-        Map<String, List<DrawerModels.BookmarkItem>> grouped = new LinkedHashMap<>();
-        for (DrawerModels.BookmarkItem b : bookmarks) {
-            grouped.computeIfAbsent(b.sid(), k -> new ArrayList<>()).add(b);
-        }
-        List<DrawerRow> rows = new ArrayList<>();
-        for (Map.Entry<String, List<DrawerModels.BookmarkItem>> e : grouped.entrySet()) {
-            List<DrawerModels.BookmarkItem> grp = e.getValue();
-            String title = titles.getOrDefault(e.getKey(), grp.get(0).title());
-            rows.add(new DrawerRow.BookmarkGroup(e.getKey(), title));
-            for (DrawerModels.BookmarkItem b : grp) rows.add(new DrawerRow.BookmarkRow(b));
-        }
-        return rows;
-    }
-
     static SessionBuildResult buildSessionRows(
         List<SessionSummary> sessions,
         int totalSessions,
@@ -226,10 +201,6 @@ public final class DrawerRowBuilder {
                 s.active(), s.statusBadge(), s.badgeTone());
         if (row instanceof DrawerRow.TrashRow t)
             return new RowSnapshot("trash", t.stableId(), t.item().title(), t.item().id(), false, "", 0);
-        if (row instanceof DrawerRow.BookmarkGroup bg)
-            return new RowSnapshot("bookmark-group", bg.stableId(), bg.title(), bg.sid(), false, "", 0);
-        if (row instanceof DrawerRow.BookmarkRow b)
-            return new RowSnapshot("bookmark", b.stableId(), b.item().excerpt(), b.item().sid(), false, "", 0);
         DrawerRow.FooterRow f = (DrawerRow.FooterRow) row;
         return new RowSnapshot("footer", f.stableId(), f.text(), "", false, "", 0);
     }
