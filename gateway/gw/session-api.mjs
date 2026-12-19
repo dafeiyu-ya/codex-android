@@ -71,6 +71,10 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/capabilities'){
     const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
     const tools=settings.safeMode?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines']:['Edit','Bash',...(mode==='insane'?['android_exec','pocket_device_settings']:[])];
+    if(!settings.safeMode){
+      const device=await hostRequest('dev_status');
+      if(device.on&&Array.isArray(device.tools))for(const t of device.tools)if(t.enabled)tools.push(t.name);
+    }
     const deny=[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));

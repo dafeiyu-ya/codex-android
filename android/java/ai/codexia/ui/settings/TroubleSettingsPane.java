@@ -57,7 +57,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private final boolean[] busy = new boolean[8];
     private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap; private final PageShellKit.SectionHeader header;
     private final PageShellKit.CardList actionsCard, envCard, reconcileCard, ledgerCard, statusCard;
-    private final FormControlsKit.SettingRow shareLogsRow, issueRow, factoryResetRow;
+    private final FormControlsKit.SettingRow shareLogsRow, issueRow, factoryResetRow, exportRow;
     private final FormControlsKit.SettingBlock envBlock, reconcileBlock, ledgerBlock, statusBlock;
     private final TextView shareLogsBtn, issueBtn, factoryResetBtn, envRerunBtn, reconcileCheckBtn, reconcileFixAllBtn, ledgerToggleBtn, statusRefreshBtn, doctorBtn, doctorToggleBtn, doctorCopyBtn;
     private final TextView envSummaryTv, envErrTv, envFailToggleTv, reconcileSummaryTv, statusErrTv, doctorOutTv;
@@ -82,6 +82,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         header = new PageShellKit.SectionHeader(ctx, theme, "ic_wrench", theme.accent, "", null); ((LinearLayout.LayoutParams) header.getLayoutParams()).topMargin = theme.dp(4); root.addView(header);
 
         actionsCard = makeCard(ctx); shareLogsBtn = makeBtn(ctx, "", "primary", true, ()->ai.codexia.NativeHostBridge.openCodex(getContext())); shareLogsRow = makeRow(ctx, shareLogsBtn, false);
+        exportRow=makeRow(ctx,makeBtn(ctx,"导出诊断包","ghost",true,this::confirmShareLogs),false);
         issueBtn = makeBtn(ctx, "", "ghost", true, () -> launchIssueDraft(activeVisit)); issueRow = makeRow(ctx, issueBtn, false);
         factoryResetBtn = makeBtn(ctx, "", "danger", true, ()->host.switchCategory("update")); factoryResetRow = makeRow(ctx, factoryResetBtn, false);
         rebuildActionRows(true); root.addView(actionsCard, lp(MP, WC, 0, 0, 0, theme.dp(12)));
@@ -137,7 +138,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         if (next == null) return;
         theme = next; pageWrap.applyTheme(next); header.setIcon("ic_wrench", next.accent); header.applyTheme(next);
         for (PageShellKit.CardList c : new PageShellKit.CardList[] { actionsCard, envCard, reconcileCard, ledgerCard, statusCard }) c.applyTheme(next);
-        for (FormControlsKit.SettingRow r : new FormControlsKit.SettingRow[] { shareLogsRow, issueRow, factoryResetRow }) r.applyTheme(next);
+        for (FormControlsKit.SettingRow r : new FormControlsKit.SettingRow[] { shareLogsRow, issueRow, factoryResetRow, exportRow }) r.applyTheme(next);
         for (FormControlsKit.SettingBlock b : new FormControlsKit.SettingBlock[] { envBlock, reconcileBlock, ledgerBlock, statusBlock }) b.applyTheme(next);
         envRunningPill.applyTheme(next); styleBtns(next, "primary", shareLogsBtn, reconcileFixAllBtn); styleBtns(next, "danger", factoryResetBtn);
         styleBtns(next, "ghost", issueBtn, envRerunBtn, reconcileCheckBtn, ledgerToggleBtn, statusRefreshBtn, doctorBtn); styleBtns(next, "subtle", doctorToggleBtn, doctorCopyBtn);
@@ -153,6 +154,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private void refreshTexts() {
         header.setTitle(NativeTheme.t("排障"));
         setCopy(shareLogsRow,"Codex 诊断","查看启动和登录状态，复制脱敏报告。 ");shareLogsBtn.setText(NativeTheme.t("查看"));
+        setCopy(exportRow,"打包诊断","导出版本、设备与自检摘要，通过系统分享面板发送。");
         setCopy(issueRow, "到 GitHub 反馈", "打开新建 Issue 页面并预填机型、系统版本与自检结果（不含日志与对话）。"); issueBtn.setText(NativeTheme.t(busy[B_ISSUE] ? "加载中…" : "到 GitHub 反馈"));
         setCopy(factoryResetRow,"开发工具包","检查安装记录，修复或重新安装开发工具包。");factoryResetBtn.setText(NativeTheme.t("管理"));
         setCopy(envBlock.headerRow(), "本机自检", "检测编译器、Python、Node、git 等可用状态并同步给 Codex（更新后自动重测）。"); envRerunBtn.setText(NativeTheme.t("重新自检")); envRunningPill.setStatus("warn", NativeTheme.t("自检进行中"));
@@ -165,7 +167,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     // ── 快捷操作：导出诊断包 / GitHub 反馈 / 恢复初始设置 ──────────────────
     private void confirmShareLogs() {
         if (destroyed || busy[B_SHARE]) return;
-        showConfirmDialog(NativeTheme.t("打包诊断"), NativeTheme.t("导出诊断包并调用系统分享？\n\n包含：版本与机型、工具包与自检状态、近期脱敏日志、修复账本、网络连通结果。\n不含：密钥、凭据、邮箱、消息正文与会话记录。"),
+        showConfirmDialog(NativeTheme.t("打包诊断"), NativeTheme.t("导出诊断包并调用系统分享？\n\n包含：版本、机型、系统和本机自检计数。不导出原始日志。\n不含：密钥、凭据、邮箱、消息正文与会话记录。"),
             NativeTheme.t("继续"), "primary", () -> { int v = activeVisit; if (runGuarded(B_SHARE, shareLogsBtn, actionIo, () -> SettingsOpsClient.shareLogs(appCtx), res -> { if (!res.ok()) toastIfVisible(v, NativeTheme.f("没分享成：{0}", !res.message().isEmpty() ? res.message() : res.error())); })) toastIfVisible(v, NativeTheme.t("正在打包日志…")); });
     }
     private void launchIssueDraft(int visit) {
@@ -395,7 +397,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         if (!submit(exec, () -> { T r = work.get(); mainHandler.post(() -> { if (destroyed) return; busy[slot] = false; if (btn != null) btn.setEnabled(true); onDone.accept(r); }); })) { busy[slot] = false; if (btn != null) btn.setEnabled(true); return false; }
         return true;
     }
-    private void rebuildActionRows(boolean isApp) { actionsIsApp = isApp; actionsCard.clearRows(); if (isApp) { actionsCard.addRow(shareLogsRow); } actionsCard.addRow(factoryResetRow); }
+    private void rebuildActionRows(boolean isApp) { actionsIsApp = isApp; actionsCard.clearRows(); if (isApp) { actionsCard.addRow(shareLogsRow); actionsCard.addRow(exportRow); actionsCard.addRow(issueRow); } actionsCard.addRow(factoryResetRow); }
     private boolean isPollLive(int visit) { return !destroyed && visible && !paused && windowVisible && host.isCatVisible(CAT_ID, visit); }
     private void toastIfVisible(int visit, String msg) { if (!destroyed && host.isCatVisible(CAT_ID, visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
     private boolean submit(ExecutorService ex, Runnable task) { if (destroyed) return false; try { ex.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 销毁阶段忽略异步任务 */ return false; } }

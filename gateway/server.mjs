@@ -52,7 +52,7 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
 
   if(maintenance)return sendJson(res,503,{error:"正在更换工具包"});
-  const deny = denyReason(req, u) || (/^\/api\/(perm|chat|queue|task|priv|mem|pdf|sessions|session|trash|abort|interrupted|settings|session-model|safe-mode|app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
+  const deny = denyReason(req, u) || (/^\/api\/(perm|issue-draft|chat|queue|task|priv|mem|pdf|sessions|session|trash|abort|interrupted|settings|session-model|safe-mode|app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
     const now = Date.now();

@@ -35,8 +35,8 @@ function status(){
     {id:'codex',name:'Codex CLI',current:(process.env.POCKET_CLI_VERSION||'0.179.0'),state:'unknown',message:'官方原版 · 随签名 APK 更新',...release},
   ]};
 }
-const reads=['notify_status','island_status'];
-const writes=['notify_set','notify_settings','open_app_settings','island_set','island_preview','island_promo_settings'];
+const reads=['dev_status','notify_status','island_status'];
+const writes=['dev_set','notify_set','notify_settings','open_app_settings','island_set','island_preview','island_promo_settings'];
 export async function routeWorkbench(req,res,u,p){
   const get=req.method==='GET',post=req.method==='POST',ok=data=>sendJson(res,200,data);
   const k=p.startsWith('/api/app/')?p.slice(9):'';
@@ -44,6 +44,16 @@ export async function routeWorkbench(req,res,u,p){
   if(post&&writes.includes(k)){
     const args=await readJsonObj(req,res,4096);if(!args)return;
     return ok(await hostRequest(k,args));
+  }
+  if(post&&p==='/api/app/share_logs'){
+    if(!await readJsonObj(req,res,4096))return;
+    const st=envFactsStatus();return ok(await hostRequest('share_logs',{tested:!!st.at,pass:st.pass,fail:st.fail.length}));
+  }
+  if(get&&p==='/api/issue-draft'){
+    const dev=await hostRequest('support_info');if(!dev.ok)return sendJson(res,503,{error:'无法获取设备版本'});
+    const st=envFactsStatus();const title=`[${dev.model} · Android ${dev.android}] `;
+    const body=['### 遇到了什么','','','### 怎么复现','','1. ','','### Device','',`Pocket CLI ${dev.version} · Codex ${dev.cli}`,`${dev.model} · Android ${dev.android} (API ${dev.sdk}) · ${dev.abi}`,'','### Self-test','',st.at?`通过 ${st.pass} 项，失败 ${st.fail.length} 项${st.stale?'（上次版本）':''}`:'未运行'].join('\n');
+    return ok({title,body,url:'https://github.com/dafeiyu-ya/codex-android/issues/new?'+new URLSearchParams({title,body})});
   }
   if(get&&k==='upd_status')return ok(status());
   if(post&&['upd_verify','upd_check'].includes(k)){

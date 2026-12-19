@@ -55,7 +55,7 @@ final class WorkbenchActions {
             catch(Exception e){result=obj("ok",false,"message","操作失败："+e.getClass().getSimpleName());}
             send.accept(obj("op","nativeReply","id",id,"result",result));
         };
-        if(op.equals("upd_verify")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
+        if(op.equals("share_logs")||op.equals("upd_verify")||op.equals("dev_set")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
     }
     private void requestNotifications(){
         if(android.os.Build.VERSION.SDK_INT<33 || manager.areNotificationsEnabled())return;
@@ -65,8 +65,28 @@ final class WorkbenchActions {
             a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},572);
         });
     }
+    private JSONObject supportInfo(){
+        return obj("ok",true,"version",Pins.APP_VERSION,"cli",Pins.VERSION,"android",android.os.Build.VERSION.RELEASE,
+            "sdk",android.os.Build.VERSION.SDK_INT,"model",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL,"abi",android.os.Build.SUPPORTED_ABIS[0]);
+    }
     private JSONObject run(String op,JSONObject args) throws Exception {
         switch(op){
+            case "support_info":return supportInfo();
+            case "share_logs":{
+                if(WorkspaceGateway.visibleActivity()==null)return obj("ok",false,"message","请先返回前台");
+                java.io.File dir=new java.io.File(env.files,"cache/share");
+                if(!dir.isDirectory()&&!dir.mkdirs())return obj("ok",false,"message","无法创建分享目录");
+                if(!dir.getCanonicalFile().equals(new java.io.File(env.files.getCanonicalFile(),"cache/share")))return obj("ok",false,"message","目录异常");
+                java.io.File out=java.io.File.createTempFile("pocket-support-",".zip",dir);
+                try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(out))){
+                    JSONObject report=supportInfo().put("pass",args.optInt("pass")).put("fail",args.optInt("fail")).put("tested",args.optBoolean("tested"));
+                    z.putNextEntry(new java.util.zip.ZipEntry("environment.json"));z.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));z.closeEntry();
+                }
+                MainActivity owner=WorkspaceGateway.visibleActivity();if(owner==null)return obj("ok",false,"message","请先返回前台");
+                Share.guard(app,out);return Share.send(app,out,"application/zip");
+            }
+            case "dev_status":return DeviceTools.status(app);
+            case "dev_set":return DeviceTools.set(app,args);
             case "priv_status":return DeviceAccess.info(app);
             case "priv_audit":return DeviceAccess.auditInfo();
             case "mem_status":{

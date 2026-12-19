@@ -424,6 +424,12 @@ final class Session implements Closeable {
     private final Map<String,ProjectReview.Grant> projectGrants=new java.util.LinkedHashMap<>();
     record DeviceInfo(String lease,String source,String text){}
     record ExecResult(int code,String text){}
+    interface BasicAccess {
+        void register(org.json.JSONArray tools);
+        boolean enabled(String name);
+        void execute(String name,JSONObject args,String cwd,java.util.function.BooleanSupplier live,Consumer<JSONObject> done);
+    }
+    BasicAccess basic;
     interface Access {
         void execute(String lease,String command,java.util.function.BooleanSupplier live,Consumer<ExecResult> done);
         void device(String expected,Consumer<DeviceInfo> done);
@@ -468,6 +474,35 @@ final class Session implements Closeable {
         boolean reading;
         String grantKey(){return run.mode+":"+run.serverKey+":"+(device==null?"":device.lease());}
         String trustId(){return CodexTurn.serverFingerprint(accountScope+"\0"+run.cwd+"\0"+nativeGrant.directory()+"\0"+grantKey());}
+        final Map<String,ProjectReview.Ui> basicRequests=new HashMap<>();
+        void basicRequest(Object id,JSONObject p,String name)throws IOException{
+            String key=p.optString("callId");JSONObject args=p.optJSONObject("arguments");
+            if(!run.fullAccess()||!nativeAllowed()||basic==null||!basic.enabled(name)||args==null||args.toString().length()>12000||!p.isNull("namespace")||key.isEmpty()||basicRequests.size()>=4||basicRequests.containsKey(key)){
+                send(WorkspaceFiles.reply(id,false,"Device tool unavailable or disabled"));return;
+            }
+            String prompt=switch(name){
+                case "clipboard_read"->"读取当前剪贴板文字并发送给模型？请确认没有密码、验证码或令牌。";
+                case "clipboard_write"->"覆盖当前剪贴板内容？";
+                case "app_list"->"将匹配的可启动应用名称和包名发送给模型？";
+                case "open"->"打开并预填以下内容？后续操作由你决定。";
+                case "notify"->"发送本机通知？";
+                case "share_file"->"打开此文件的系统分享面板？收件人由你选择。";
+                default->"将电量、存储、机型和系统状态发送给模型？";
+            };
+            ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
+            basicRequests.put(key,ui);
+            ui.ask("设备工具 · "+name,prompt+(args.length()==0?"":"\n\n"+args),yes->action(()->{
+                if(!live()||basicRequests.get(key)!=ui)return;
+                if(!yes||!accepts(p)||!nativeAllowed()||!basic.enabled(name)){
+                    basicRequests.remove(key);send(WorkspaceFiles.reply(id,false,"Declined or expired"));return;
+                }
+                basic.execute(name,args,run.cwd,()->!privilegedClosed,r->action(()->{
+                    if(!live()||!basicRequests.remove(key,ui))return;
+                    boolean allowed=accepts(p)&&nativeAllowed()&&basic.enabled(name);
+                    send(WorkspaceFiles.reply(id,allowed&&r.optBoolean("ok"),allowed?r.toString():"Authorization expired"));
+                }));
+            }));
+        }
         void deviceRequest(Object id,JSONObject p)throws IOException{
             JSONObject args=p.optJSONObject("arguments");String command=args==null?"":args.optString("command");
             if(!run.insane()||device==null||access==null||!nativeAllowed()||reading||panelConsent!=null||args==null||args.length()!=1||!p.isNull("namespace")||!AndroidCommand.allowed(command)){
@@ -605,6 +640,7 @@ final class Session implements Closeable {
         }
         void cancelConsent(){
             privilegedClosed=true;
+            for(ProjectReview.Ui u:basicRequests.values())u.cancel();basicRequests.clear();
             if(nativeConsent!=null){nativeConsent.cancel();nativeConsent=null;}
             if(panelConsent!=null){panelConsent.cancel();panelConsent=null;}
         }
@@ -632,6 +668,7 @@ final class Session implements Closeable {
                 else {
                     org.json.JSONArray tools=new org.json.JSONArray();
                     WorkspaceFiles.registerReadTools(tools);tools.put(TurnQuestion.spec());
+                    if(basic!=null)basic.register(tools);
                     tools.put(WorkspaceFiles.spec(DEVICE,AndroidCommand.description(),"command"));
                     tools.put(WorkspaceFiles.spec(DEVICE_PANEL,"In Insane mode only, ask to open a system panel: display, storage, battery or app. The user controls any changes.","screen"));
                     params.put("dynamicTools",tools);
@@ -735,6 +772,7 @@ final class Session implements Closeable {
             }
             if(OfficialApproval.handles(method)){requestApproval(method,id,p);return;}
             String name=p.optString("tool");
+            if(tool&&basic!=null&&basic.enabled(name)){basicRequest(id,p,name);return;}
             if(tool&&DEVICE_PANEL.equals(name)){requestPanel(id,p);return;}
             if(tool&&DEVICE.equals(name)){deviceRequest(id,p);return;}
             if(ask||tool&&name.equals(TurnQuestion.ASK)){

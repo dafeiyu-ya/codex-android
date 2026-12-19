@@ -141,7 +141,13 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         // Section 3: 13 Device Tools & Accessibility Card
         devCard = new PageShellKit.CardList(ctx, theme); devCard.setContentPaddingDp(14, 2); devCard.setVisibility(GONE);
         devMasterBlock = new FormControlsKit.SettingBlock(ctx, theme, "", ""); devMasterBlock.headerRow().setClampDescription(true);
-        devMasterSw = new FormControlsKit.ToggleSwitch(ctx, theme); devMasterSw.setOnCheckedChange(c -> sendDevSet(Map.of("on", c), c, false));
+        devMasterSw = new FormControlsKit.ToggleSwitch(ctx, theme); devMasterSw.setOnCheckedChange(c -> {
+            if(!c){sendDevSet(Map.of("on",false),false,false);return;}
+            devMasterSw.setChecked(false,false);
+            showConfirmDialog("开启设备工具？","允许在新对话中使用下方启用的设备工具。具体调用需你确认，剪贴板或应用信息可能发送给模型。","开启",()->{
+                ai.codexia.DeviceTools.userApproved();sendDevSet(Map.of("on",true),true,false);
+            },()->devMasterSw.setChecked(false,false));
+        });
         devMasterBlock.headerRow().setControl(devMasterSw);
         devErrBox = DeviceShizukuCard.vBox(ctx); devErrBox.setVisibility(GONE);
         devErrBanner = new PageShellKit.BannerView(ctx, theme, "warn", ""); devRetryBtn = smBtn(ctx, "ghost", () -> loadDev(activeVisit));
@@ -174,7 +180,9 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         devBodyBox.addView(a11yHowTv, DeviceShizukuCard.lp(MP, WC, 0, theme.dp(6), 0, 0));
         a11ySysBtn = smBtn(ctx, "ghost", () -> openSysSettings(() -> SettingsCoreClient.openA11ySettings(appCtx)));
         devBodyBox.addView(wrapBtnBar(ctx, theme.dp(10), a11ySysBtn));
+        devBodyBox.removeAllViews();devBodyBox.addView(devToolsBox,DeviceShizukuCard.lp(MP,WC,0,theme.dp(2),0,theme.dp(6)));
         devMasterBlock.addBodyView(devBodyBox); devCard.addRow(devMasterBlock);
+        wrap.addView(devCard,DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(12)));
 
         scrollView.addView(wrap, new ViewGroup.LayoutParams(MP, WC)); addView(scrollView, new LayoutParams(MP, MP));
         refreshTexts(); applyTheme(theme);
@@ -184,6 +192,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         int i = 0;
         for (Map.Entry<String, String> entry : SettingsDeviceModels.DEVICE_TOOL_LABELS.entrySet()) {
             String key = entry.getKey(), labelKey = entry.getValue();
+            if(key.startsWith("screen_")||key.equals("screenshot"))continue;
             if (i++ > 0) addTrackedDivider(ctx, devToolsBox);
             LinearLayout row = DeviceShizukuCard.hRow(ctx); row.setPadding(0, theme.dp(9), 0, theme.dp(9));
             TextView tv = DeviceShizukuCard.makeTv(ctx, theme, 13.5f, false, theme.fg);
@@ -243,10 +252,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         notifyAskRow.setTitle(NativeTheme.t("等待你确认项目读取或修改时通知（请回到应用内确认）"));
         notifyRetryBtn.setText(NativeTheme.t("重试")); notifySysBtn.setText(NativeTheme.t("去系统通知设置"));
         devMasterBlock.headerRow().setTitle(NativeTheme.t("设备工具"));
-        devMasterBlock.headerRow().setDescription(
-            NativeTheme.t("让 Codex 使用设备工具（通知、剪贴板、打开链接 / 日历 / 闹钟、分享文件…）") + "\n"
-            + NativeTheme.t("默认关。让 Codex 测你自己做的 App、或把它生成的文件发到别的应用时再打开；开着时每轮对话会多带一两千 token 的工具说明。") + "\n"
-            + NativeTheme.t("调用时和其他工具一样，按你选的权限模式确认。会打开别的应用的只是预填，保存、发送、拨出都由你在那个应用里点。"));
+        devMasterBlock.headerRow().setDescription(NativeTheme.t("默认关闭。启用后请新建对话；关闭立即生效。工具调用需本人确认，打开外部应用只预填，不自动发送。"));
         devRetryBtn.setText(NativeTheme.t("重试"));
         for (ToolRow tr : toolRows.values()) tr.labelTv().setText(NativeTheme.t(tr.labelKey()));
         a11yRow.setTitle(NativeTheme.t("读屏与点按（无障碍）"));
@@ -264,7 +270,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
             mainHandler.post(()->{if(isPaneVisible(visit)&&windowVisible&&generation==devPollGen.get()){sourceLabel.setText(msg);pendingDevPoll=()->loadSource(visit);mainHandler.postDelayed(pendingDevPoll,4000);}});
         });
     }
-    private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit);loadSource(visit); }
+    private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit);loadSource(visit);loadDev(visit); }
     private void stopAllPolling() {
         shizukuCard.stopPolling(); islandCard.stopPolling(); notifyPollGen.incrementAndGet(); devPollGen.incrementAndGet();
         if (pendingNotifyPoll != null) { mainHandler.removeCallbacks(pendingNotifyPoll); pendingNotifyPoll = null; }

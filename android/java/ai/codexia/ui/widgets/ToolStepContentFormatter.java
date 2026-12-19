@@ -468,6 +468,13 @@ public final class ToolStepContentFormatter {
         if (name == null || name.isEmpty()) return NativeTheme.t("执行");
         String n = normalizeToolKey(name);
         switch (n) {
+            case "device_status": return NativeTheme.t("查看设备状态");
+            case "clipboard_read": return NativeTheme.t("读取剪贴板");
+            case "clipboard_write": return NativeTheme.t("写入剪贴板");
+            case "notify": return NativeTheme.t("发送通知");
+            case "share_file": return NativeTheme.t("分享文件");
+            case "app_list": return NativeTheme.t("查看应用列表");
+            case "open": return NativeTheme.t("打开应用或链接");
             case "android_exec": return NativeTheme.t("系统命令");
             case "pocket_device_settings": return NativeTheme.t("打开系统设置");
             case "pocket_propose_create": return NativeTheme.t("拟新建");

@@ -117,7 +117,7 @@ final class WorkspaceGateway {
         actions=new WorkbenchActions(app,env);
         reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
-        session=new Session(runtime,true,this::update);session.access=new DeviceAccess(app);
+        session=new Session(runtime,true,this::update);session.access=new DeviceAccess(app);session.basic=new DeviceTools(app);
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
