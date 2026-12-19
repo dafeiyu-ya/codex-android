@@ -86,7 +86,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         checkBtn = smBtn(ctx, "primary", this::onCheckUpdates); verifyBtn = smBtn(ctx, "ghost", () -> onVerifyOrRepair(true));
         repairBtn = smBtn(ctx, "ghost", () -> onVerifyOrRepair(false)); logBtn = smBtn(ctx, "ghost", () -> host.openPage("changelog", ""));
         CliVersionsDialog.FlowWrapBar topActs = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8)); topActs.setPadding(0, theme.dp(10), 0, 0);
-        for (View b : new View[] { checkBtn, verifyBtn, repairBtn }) topActs.addView(b, new ViewGroup.LayoutParams(WC, WC));
+        for (View b : new View[] { checkBtn, verifyBtn, repairBtn, logBtn }) topActs.addView(b, new ViewGroup.LayoutParams(WC, WC));
         verBox.addView(topActs, new LinearLayout.LayoutParams(MP, WC));
         errorBanner = new PageShellKit.BannerView(ctx, theme, "err", ""); errorBanner.setVisibility(GONE);
         verBox.addView(errorBanner, CliVersionsDialog.lp(MP, WC, 0, theme.dp(10), 0, 0));
@@ -149,7 +149,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
 
     private void refreshTexts() {
         headingView.setText(NativeTheme.t("更新")); versionsTitleView.setText(NativeTheme.t("版本"));
-        checkBtn.setText(NativeTheme.t("检查 CLI 与组件更新")); verifyBtn.setText(NativeTheme.t("完整校验"));
+        checkBtn.setText(NativeTheme.t("检查应用、CLI 与组件更新")); verifyBtn.setText(NativeTheme.t("完整校验工具包"));
         repairBtn.setText(NativeTheme.t("修复开发工具包")); logBtn.setText(NativeTheme.t("更新日志"));
         errorBanner.setAction(NativeTheme.t("重试"), () -> loadAll(activeVisit, false));
         channelRow.setTitle(NativeTheme.t("Codex CLI 通道")); refreshChannelOptions();
@@ -264,7 +264,21 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         }
         CliVersionsDialog.FlowWrapBar acts = new CliVersionsDialog.FlowWrapBar(c, theme.dp(8), theme.dp(6));
         boolean isDk = "devkit".equals(it.id()), isCli = it.isCli(), busy = it.isBusy(), allowHostOps = !NativeHostBridge.bridgeOnly(); String pLbl = primaryActionLabel(it);
+        if("app".equals(it.id())&&!busy&&!it.latest().isEmpty()){
+            if("ready".equals(it.state()))addActBtn(acts,c,"保存已验证的 APK","primary",()->{
+                if(!ai.codexia.SignedUpdates.save(c,it.latest()))host.toast("请重新检查更新或选择文件管理器");
+            });
+            if("available".equals(it.state())||"error".equals(it.state()))addActBtn(acts,c,"error".equals(it.state())?"重试下载":"下载更新","primary",()->{
+                showModal("下载 Pocket CLI "+it.latest()+"？","从本项目 GitHub 正式版下载 ARM64 安装包（约 "+SettingsOpsModels.formatBytes(it.total())+"）。核对签名和版本后，由你保存并打开 APK。不会自动安装或中断对话。", "下载",false,()->{
+                    if(!ai.codexia.SignedUpdates.download(c,it.latest()))host.toast("版本状态已变化或正在校验，请稍后重试");
+                    armFollow();loadAll(activeVisit,false);
+                },null);
+            });
+        }
         if("codex".equals(it.id())){
+            if(!busy&&(st.appItem()==null||!st.appItem().isBusy()))addActBtn(acts,c,"校验内置引擎","ghost",()->{
+                ai.codexia.SignedUpdates.verifyRuntime(appCtx);armFollow();loadAll(activeVisit,false);
+            });
             addActBtn(acts,c,"官方发布说明","ghost",()->{
                 String v=it.latest().isEmpty()?it.current():it.latest();
                 if(!v.matches("[0-9]+[.][0-9]+[.][0-9]+"))return;
@@ -393,7 +407,11 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         if (!it.message().isEmpty()) { if (sb.length() > 0) sb.append(" · "); sb.append(it.message()); }
         return sb.toString();
     }
-    private static String stateLabel(String st) { String k = STATE_KEYS.get(st == null ? "" : st); return k != null ? NativeTheme.t(k) : (st == null ? "" : st); }
+    private static String stateLabel(String st) {
+        if("upstream".equals(st))return "上游有新版";
+        if("unpublished".equals(st))return "暂无发布包";
+        if("saved".equals(st))return "已保存";
+        String k = STATE_KEYS.get(st == null ? "" : st); return k != null ? NativeTheme.t(k) : (st == null ? "" : st); }
     private static String statePillKind(String st) { return ("error".equals(st) || "damaged".equals(st) || "missing".equals(st)) ? "err" : ("uptodate".equals(st) ? "ok" : ("unknown".equals(st) ? "neutral" : "warn")); }
     private static void setBtnEnabled(TextView btn, boolean en) { btn.setEnabled(en); btn.setAlpha(en ? 1f : 0.45f); }
     private static ExecutorService daemonIo(String name) { return Executors.newSingleThreadExecutor(r -> { Thread th = new Thread(r, name); th.setDaemon(true); return th; }); }

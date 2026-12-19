@@ -736,6 +736,9 @@ public class MainActivity extends Activity {
         if(share!=null)bridgeShare.onNewIntent(share);
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if(req==SignedUpdates.SAVE_APK){
+            SignedUpdates.saved(this,res==RESULT_OK&&data!=null?data.getData():null);return;
+        }
         if (p0Shell != null && p0Shell.onActivityResult(req, res, data)) return;
         if (ai.codexia.ui.shell.NativeSaveAsHelper.onActivityResult(this, req, res, data)) return;
         if(req==REQ_DEVKIT){

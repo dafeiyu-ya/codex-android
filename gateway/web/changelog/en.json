@@ -1,0 +1,38 @@
+[
+  {
+    "v": "0.20.0",
+    "date": "2026-12-19",
+    "title": "Application updates and runtime checks",
+    "md": "- Check app, Codex and component releases separately in Settings.\n- Download a matching release APK, verify it, then save and open it manually.\n- Check the bundled CLI, Code Mode Host and bwrap offline. The engine still ships with the APK."
+  },
+  {
+    "v": "0.19.1",
+    "date": "2026-12-19",
+    "title": "Ocean layout",
+    "md": "Restored original spacing and pull-up preview."
+  },
+  {
+    "v": "0.19.0",
+    "date": "2026-12-19",
+    "title": "Chat rendering",
+    "md": "Corrected tool grouping, duplicate messages, context metrics and table layout."
+  },
+  {
+    "v": "0.18.0",
+    "date": "2026-12-19",
+    "title": "On-demand Devkit",
+    "md": "Install the base module online or import a verified archive. The APK no longer includes a duplicate gateway runtime."
+  },
+  {
+    "v": "0.17.0",
+    "date": "2026-12-19",
+    "title": "Command identity and workspace",
+    "md": "Improved privileged command handling, PDF page input and component integration."
+  },
+  {
+    "v": "0.16.0",
+    "date": "2026-12-19",
+    "title": "Workspace cleanup",
+    "md": "Retired bookmarks and scheduling while retaining background terminals."
+  }
+]

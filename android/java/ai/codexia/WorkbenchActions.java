@@ -95,6 +95,8 @@ final class WorkbenchActions {
                 return obj("ok",true,"mem",obj("total",m.totalMem,"available",m.availMem),"message",m.lowMemory?"系统内存紧张":"系统内存正常");
             }
             case "battery":return Battery.snapshot(app);
+            case "upd_native_status":return SignedUpdates.status();
+            case "upd_check_app":SignedUpdates.check();return SignedUpdates.status();
             case "upd_verify":{
                 Installer ins=new Installer(env,new Installer.Progress(){
                     public void step(String s){} public void bytes(long done,long total){}
