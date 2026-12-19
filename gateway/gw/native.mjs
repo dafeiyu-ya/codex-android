@@ -16,7 +16,7 @@ import { sealed } from "./edition.mjs";
 import { APP } from "./appfiles.mjs";
 import { NEXT, sendJson, writePaced } from "./http.mjs";
 import { BOOT, beginNativeReplay, currentSeq, finishNativeReplay, flushAllPending, getBusReplay, onPublish, registerNativeClient, unregisterNativeClient, writeNativeClient } from "./bus.mjs";
-import { runOfSession, getSession } from './runs.mjs';
+import { runOfSession, getSession, identity } from './runs.mjs';
 const WITH_DEV_BRIDGE = process.env.CCAPP_WITH_DEV_BRIDGE === "1";
 const HOT_CHECK_INTERVAL_MS = 500;
 const SANDBOX_TIMEOUT_MS = 50;
@@ -626,9 +626,12 @@ export async function routeNative(req, res, u, p) {
       blocks=blocks.concat(doc.blocks);
     }
     const last=record.turns.at(-1);
+    const activeModel=live?.model||record.model||identity.model;
+    const sameModel=!last?.model||last.model===activeModel;
+    const knownWindow=activeModel&&record.lastWindow?.model===activeModel?record.lastWindow.tokens:0;
     return sendJson(res,200,{id:sid,title:record.title,cwd:record.cwd,schemaEpoch:epoch,blocks,
       lastRunDurationMs:last?.durationMs,lastRunOutputTokens:last?.outputTokens,
-      contextTokens:live?.context??last?.contextTokens,contextWindow:live?.window??last?.contextWindow,
+      contextTokens:live?.context??(sameModel?last?.contextTokens:undefined),contextWindow:live?.window||knownWindow||(sameModel?last?.contextWindow:0),
       cursor:`${start}:0`,hasMore:start>0,size:record.turns.length,liveRunId,busBoot,busSeq,toolResults:{},tasks:live?.tasks||record.tasks||[]});
   }
   // 原生增量事件流：GET /api/native/events

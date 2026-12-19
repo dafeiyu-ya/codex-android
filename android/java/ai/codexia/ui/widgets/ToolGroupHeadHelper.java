@@ -152,11 +152,16 @@ public final class ToolGroupHeadHelper {
         if (block == null) return "";
         List<ToolEntry> items = block.items();
         int read = 0, edit = 0, shell = 0, search = 0, other = 0, active = 0, tools = 0;
+        int draft=0,review=0,directory=0,device=0;
         for (ToolEntry e : items) {
             if (isThinkKind(e.kind())) continue;
             tools++;
             if (e.isRunning() || e.isBackground()) active++;
             switch (e.category()) {
+                case "draft" -> draft++;
+                case "review" -> review++;
+                case "directory" -> directory++;
+                case "device" -> device++;
                 case "read" -> read++;
                 case "edit" -> edit++;
                 case "shell" -> shell++;
@@ -166,13 +171,17 @@ public final class ToolGroupHeadHelper {
         }
         if (expanded || (active == 0 && tools >= 2)) {
             List<String> allParts = new ArrayList<>(5);
-            if (read > 0) allParts.add(NativeTheme.f("读取 {0} 个文件", read));
-            if (edit > 0) allParts.add(NativeTheme.f("修改 {0} 个文件", edit));
+            if (directory>0) allParts.add(NativeTheme.f("查看目录 {0} 次",directory));
+            if (read > 0) allParts.add(NativeTheme.f("读取 {0} 次", read));
+            if (draft>0) allParts.add(NativeTheme.f("拟议变更 {0} 项",draft));
+            if (review>0) allParts.add(NativeTheme.f("提交审核 {0} 次",review));
+            if (device>0) allParts.add(NativeTheme.f("设备操作 {0} 次",device));
+            if (edit > 0) allParts.add(NativeTheme.f("编辑 {0} 次", edit));
             if (shell > 0) allParts.add(NativeTheme.f("运行 {0} 条命令", shell));
             if (search > 0) allParts.add(NativeTheme.f("搜索 {0} 次", search));
             if (other > 0) allParts.add(NativeTheme.f("其他 {0} 步", other));
             if (!allParts.isEmpty()) return String.join(" · ", allParts);
-            if (expanded) return items.isEmpty() ? "" : NativeTheme.f("其他 {0} 步", items.size());
+            if (expanded) return items.isEmpty() ? "" : NativeTheme.t("思考过程");
         }
 
         if (!items.isEmpty()) {

@@ -136,8 +136,8 @@ public final class ToolStepBatchHelper {
         return switch (batch.category()) {
             case "read" -> batch.allImages()
                 ? NativeTheme.f("读取 {0} 张图片", n)
-                : NativeTheme.f("读取 {0} 个文件", n);
-            case "edit" -> NativeTheme.f("修改 {0} 个文件", n);
+                : NativeTheme.f("读取 {0} 次", n);
+            case "edit" -> NativeTheme.f("编辑 {0} 次", n);
             case "shell" -> NativeTheme.f("运行 {0} 条命令", n);
             case "search" -> NativeTheme.f("搜索 {0} 次", n);
             default -> NativeTheme.f("{0} 个步骤", n);

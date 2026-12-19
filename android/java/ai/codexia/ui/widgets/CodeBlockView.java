@@ -75,7 +75,7 @@ public final class CodeBlockView extends FrameLayout {
     private Runnable onCopyAction, onLongPressAction;
     private IntConsumer onScrollXChanged;
     private Consumer<Boolean> onExpandedChanged;
-    private boolean restoringScroll, hasLangHeader, copyShowingCheck, copyFailed, codeExpanded;
+    private boolean restoringScroll, copyShowingCheck, copyFailed, codeExpanded;
     private int lastSavedScrollX, pendingRestoreX = -1;
     private long bindGen, pendingRestoreGen;
     private final OnClickListener copyClickListener = v -> handleCopyClick(boundBlock, onCopyAction);
@@ -115,7 +115,7 @@ public final class CodeBlockView extends FrameLayout {
         headerBar.setOrientation(LinearLayout.HORIZONTAL);
         headerBar.setBaselineAligned(false);
         headerBar.setGravity(Gravity.CENTER_VERTICAL);
-        headerBar.setMinimumHeight(theme.dp(25));
+        headerBar.setMinimumHeight(theme.dp(30));
         headerBar.setPadding(theme.dp(12), theme.dp(4), theme.dp(56), theme.dp(4));
         headerBar.setBackground(headBg);
         cardCol.addView(headerBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -128,7 +128,9 @@ public final class CodeBlockView extends FrameLayout {
         langText.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(11f));
         langText.setTypeface(theme.monoTypeface, Typeface.NORMAL);
         langText.setIncludeFontPadding(false);
-        headerBar.addView(langText);
+        langText.setSingleLine(true);
+        langText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headerBar.addView(langText,new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1f));
 
         metaText = new TextView(ctx);
         headerBar.addView(metaText, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
@@ -199,12 +201,16 @@ public final class CodeBlockView extends FrameLayout {
         String txt = copyFailed
             ? NativeTheme.t("复制失败")
             : NativeTheme.t(copyShowingCheck ? "已复制" : "复制");
-        copyBtn.setText(txt);
+        copyBtn.setText(txt);copyBtn.setContentDescription(txt);
+        copyBtn.setSingleLine(true);
         copyBtn.setTypeface(boundTheme.uiTypeface);
         copyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, boundTheme.uiSp(10.5f));
         CodeBlockChromeHelper.styleBtn(copyBtn, copyBtnBg, boundTheme, 7f, false);
         copyBtn.setTypeface(boundTheme.uiTypeface);
         if (copyFailed) copyBtn.setTextColor(boundTheme.errColor);
+        int reserve=Math.max(boundTheme.dp(56),(int)Math.ceil(copyBtn.getPaint().measureText(txt))+copyBtn.getPaddingLeft()+copyBtn.getPaddingRight()+boundTheme.dp(14));
+        headerBar.setPaddingRelative(boundTheme.dp(12),boundTheme.dp(4),reserve,boundTheme.dp(4));
+        headerBar.setMinimumHeight(Math.max(boundTheme.dp(30),copyBtn.getLineHeight()+boundTheme.dp(14)));
     }
 
     private void showCopiedIcon() { copyShowingCheck = true; copyFailed = false; handler.removeCallbacks(resetCopyIcon); applyCopyIcon(); handler.postDelayed(resetCopyIcon, 1400L); }
@@ -245,15 +251,8 @@ public final class CodeBlockView extends FrameLayout {
         }
 
         String rawLang = block.lang() == null ? "" : block.lang().trim();
-        this.hasLangHeader = !rawLang.isEmpty();
-        if (hasLangHeader) {
-            if (headerBar.getVisibility() != View.VISIBLE) headerBar.setVisibility(View.VISIBLE);
-            if (headerDivider.getVisibility() != View.VISIBLE) headerDivider.setVisibility(View.VISIBLE);
-        } else {
-            if (headerBar.getVisibility() != View.GONE) headerBar.setVisibility(View.GONE);
-            if (headerDivider.getVisibility() != View.GONE) headerDivider.setVisibility(View.GONE);
-        }
-        String nextLang = hasLangHeader ? rawLang.toLowerCase(Locale.ROOT) : "";
+        // Keep the copy control out of the scrollable code area, even without a fence language.
+        String nextLang = rawLang.isEmpty()?NativeTheme.t("代码"):rawLang.toLowerCase(Locale.ROOT);
         if (!nextLang.equals(lastLang)) { lastLang = nextLang; langText.setText(nextLang); }
         if (metaText.getVisibility() != View.GONE) metaText.setVisibility(View.GONE);
 
@@ -299,7 +298,7 @@ public final class CodeBlockView extends FrameLayout {
     }
 
     private void updateLayoutChrome() {
-        CodeBlockChromeHelper.updateLayoutChrome(boundTheme, hasLangHeader, copyBtn, gutterView, codeView);
+        CodeBlockChromeHelper.updateLayoutChrome(boundTheme, true, copyBtn, gutterView, codeView);
     }
 
     private void scrollImmediate(int x) {

@@ -108,11 +108,12 @@ function end(r,m){
   if(s){
     record(r,s);
     s.tasks=r.tasks||[];
+    if(r.window>0&&r.model)s.lastWindow={model:r.model,tokens:r.window};
     if(exclusive(r.permMode)){
       const fallback=r.timeline.filter(x=>x.name==='Edit'&&x.ok).map(x=>x.text).join('\n');
       s.lastDiff={turn:r.id,text:(r.diff||fallback).slice(0,48000),limited:!!r.limited||fallback.length>48000,at:Date.now(),partial:!!m.aborted||!!m.error};
     }
-    s.turns.push({...(r.agents?{agents:r.agents}:{}),...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
+    s.turns.push({...(r.agents?{agents:r.agents}:{}),...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,toolCount:r.toolCount||0}:{}),model:r.model||s.model,outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
     s.mtime=Date.now();
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
   }
@@ -151,6 +152,10 @@ export function onHost(m){
     if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
     r.deviceSource=String(m.deviceSource||'');s.lastDeviceSource=r.deviceSource;
     r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;s.model=m.model||s.model;
+    r.model=s.model||identity.model;
+    const prior=s.turns.at(-1);
+    if(s.lastWindow?.model===r.model&&s.lastWindow?.tokens>0)r.window=s.lastWindow.tokens;
+    else if(prior?.model===r.model&&prior?.contextWindow>0)r.window=prior.contextWindow;
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
   }
@@ -162,8 +167,11 @@ export function onHost(m){
   if(m.op==='correct') {
     flushPend(r);
     const part=String(m.text||''); const length=Number(m.length)||0;
-    if(length>0&&length<=r.answer.length)r.answer=r.answer.slice(0,-length)+part;
-    emit(r,{type:'assistant_text',text:part});return;
+    if(!Number.isSafeInteger(length)||length<0||length>r.answer.length)return;
+    const start=r.answer.length-length;
+    if(r.timeline.some(t=>t.at>start))return; // never replace text across a closed tool segment
+    r.answer=r.answer.slice(0,start)+part;
+    emit(r,{type:'assistant_text',text:part,replaceChars:length});return;
   }
   if(m.op==='tokens'){
     accumulate(r,s,m);
@@ -216,19 +224,27 @@ export function onHost(m){
     const text=(r.savedChars||0)+clean.length<48000?clean:redact(summary);
     if(m.done)r.savedChars=(r.savedChars||0)+text.length;
     const input=name==='Bash'&&typeof m.input?.command==='string'?{command:redact(m.input.command.slice(0,600))}:typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:m.input?.description?{description:String(m.input.description).slice(0,300)}:{};
-    if(!m.done){
+    // Some completed items arrive without a start notification. Keep the live card and history identical.
+    const cards=r.cards??=new Map();
+    let row=cards.get(key);
+    if(row?.finished||row&&!m.done)return;
+    flushPend(r);
+    if(!row){
       r.toolCount=(r.toolCount||0)+1;
-      timeline(r,{kind:'tool',key,name,input});
-    }else{
-      const row=r.timeline.find(t=>t.kind==='tool'&&t.key===key);
-      if(row)Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
-      else timeline(r,{kind:'tool',key,name,input,ok:!m.failed,text});
+      row={kind:'tool',key,name,input,at:r.answer.length};
+      cards.set(key,row);
+      if(r.timeline.length<180)r.timeline.push(row);
+      emit(r,{type:'tool_use',id:key,name,input});
     }
-
-
-    const detail=input;
-    flushPend(r);emit(r,m.done?{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed}
-        :{type:'tool_use',id:key,name,input:detail});return;
+    if(m.done){
+      if(Object.keys(input).length && !Object.keys(row.input).length){
+        row.input=input;emit(r,{type:'tool_update',id:key,name,input});
+      }
+      Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
+      cards.set(key,{finished:true});
+      emit(r,{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed});
+    }
+    return;
   }
   if(m.op==='end')end(r,m);
 }

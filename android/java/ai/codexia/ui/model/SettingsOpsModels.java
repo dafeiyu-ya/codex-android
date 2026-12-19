@@ -209,7 +209,7 @@ public final class SettingsOpsModels {
         for (Object o : clis) { Map<String, Object> m = MiniJson.asObj(o); String v = s(m, "version"); if (!v.isEmpty()) out.add(new StorageDetailRow("cli", MiniJson.str(m, "engine", "codex"), v, "", optLong(m.get("bytes")), 0, b(m, "current", false))); }
         for (Object o : MiniJson.asArr(p.get("pkgs"))) { Map<String, Object> m = MiniJson.asObj(o); String n = s(m, "name"); if (!n.isEmpty()) out.add(new StorageDetailRow("pkg", n, s(m, "version"), "", nonNegLong(m.get("bytes")), 0, false)); }
         if (ws >= 0L) out.add(new StorageDetailRow("workspace", "workspace", "", "", ws, 0, false));
-        if (sh >= 0L) out.add(new StorageDetailRow("shared", MiniJson.str(p, "sharedPath", "/sdcard/gemini"), "", "", sh, 0, false));
+        if (sh >= 0L) out.add(new StorageDetailRow("shared", MiniJson.str(p, "sharedPath", ""), "", "", sh, 0, false));
         for (Object o : MiniJson.asArr(p.get("home"))) { Map<String, Object> m = MiniJson.asObj(o); String hp = s(m, "path"); if (!hp.isEmpty()) out.add(new StorageDetailRow("home", hp, hp, "", nonNegLong(m.get("bytes")), 0, false)); }
         return out;
     }

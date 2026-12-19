@@ -57,7 +57,7 @@ public final class PageWindowReducer {
         String nextTitle = page.title().isEmpty() ? s.title() : page.title();
         String nextCwd = page.cwd().isEmpty() ? s.cwd() : page.cwd();
         int nextEpoch = Math.max(s.schemaEpoch(), page.schemaEpoch());
-        ContextUsageState nextCtx = s.contextUsage().withPageTokens(page.contextTokens());
+        ContextUsageState nextCtx = s.contextUsage().withPageUsage(page);
         long nextDur = page.lastRunDurationMs() > 0L ? page.lastRunDurationMs() : s.lastRunDurationMs();
         int nextOut = page.lastRunOutputTokens() > 0 ? page.lastRunOutputTokens() : s.lastRunOutputTokens();
 

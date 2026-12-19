@@ -25,8 +25,16 @@ public record NativeSessionPage(
     String nextCursor,
     boolean hasMoreNewer,
     boolean anchored,
-    List<LiveStatusModels.TaskItem> tasks
+    List<LiveStatusModels.TaskItem> tasks,
+    int contextWindow
 ) {
+    public NativeSessionPage(String id,String title,String cwd,int schemaEpoch,List<UiBlock> blocks,
+        String cursor,boolean hasMore,long size,String liveRunId,Map<String,ToolResultPatch> toolResults,
+        String busBoot,long busSeq,int contextTokens,long lastRunDurationMs,int lastRunOutputTokens,
+        String nextCursor,boolean hasMoreNewer,boolean anchored,List<LiveStatusModels.TaskItem> tasks){
+        this(id,title,cwd,schemaEpoch,blocks,cursor,hasMore,size,liveRunId,toolResults,busBoot,busSeq,
+            contextTokens,lastRunDurationMs,lastRunOutputTokens,nextCursor,hasMoreNewer,anchored,tasks,0);
+    }
     public NativeSessionPage(
         String id, String title, String cwd, int schemaEpoch, List<UiBlock> blocks,
         String cursor, boolean hasMore, long size, String liveRunId, Map<String, ToolResultPatch> toolResults,
@@ -100,6 +108,7 @@ public record NativeSessionPage(
         busBoot = UiBlock.safe(busBoot);
         busSeq = Math.max(0L, busSeq);
         contextTokens = contextTokens < 0 ? -1 : contextTokens;
+        contextWindow=Math.max(0,contextWindow);
         lastRunDurationMs = Math.max(0L, lastRunDurationMs);
         lastRunOutputTokens = Math.max(0, lastRunOutputTokens);
         nextCursor = UiBlock.safe(nextCursor);

@@ -828,7 +828,7 @@ function indentOf(line) {
 }
 
 function parseTableAlign(sepRow) {
-  var cells = sepRow.replace(/^\||\|$/g, "").split("|");
+  var cells = splitTableRow(sepRow);
   var out = [];
   for (var i = 0; i < cells.length; i++) {
     var c = cells[i].trim();
@@ -840,15 +840,32 @@ function parseTableAlign(sepRow) {
 }
 
 function splitTableRow(row) {
-  var s = row.trim().replace(/^\||\|$/g, "");
-  var cells = [], cur = "";
+  var s = row.trim().replace(/^\|/, "");
+  var cells = [], cur = "", ticks = 0, trailing = false;
   for (var i = 0; i < s.length; i++) {
+    trailing = false;
     if (s[i] === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
-    if (s[i] === "|") { cells.push(cur.trim()); cur = ""; continue; }
+    if (s[i] === "`") {
+      var start = i;
+      while (s[i+1] === "`") i++;
+      var n = i - start + 1;
+      if (!ticks || n === ticks) ticks = ticks ? 0 : n;
+      cur += s.slice(start,i+1);continue;
+    }
+    if (!ticks && s[i] === "|") { cells.push(cur.trim()); cur = ""; trailing = true; continue; }
+    if (!ticks && s[i] === "<") {
+      var br = /^<br\s*\/?\s*>/i.exec(s.slice(i,i+10));
+      if (br) { cur += "\n"; i += br[0].length-1;continue; }
+    }
     cur += s[i];
   }
-  cells.push(cur.trim());
+  if (!trailing) cells.push(cur.trim());
   return cells;
+}
+function tableSeparator(line) {
+  if (!line || line.indexOf("|") < 0) return false;
+  var cells = splitTableRow(line);
+  return cells.length > 0 && cells.every(function(cell){return /^:?-+:?$/.test(cell);});
 }
 
 function isSetextLine(raw) {
@@ -1114,7 +1131,9 @@ function parseMarkdownBlocks(text, opts) {
     }
 
     // 表格行
-    if (/^[ \t]*\|.*\|[ \t]*$/.test(raw)) {
+    if (/^[ \t]*\|.*\|[ \t]*$/.test(raw) ||
+        (raw.indexOf("|")>=0 && (tblBuf.length>0 || (tableSeparator(lines[li+1]) &&
+          splitTableRow(raw).length===splitTableRow(lines[li+1]).length)))) {
       flushPara(); flushBq();
       tblBuf.push(raw.trim());
       continue;
@@ -1347,8 +1366,13 @@ function isBgShellResult(name, input, text, ok) {
 function toolCategory(name, input) {
   var bn = baseNameOfTool(name, input).toLowerCase();
   if (bn === "pocket_read" || bn === "pocket_read_lines") return "read";
-  if (bn === "pocket_propose_create" || bn === "pocket_propose_edit") return "edit";
-  if (bn === "pocket_list" || bn === "pocket_tree" || bn === "pocket_search") return "search";
+  if (bn === "pocket_propose_create" || bn === "pocket_propose_edit") return "draft";
+  if (bn === "pocket_review") return "review";
+  if (["android_exec","exec_command","write_stdin"].includes(bn)) return "shell";
+  if (["device_status","notify","clipboard_read","clipboard_write","open","share_file","app_list"].includes(bn)) return "device";
+  if (["pocket_list","pocket_tree","list_dir","ls"].includes(bn)) return "directory";
+  if (bn === "filechange" || bn === "apply_patch") return "edit";
+  if (bn === "pocket_search") return "search";
   if (bn === "read_file" || bn === "view_file" || bn === "view_file_outline" || bn === "view_code_item" || bn === "read" || bn === "list_dir") return "read";
   if (bn === "edit_file" || bn === "write_file" || bn === "write_to_file" || bn === "replace_file_content" || bn === "multi_replace_file_content" || bn === "edit" || bn === "write" || bn === "multiedit" || bn === "notebookedit" || bn === "generate_image") return "edit";
   if (isShellToolName(name, input) || bn === "command_status" || bn === "send_command_input" || bn === "read_terminal") return "shell";
@@ -1358,8 +1382,12 @@ function toolCategory(name, input) {
 
 function stepSummary(cats) {
   var parts = [];
-  if (cats.read) parts.push("读取 " + cats.read + " 个文件");
-  if (cats.edit) parts.push("修改 " + cats.edit + " 个文件");
+  if (cats.directory) parts.push("查看目录 " + cats.directory + " 次");
+  if (cats.read) parts.push("读取 " + cats.read + " 次");
+  if (cats.draft) parts.push("拟议变更 " + cats.draft + " 项");
+  if (cats.review) parts.push("提交审核 " + cats.review + " 次");
+  if (cats.device) parts.push("设备操作 " + cats.device + " 次");
+  if (cats.edit) parts.push("编辑 " + cats.edit + " 次");
   if (cats.shell) parts.push("运行 " + cats.shell + " 条命令");
   if (cats.search) parts.push("搜索 " + cats.search + " 次");
   if (cats.other) parts.push("其他 " + cats.other + " 步");
@@ -1462,7 +1490,7 @@ function summarizeToolInput(name, input, cwd) {
 }
 
 function previewToolInput(name, input) {
-  if (String(name).startsWith("pocket_") && (!input || !Object.keys(input).length)) return "";
+  if (!input || (typeof input === "object" && !Object.keys(input).length)) return "";
   var bn = baseNameOfTool(name, input).toLowerCase();
   var rich = bn === "update_steps" || bn === "todowrite"
     || bn === "edit" || bn === "multiedit" || bn === "write"
@@ -1483,7 +1511,7 @@ function previewJson(v, maxLen) {
 
 function summarizeGroupTitle(entries) {
   var tools = 0, thinks = 0, running = 0, bg = 0, errs = 0, interr = 0, unk = 0, cancel = 0, okTool = 0, okThink = 0;
-  var cats = { read: 0, edit: 0, shell: 0, search: 0, other: 0 };
+  var cats = { directory: 0, draft: 0, review: 0, device: 0, read: 0, edit: 0, shell: 0, search: 0, other: 0 };
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i];
     if (!e) continue;
@@ -2300,7 +2328,13 @@ function reduceLiveEvent(st, ev) {
       if (ev.text) pushTextDelta(ev.text, false);
       break;
     case "assistant_text":
-      if (ev.text) pushTextDelta(ev.text, true);
+      if (ev.text) {
+        // Codex completion corrects only the last message item, not the whole paragraph.
+        if (Number.isInteger(ev.replaceChars)) {
+          if (ev.replaceChars >= 0 && ev.replaceChars <= st.segText.length)
+            pushTextDelta(st.segText.slice(0, st.segText.length - ev.replaceChars) + ev.text, true);
+        } else pushTextDelta(ev.text, true);
+      }
       break;
     case "thinking_delta":
     case "thinking": {

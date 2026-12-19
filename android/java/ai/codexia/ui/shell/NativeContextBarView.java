@@ -360,7 +360,7 @@ public final class NativeContextBarView extends View {
                         + (u.compacting() ? NativeTheme.t("正在压缩上下文…") : (u.percent() + "%"));
                 }
             } else if (u.contextTokens() > 0) {
-                ctxPart = NativeTheme.f("上下文 {0} · 容量未知", formatCompactTokens(u.contextTokens()));
+                ctxPart = NativeTheme.f("已用上下文 {0}", formatCompactTokens(u.contextTokens()));
             } else if (u.hasDisplayData()) {
                 int line = u.effectiveCompactLine();
                 if (line > 0) {
@@ -420,7 +420,7 @@ public final class NativeContextBarView extends View {
         if (u == null) return "";
         if (u.compacting()) return NativeTheme.t("正在压缩上下文…");
         if (u.hasBarData()) return formatTokens(u.contextTokens()) + " / " + formatTokens(u.effectiveScale());
-        return u.contextTokens() > 0 ? NativeTheme.f("上下文 {0} · 容量未知", formatTokens(u.contextTokens())) : "";
+        return u.contextTokens() > 0 ? NativeTheme.f("已用上下文 {0}", formatTokens(u.contextTokens())) : "";
     }
 
     public static String formatPercentText(ContextUsageState u) {

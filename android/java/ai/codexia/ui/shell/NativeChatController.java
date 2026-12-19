@@ -358,7 +358,7 @@ final class NativeChatController {
             cur.sessionId(), cur.title(), cur.cwd(), cur.schemaEpoch(), tailBlocks, tail.pageCursor(),
             pages.size() > 1 || cur.hasMoreOlder(), 0L, cur.liveStreaming() ? liveness.trackedRunId() : "",
             cur.toolResults(), "", 0L, cur.contextUsage().contextTokens(),
-            cur.lastRunDurationMs(), cur.lastRunOutputTokens()));
+            cur.lastRunDurationMs(), cur.lastRunOutputTokens(),"",false,false,List.of(),cur.contextUsage().contextWindow()));
     }
 
     private void fetchInitialPage(long gen, String sid, String searchQuery,

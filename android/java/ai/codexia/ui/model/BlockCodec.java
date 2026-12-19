@@ -38,7 +38,7 @@ public final class BlockCodec {
         boolean anchored = MiniJson.bool(root, "anchored", false);
         List<LiveStatusModels.TaskItem> tasks = LiveStatusCodec.decodeTaskItems(MiniJson.asArr(root.get("tasks")));
         return new NativeSessionPage(id, title, cwd, epoch, blocks, cursor, hasMore, size, liveRunId, trMap,
-            busBoot, busSeq, contextTokens, lastRunDurationMs, lastRunOutputTokens, nextCursor, hasMoreNewer, anchored, tasks);
+            busBoot, busSeq, contextTokens, lastRunDurationMs, lastRunOutputTokens, nextCursor, hasMoreNewer, anchored, tasks, MiniJson.numInt(root,"contextWindow",0));
     }
 
     public static List<UiBlock> decodeBlockList(List<Object> arr) {

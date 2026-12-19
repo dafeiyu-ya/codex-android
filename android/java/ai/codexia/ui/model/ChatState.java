@@ -104,7 +104,7 @@ public record ChatState(
             page.cursor(), page.hasMore(),
             false, false, streaming, sseConnected, "", expandedToolIds,
             blocksSeq + 1L, prependSeq, 0,
-            contextUsage.withPageTokens(page.contextTokens()),
+            contextUsage.withPageUsage(page),
             page.lastRunDurationMs(), streaming ? 0 : page.lastRunOutputTokens(),
             page.hasMoreNewer() ? page.nextCursor() : "", page.hasMoreNewer()
         );
@@ -118,7 +118,7 @@ public record ChatState(
         boolean streaming = !page.liveRunId().isEmpty();
         String nextSid = page.id().isEmpty() ? sessionId : page.id();
         String nextTitle = page.title().isEmpty() ? title : page.title();
-        ContextUsageState nextCtx = contextUsage.withPageTokens(page.contextTokens());
+        ContextUsageState nextCtx = contextUsage.withPageUsage(page);
         long nextDur = page.lastRunDurationMs() > 0L ? page.lastRunDurationMs() : lastRunDurationMs;
         int nextOut = page.lastRunOutputTokens() > 0 ? page.lastRunOutputTokens() : lastRunOutputTokens;
         if (droppedFromBottom > 0 || hasMoreNewer) {

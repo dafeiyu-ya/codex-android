@@ -242,7 +242,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     private PageShellKit.CardList buildJunkCard(Context ctx) {
         SettingsOpsModels.StorageCat jk = report.category("junk");
         long bytes = jk != null ? jk.bytes() : 0L, autoBytes = jk != null ? jk.cleanableBytes() : 0L; int autoCount = jk != null ? jk.cleanableCount() : 0;
-        String desc = NativeTheme.f("调试日志、shell 快照、MCP 日志、.claude.json 的备份，共 {0}；可清的 {1} 项 {2}（30 天前的，备份留最新 5 份）", SettingsOpsModels.formatBytes(bytes), autoCount, SettingsOpsModels.formatBytes(autoBytes));
+        String desc = NativeTheme.f("调试日志、shell 快照、MCP 日志、工作台配置备份，共 {0}；可清的 {1} 项 {2}（30 天前的，备份留最新 5 份）", SettingsOpsModels.formatBytes(bytes), autoCount, SettingsOpsModels.formatBytes(autoBytes));
         TextView cleanBtn = makeBtn(ctx, NativeTheme.t("立即清理"), "ghost", () -> showConfirmDialog(NativeTheme.t("工作台杂物"), desc, NativeTheme.t("立即清理"), "danger", () -> runClean("junk", null)));
         setBtnEnabled(cleanBtn, autoBytes > 0L && !cleaning);
         PageShellKit.CardList card = makeCard(ctx); card.addRow(buildCardHead(ctx, NativeTheme.t("工作台杂物"), desc, cleanBtn)); return card;
@@ -417,7 +417,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
             case "cli" -> "Codex CLI " + r.label() + (r.active() ? " · " + NativeTheme.t("正在用") : "");
             case "pkg" -> NativeTheme.f("pkg 装的 {0}", r.id() + (r.label().isEmpty() ? "" : " " + r.label()));
             case "workspace" -> NativeTheme.t("工作区");
-            case "shared" -> r.id().endsWith("/hachimia") ? NativeTheme.t("共享目录 /sdcard/gemini") : (NativeTheme.t("共享目录") + " " + r.id());
+            case "shared" -> r.id().isBlank() ? NativeTheme.t("共享目录") : (NativeTheme.t("共享目录") + " " + r.id());
             default -> r.label().isEmpty() ? r.id() : r.label();
         };
     }

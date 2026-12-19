@@ -226,12 +226,14 @@ public final class NativeSessionMetaSync {
                     lastModelSyncGen = -1L; // Keep the last result; a failed read is not a model change.
                     return;
                 }
+                boolean changedModel=modeSid.equals(sid)&&!modelInfo.provider().isEmpty()
+                    &&!resolvedActiveModel(modelInfo).equals(resolvedActiveModel(info));
                 modeSid=sid;modeProject=pProj==null?"":pProj;scopedMode=info.documentMode();
                 acceptModel(info);
                 host.syncModeLabel();
                 if (cat != null && cat.provider().equals(info.provider())) {
                     store.dispatch(s -> s.viewGen() == capturedGen && sid.equals(s.sessionId())
-                        ? s.withContextUsage(s.contextUsage().withModelLimits(cat.contextWindow(), cat.compactLine()))
+                        ? s.withContextUsage(s.contextUsage().withModelLimits(cat.contextWindow()>0||changedModel?cat.contextWindow():-1, cat.compactLine()))
                         : s);
                 }
             });

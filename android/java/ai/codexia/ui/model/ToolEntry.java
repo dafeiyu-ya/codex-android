@@ -26,6 +26,10 @@ public record ToolEntry(
         inputPreview = inputPreview == null ? "" : inputPreview;
         outputPreview = outputPreview == null ? "" : outputPreview;
         status = status == null ? "done" : status;
+        if (!"thinking".equals(kind)&&!"think".equals(kind)) {
+            if ("{}".equals(inputPreview.trim())) inputPreview="";
+            if ("{}".equals(summary.trim()) || summary.equals(name)) summary="";
+        }
     }
 
     public ToolEntry withResult(boolean ok, boolean cancelled, String output) {
@@ -52,6 +56,14 @@ public record ToolEntry(
     public String category() {
         if (isThinking()) return "thinking";
         String n = name.toLowerCase(Locale.ROOT);
+        switch(n){
+            case "android_exec", "exec_command", "write_stdin" -> {return "shell";}
+            case "pocket_propose_create", "pocket_propose_edit" -> {return "draft";}
+            case "pocket_list", "pocket_tree", "list_dir", "ls" -> {return "directory";}
+            case "pocket_review" -> {return "review";}
+            case "clipboard_read", "clipboard_write", "share_file", "open", "notify", "app_list", "device_status" -> {return "device";}
+            case "apply_patch", "filechange" -> {return "edit";}
+        }
         if (n.equals("todowrite") || n.equals("update_steps") || n.equals("ask_question")
             || n.equals("askuserquestion") || n.equals("exitplanmode")
             || n.equals("send_message") || n.equals("invoke_subagent")
@@ -59,7 +71,7 @@ public record ToolEntry(
             return "other";
         }
         if (n.equals("read_url_content") || n.equals("webfetch") || n.equals("search_web")
-            || n.equals("websearch") || n.equals("find_by_name") || n.equals("list_dir") || n.equals("ls")
+            || n.equals("websearch") || n.equals("find_by_name")
             || n.contains("web") || n.contains("fetch")
             || n.contains("grep") || n.contains("glob") || n.contains("search")) {
             return "search";

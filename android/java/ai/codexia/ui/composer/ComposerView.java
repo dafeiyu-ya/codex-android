@@ -389,6 +389,7 @@ public final class ComposerView extends LinearLayout {
         this.theme = nextTheme; this.lastTheme = nextTheme;
         applyBottomBarBackground();
         if (getWidth() > 0) updateInnerPadding();
+        ComposerLayoutHelper.applyCompletionBottomMargin(completionView,theme,oceanInputStyle);
         stripsView.setTheme(theme); completionView.applyTheme(theme); attachmentBar.applyTheme(theme);
         pillBar.applyTheme(theme); metaBar.applyTheme(theme); syncSendButtons();
     }

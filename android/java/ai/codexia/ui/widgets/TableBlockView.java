@@ -39,6 +39,7 @@ public final class TableBlockView extends HorizontalScrollView {
     private float downY;
     private boolean suppressInitialAwaken;
     private boolean userTouchScroll;
+    private String boundId="",boundMessage="";
     private Runnable onLongPressAction;
     private final OnLongClickListener longPressListener = v -> {
         if (onLongPressAction != null) onLongPressAction.run();
@@ -162,6 +163,11 @@ public final class TableBlockView extends HorizontalScrollView {
 
     public void bind(TableBlock block, NativeTheme theme, Runnable onRenderCrash, Runnable onLongPress) {
         userTouchScroll = false;
+        if (!block.blockId().equals(boundId)||!block.msgId().equals(boundMessage)) {
+            boundId=block.blockId();boundMessage=block.msgId();
+            // Stop a fling left by a recycled row and show the first column of the new table.
+            fling(0);scrollTo(0,0);
+        }
         this.onLongPressAction = onLongPress;
         if (theme != null && this.theme != theme) {
             this.theme = theme;
@@ -172,7 +178,7 @@ public final class TableBlockView extends HorizontalScrollView {
 
     private static final class TableCanvasView extends View {
         private record LayoutCacheKey(
-            TableBlock block, int availWidth, float bodySp, float fontScale, float density, boolean useSerif, String fontTag
+            TableBlock block, int availWidth, float bodySp, float fontScale, float density, boolean useSerif, String fontTag, int headerColor, int bodyColor, float textSize
         ) {}
         private record CachedTableLayout(
             int colCount, int rowCount, int[] colWidths, int[] colLefts,
@@ -234,6 +240,7 @@ public final class TableBlockView extends HorizontalScrollView {
             NativeTheme prev = this.theme;
             boolean typoChanged = prev == null
                 || prev.useSerif != t.useSerif
+                || prev.fg!=t.fg || SkinVisuals.tableCellFgColor(prev.tokens)!=SkinVisuals.tableCellFgColor(t.tokens)
                 || prev.readTypeface != t.readTypeface
                 || prev.readBoldTypeface != t.readBoldTypeface
                 || Float.compare(prev.bodySp, t.bodySp) != 0
@@ -303,7 +310,8 @@ public final class TableBlockView extends HorizontalScrollView {
                 return;
             }
             LayoutCacheKey ck = new LayoutCacheKey(
-                block, availWidth, theme.bodySp, theme.fontScale, theme.density, theme.useSerif, NativeFontLoader.activeFontTag());
+                block, availWidth, theme.bodySp, theme.fontScale, theme.density, theme.useSerif, NativeFontLoader.activeFontTag(),
+                headerPaint.getColor(),cellPaint.getColor(),cellPaint.getTextSize());
             CachedTableLayout hit;
             synchronized (LAYOUT_CACHE) { hit = LAYOUT_CACHE.get(ck); }
             if (hit != null) {
@@ -351,6 +359,24 @@ public final class TableBlockView extends HorizontalScrollView {
                 colWidths[c] = Math.max(minCol, colW);
             }
 
+            // Keep short columns natural, wrap long cells, and allow scrolling for dense tables.
+            int floor=Math.max(theme.dp(82),Math.round(cellPaint.getTextSize()*5f)+padH*2);
+            int cap=Math.max(floor,Math.min(theme.dp(420),Math.round(availWidth*0.80f)));
+            int minTotal=0;
+            for(int c=0;c<colCount;c++){
+                colWidths[c]=Math.min(colWidths[c],cap);
+                minTotal+=Math.min(floor,colWidths[c]);
+            }
+            if(minTotal<=availWidth){
+                // Find the widest common cap that preserves all narrow columns.
+                int lo=floor,hi=cap;
+                while(lo<hi){
+                    int mid=(lo+hi+1)/2,sum=0;
+                    for(int v:colWidths)sum+=Math.min(v,mid);
+                    if(sum<=availWidth)lo=mid;else hi=mid-1;
+                }
+                for(int c=0;c<colCount;c++)colWidths[c]=Math.min(colWidths[c],lo);
+            }
             int sumW = computeColumnWidthsAndTotal(colWidths, availWidth);
 
             colLefts = new int[colCount];
@@ -382,7 +408,8 @@ public final class TableBlockView extends HorizontalScrollView {
             for (int r = 0; r < rowCount; r++) {
                 rowTops[r] = y;
                 int maxH = theme.dp(26);
-                TextPaint tp = r == 0 ? headerPaint : cellPaint;
+                // StaticLayout retains its paint. Never share a mutable holder paint through the global cache.
+                TextPaint tp = new TextPaint(r == 0 ? headerPaint : cellPaint);
                 int singleH = r == 0 ? hSingleH : cSingleH;
                 int base = r * colCount;
                 for (int c = 0; c < colCount; c++) {
@@ -398,6 +425,7 @@ public final class TableBlockView extends HorizontalScrollView {
                         StaticLayout sl = StaticLayout.Builder.obtain(txt, 0, txt.length(), tp, innerW)
                             .setAlignment(align)
                             .setIncludePad(false)
+                            .setUseLineSpacingFromFallbacks(true)
                             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                             .build();
@@ -484,6 +512,7 @@ public final class TableBlockView extends HorizontalScrollView {
                         StaticLayout sl = layouts[idx];
                         if (sl != null) {
                             canvas.save();
+                            canvas.clipRect(cl,rt,cr,rb);
                             canvas.translate(cl + padH, top);
                             sl.draw(canvas);
                             canvas.restore();

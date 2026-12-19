@@ -23,7 +23,9 @@ export function accumulate(r,s,m){
     const cur=count(total?.[key]),prev=s.tokenBase?.[key];
     r.usage[key]=Number.isSafeInteger(prev)&&prev<=cur ? cur-prev : (!s.turns.length&&cur>0)?cur:count(last[key]);
   }
-  r.nextBase=total;r.context=count(last.totalTokens);r.window=count(m.window);
+  r.nextBase=total;
+  if(Number.isSafeInteger(last.totalTokens)&&last.totalTokens>=0)r.context=last.totalTokens;
+  if(count(m.window)>0)r.window=m.window;
 }
 export function record(r,s){
   if(!s||!r.usage||!identity.scope)return;

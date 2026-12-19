@@ -331,7 +331,7 @@ public final class ToolStepContentFormatter {
     public static boolean isPathLikeArg(ToolEntry entry) {
         if (entry == null || entry.isThinking()) return false;
         String cat = entry.category();
-        return "read".equals(cat) || "edit".equals(cat);
+        return "read".equals(cat) || "edit".equals(cat)||"draft".equals(cat)||"directory".equals(cat);
     }
 
     public static boolean isImageToolEntry(ToolEntry entry) {
@@ -380,6 +380,7 @@ public final class ToolStepContentFormatter {
 
     public static CharSequence formatStepHead(ToolEntry entry, NativeTheme theme, String cwd) {
         String ck = entry.isThinking() + "|" + entry.name() + "|" + entry.summary() + "|" + cwd
+            + "|" + ai.codexia.ui.theme.NativeFontLoader.activeFontTag()+"|"+Locale.getDefault()+"|"+toolVerb(entry.name())
             + "|" + theme.tokens.toolColor + "|" + theme.tokens.fg3Decor + "|" + theme.dark;
         if (!entry.summary().isEmpty()) {
             synchronized (HEAD_CACHE) { CharSequence hit = HEAD_CACHE.get(ck); if (hit != null) return hit; }
@@ -405,7 +406,8 @@ public final class ToolStepContentFormatter {
         sb.setSpan(RichTextFormatter.typefaceSpan(theme.uiBoldTypeface), 0, verb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         String rawArg = !entry.summary().isEmpty() ? entry.summary() : firstLine(entry.inputPreview());
         rawArg = ToolStepRichBodyHelper.summarizeStepsFallback(entry.name(), rawArg, entry.inputPreview());
-        if("{}".equals(rawArg.trim())&&entry.name().startsWith("pocket_"))rawArg="";
+        if("{}".equals(rawArg.trim())||rawArg.equals(entry.name()))rawArg="";
+        if(rawArg.startsWith("{")&&isPathLikeArg(entry))rawArg=entry.inputPath();
         String arg = shortToolArg(rawArg, cwd);
         boolean pathLike = isPathLikeArg(entry);
         if (pathLike && arg.length() > 72) arg = middleTruncatePath(arg, 72);
@@ -468,6 +470,13 @@ public final class ToolStepContentFormatter {
         if (name == null || name.isEmpty()) return NativeTheme.t("执行");
         String n = normalizeToolKey(name);
         switch (n) {
+            case "pocket_device_settings": return NativeTheme.t("打开系统设置");
+            case "pocket_ask": return NativeTheme.t("询问");
+            case "exec_command": case "commandexecution": return NativeTheme.t("运行");
+            case "write_stdin": return NativeTheme.t("终端交互");
+            case "apply_patch": case "filechange": return NativeTheme.t("应用修改");
+            case "mcp": return NativeTheme.t("调用 MCP");
+            case "tool": return NativeTheme.t("执行工具");
             case "device_status": return NativeTheme.t("查看设备状态");
             case "clipboard_read": return NativeTheme.t("读取剪贴板");
             case "clipboard_write": return NativeTheme.t("写入剪贴板");
@@ -541,6 +550,12 @@ public final class ToolStepContentFormatter {
     public static String toolIconName(String name, String inputPreview) {
         if (name == null || name.isEmpty()) return "ic_tool_shell";
         String n = normalizeToolKey(name);
+        switch(n){
+            case "pocket_review", "pocket_propose_create", "pocket_propose_edit", "filechange", "apply_patch" -> {return "ic_tool_edit";}
+            case "pocket_list", "pocket_tree", "app_list", "device_status" -> {return "ic_tool_list";}
+            case "pocket_search" -> {return "ic_tool_search";}
+            case "clipboard_read", "clipboard_write", "share_file", "open", "notify" -> {return "ic_tool_msg";}
+        }
         if (n.contains("web") || n.contains("url") || n.contains("fetch")) return "ic_tool_web";
         if (n.contains("image") || n.contains("img")) return "ic_tool_img";
         if (n.contains("read") || n.contains("view")) {

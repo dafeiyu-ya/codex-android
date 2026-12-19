@@ -291,12 +291,16 @@ public final class RichTextFormatter {
                     int fgCol = linkCol != 0 ? linkCol : (localPath ? theme.accent
                         : (theme != null ? (boldCode ? (theme.dark ? 0xFFFFFFFF : 0xFF000000) : theme.inlineCodeFg) : 0));
                     if (codePadHPx > 0f) {
-                        int firstEnd = Math.min(en, Character.offsetByCodePoints(s, st, 1));
+                        // Keep short ASCII identifiers intact, but never make an entire long path unbreakable.
+                        // Spans operate over the original string: no synthetic spaces in copy, selection or file links.
+                        boolean token=codeText.length()<=12&&codeText.matches("[A-Za-z0-9._/+#:@~-]+");
+                        boolean longToken=codeText.length()>12&&codeText.matches("[A-Za-z0-9._/+#:@~-]+");
+                        int firstEnd = token?en:Math.min(en, Character.offsetByCodePoints(s,st,longToken?3:1));
                         if (firstEnd >= en) {
                             sb.setSpan(new RichTextSpans.CodeEdgePadSpan(theme.monoTypeface, codeRel, fgCol, boldCode, codePadHPx, codePadHPx),
                                 st, en, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                         } else {
-                            int lastStart = Math.max(firstEnd, Character.offsetByCodePoints(s, en, -1));
+                            int lastStart = Math.max(firstEnd, Character.offsetByCodePoints(s,en,longToken?-3:-1));
                             sb.setSpan(new RichTextSpans.CodeEdgePadSpan(theme.monoTypeface, codeRel, fgCol, boldCode, codePadHPx, 0f),
                                 st, firstEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                             if (lastStart > firstEnd) {

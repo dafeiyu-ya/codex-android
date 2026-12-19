@@ -13,6 +13,9 @@ final class CodexTurn {
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
+    private final java.util.Set<String> completedItems=new java.util.HashSet<>();
+    private final java.util.Set<String> startedItems=new java.util.HashSet<>();
+    private String activeMessage="";
     final boolean scheduled,planOnly,reviewOnly;
     String deviceSource="";
     final String mode;
@@ -102,6 +105,11 @@ final class CodexTurn {
     private static String excerpt(String s){
         return s.length()<=12000?s:Wire.clip(s,2400)+"\n[中间内容省略]\n"+tail(s,9500);
     }
+    private static String displayState(String state){
+        return switch(state){case "inProgress","running","started"->"执行中";case "completed","success"->"已完成";
+            case "failed","error"->"失败";case "declined"->"已拒绝";case "cancelled","canceled"->"已取消";
+            case "interrupted"->"已中断";default->state;};
+    }
     void event(String method, JSONObject params) {
         if(ended)return;
         if(method.equals("turn/diff/updated")&&fullAccess()){
@@ -141,6 +149,8 @@ final class CodexTurn {
         }
         if(method.equals("item/agentMessage/delta")) {
             String key=params.optString("itemId"), text=params.optString("delta");
+            if(text.isEmpty()||!key.isEmpty()&&completedItems.contains("agentMessage:"+key))return;
+            activeMessage=key;
             StringBuilder buf=streamed.get(key);
             if(buf==null){buf=new StringBuilder();streamed.put(key,buf);if(!first)delta("\n\n"); first=false;}
             buf.append(text);delta(text);return;
@@ -149,12 +159,18 @@ final class CodexTurn {
         if(!done&&!method.equals("item/started"))return;
         JSONObject i=params.optJSONObject("item"); if(i==null)return;
         String kind=i.optString("type"),key=i.optString("id");
+        // Deduplicate by protocol identity, never collapse repeated words or legitimate matching answers.
+        if(!key.isEmpty()){
+            String ident=kind+":"+key;
+            if(done){if(!completedItems.add(ident))return;startedItems.remove(ident);}
+            else if(completedItems.contains(ident)||!startedItems.add(ident))return;
+        }
         if(kind.equals("agentMessage")&&done){
             StringBuilder buf=streamed.remove(key);
             String text=i.optString("text");
-            if(buf==null){if(!first)delta("\n\n");first=false;delta(text);}
-            else if(text.startsWith(buf.toString()))delta(text.substring(buf.length()));
-            else if(!text.isEmpty())out.accept(obj("op","correct","id",id,"length",buf.length(),"text",text));
+            if(buf==null){if(text.isEmpty())return;activeMessage=key;if(!first)delta("\n\n");first=false;delta(text);}
+            else if(activeMessage.equals(key)&&text.startsWith(buf.toString()))delta(text.substring(buf.length()));
+            else if(!text.isEmpty()&&activeMessage.equals(key))out.accept(obj("op","correct","id",id,"length",buf.length(),"text",text));
             return;
         }
         if(kind.equals("dynamicToolCall")&&AndroidCommand.NAME.equals(i.optString("tool"))){
@@ -189,6 +205,8 @@ final class CodexTurn {
         }
         if(kind.equals("collabAgentToolCall")){
             String tool=i.optString("tool"),state=i.optString("status");
+            String label=switch(tool){case "spawnAgent"->"启动子任务";case "wait"->"等待子任务";
+                case "sendInput"->"发送指令";case "resumeAgent"->"恢复子任务";case "closeAgent"->"关闭子任务";default->"子任务";};
             org.json.JSONArray agents=i.optJSONArray("receiverThreadIds");JSONObject states=i.optJSONObject("agentsStates");
             if(done&&agents!=null)for(int n=0;n<Math.min(agents.length(),24);n++){
                 String agent=agents.optString(n);if(agent.isEmpty())continue;
@@ -196,12 +214,12 @@ final class CodexTurn {
                 out.accept(obj("op","agent","id",id,"key",key,"agent",agent,"action",tool,"status",st,
                     "prompt",i.isNull("prompt")?"":Wire.clip(i.optString("prompt"),1000),"summary",info==null||info.isNull("message")?"":Wire.clip(info.optString("message"),2500)));
             }
-            out.accept(obj("op","tool","id",id,"key",key,"name","Agent","input",obj("description",tool),"done",done,"text",tool+" · "+state,"failed",state.equals("failed")));return;
+            out.accept(obj("op","tool","id",id,"key",key,"name","Agent","input",obj("description",label),"done",done,"text",label+" · "+displayState(state),"failed",state.equals("failed")));return;
         }
         if(kind.equals("webSearch")||kind.equals("mcpToolCall")||kind.equals("contextCompaction")){
             String name=kind.equals("webSearch")?"WebSearch":kind.equals("mcpToolCall")?"MCP":"上下文压缩";
             String detail=kind.equals("mcpToolCall")?i.optString("server")+" · "+i.optString("tool"):i.optString("query","");
-            out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"input",obj("description",Wire.clip(detail,300)),"text",detail+" · "+i.optString("status","已完成"),"failed",i.optString("status").equals("failed")));return;
+            out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"input",obj("description",Wire.clip(detail,300)),"text",(detail.isBlank()?"":detail+" · ")+displayState(i.optString("status",done?"已完成":"执行中")),"failed",i.optString("status").equals("failed")));return;
         }
         if(!kind.equals("dynamicToolCall")&&!kind.equals("commandExecution"))return;
         String name=kind.equals("dynamicToolCall")? i.optString("tool"):"Bash";
@@ -213,13 +231,13 @@ final class CodexTurn {
             String raw=i.isNull("aggregatedOutput")?"":i.optString("aggregatedOutput");
             String detail=done?excerpt(raw.isEmpty()&&cached!=null?cached:raw):"";
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);
-            String label=empty?"本机 · 未找到匹配 · exit 1":state.equals("declined")?"本机 · 已拒绝":exit<0?state:"本机 · exit "+exit;
+            String label=empty?"本机 · 未找到匹配 · exit 1":state.equals("declined")?"本机 · 已拒绝":exit<0?displayState(state):"本机 · exit "+exit;
             out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,"rawStatus",state,"exitCode",exit,
                 "input",obj("command",Wire.clip(i.optString("command"),600)),"display",detail,
                 "text",label,"failed",done&&!empty&&(exit>0||state.equals("failed")||state.equals("declined"))));
             return;
         }
-        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",state,
+        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",displayState(state),
             "failed",state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true)));
     }
     private static JSONObject counts(JSONObject j) {

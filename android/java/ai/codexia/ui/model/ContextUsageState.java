@@ -57,6 +57,11 @@ public record ContextUsageState(
         return tokens < 0 ? this : new ContextUsageState(tokens, contextWindow, compactLine, compacting);
     }
 
+    public ContextUsageState withPageUsage(NativeSessionPage page) {
+        return new ContextUsageState(page.contextTokens()>=0?page.contextTokens():contextTokens,
+            page.contextWindow()>0?page.contextWindow():contextWindow,compactLine,compacting);
+    }
+
     public ContextUsageState withUsageEvent(int tokens, int window) {
         return new ContextUsageState(
             tokens >= 0 ? tokens : contextTokens,

@@ -44,7 +44,10 @@ export async function routeSessionApi(req,res,u,p){
     const current=currentSession?.model||u.searchParams.get('model')||model;
     const choices=identity.models.length?identity.models:model?[{id:model,name:model}]:[];
     const effort=currentSession?.effort||u.searchParams.get('effort')||(current===model?settings.effort:'')||'';
-    return ok({provider:'codex',listProvider:'codex',current,defaultModel:identity.model,effort,nativeModels:true,
+    const prior=currentSession?.turns.at(-1);
+    const contextWindow=(current&&currentSession?.lastWindow?.model===current?currentSession.lastWindow.tokens:0)
+      ||(current&&prior?.model===current?prior.contextWindow:0)||choices.find(v=>v.id===current)?.context_window||0;
+    return ok({contextWindow,compactLine:settings.autoCompactWindow>=100000&&settings.autoCompactWindow<=1000000?settings.autoCompactWindow:0,provider:'codex',listProvider:'codex',current,defaultModel:identity.model,effort,nativeModels:true,
       providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
