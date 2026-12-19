@@ -35,6 +35,35 @@ final class AndroidFileOps implements WorkspaceFiles.Platform {
         }catch(ErrnoException e){throw new IOException("无法安全读取文件",e);}
         finally{if(fd!=null)try{Os.close(fd);}catch(ErrnoException ignored){}}
     }
+    @Override public java.util.List<String> pdfImages(Path file,int maxPages,int budget)throws IOException{
+        // Android PdfRenderer needs a seekable descriptor. Duplicate the same verified inode, never reopen by name.
+        java.util.ArrayList<String> result=new java.util.ArrayList<>();
+        try(java.io.InputStream stream=open(file)){
+            if(!(stream instanceof java.io.FileInputStream src))throw new IOException("PDF 描述符不可用");
+            android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.dup(src.getFD());
+            android.graphics.pdf.PdfRenderer renderer;
+            try{renderer=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception e){fd.close();throw new IOException("PDF 受保护或无法打开",e);}
+            try(renderer){
+                if(renderer.getPageCount()<1||renderer.getPageCount()>maxPages)throw new IOException("PDF 页数超出限制");
+                for(int n=0;n<renderer.getPageCount();n++){
+                    if(Thread.currentThread().isInterrupted())throw new IOException("已取消");
+                    try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(n)){
+                        int w=page.getWidth(),h=page.getHeight();if(w<1||h<1)throw new IOException("无效 PDF 页面");
+                        float scale=Math.min(2f,1440f/Math.max(w,h));
+                        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),android.graphics.Bitmap.Config.ARGB_8888);
+                        try{
+                            bmp.eraseColor(android.graphics.Color.WHITE);
+                            page.render(bmp,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+                            if(!bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,data))throw new IOException("PDF 编码失败");
+                            String url="data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(data.toByteArray());
+                            if((budget-=url.length())<0)throw new IOException("PDF 画面超出限制");result.add(url);
+                        }finally{bmp.recycle();}
+                    }
+                }
+            }
+        }return result;
+    }
     public void copyMode(Path from,Path to)throws IOException{
         try{Os.chmod(to.toString(),mode(from));}catch(ErrnoException e){throw new IOException("不能保留原始权限",e);}
     }

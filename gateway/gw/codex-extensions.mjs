@@ -1,6 +1,7 @@
 // Account-scoped, user-managed servers only. Repository files never start processes.
 import path from 'node:path';
-import {CFG} from './config.mjs';
+import {CFG,PREFIX} from './config.mjs';
+import fs from 'node:fs';
 import {identity,RUNS} from './runs.mjs';
 import {loadState,saveState} from './statefile.mjs';
 import {SETTINGS} from './settings-store.mjs';
@@ -12,6 +13,22 @@ const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_][\w.-]{0,63}$/.test(s)&&!Objec
 function servers(){
   if(!identity.scope)return {};
   return loadState(file(),{shape:x=>x&&typeof x==='object'&&!Array.isArray(x)?x:undefined,fallback:()=>({}),max:65536}).data;
+}
+// Installation creates a disabled definition only. Never replace a user's own entry.
+export function registerComponent({name,bin,component,version}){
+  if(!identity.scope||!valid(name)||!valid(bin)||!valid(component)||!PREFIX)return {ok:false,message:'尚未登录或组件元数据无效'};
+  const all=servers(),old=all[name];
+  if(old&&old.owner!==component)return {ok:false,message:'存在同名自定义服务，已保留'};
+  if(!fs.existsSync(path.join(PREFIX,'bin',bin)))return {ok:false,message:'找不到组件程序'};
+  all[name]={owner:component,version:String(version||''),transport:'stdio',target:bin,enabled:false,env:{}};
+  if(Object.keys(all).length>24||Buffer.byteLength(JSON.stringify(all))>=32000||!saveState(file(),all,{mode:0o600,pretty:false}))return {ok:false,message:'保存组件配置失败'};
+  if(old?.enabled)revoke();return {ok:true};
+}
+export function unregisterComponent(name,component){
+  if(!identity.scope)return {ok:false,message:'未连接账号'};
+  const all=servers(),old=all[name];if(!old||old.owner!==component)return {ok:true};
+  delete all[name];if(!saveState(file(),all,{mode:0o600,pretty:false}))return {ok:false,message:'移除组件配置失败'};
+  if(old.enabled)revoke();return {ok:true};
 }
 function flags(v,headers){
   const out=Object.create(null);
@@ -61,7 +78,7 @@ export async function extensionAction(req,u,p,b){
     return hostRequest('codexPlugins',{operation:op||'list',pluginId:String(b.id||''),scope:identity.scope});
   }
   checked(kind==='mcp','操作无效');const all=servers();
-  if(get&&!op)return {ok:true,items:Object.entries(all).map(([name,x])=>({name,target:x.target,user:true,disabled:!x.enabled,hdr:Object.keys(x.headers||{}).join(', '),ok:!!x.enabled,status:x.enabled?'已配置 · 完全访问时由 Codex 连接':'已停用'}))};
+  if(get&&!op)return {ok:true,items:Object.entries(all).map(([name,x])=>({name,target:x.target,user:true,disabled:!x.enabled,hdr:Object.keys(x.headers||{}).join(', '),ok:!!x.enabled,status:x.enabled?'已配置 · 本机执行时由 Codex 连接':x.owner?'组件已登记，等待启用':'已停用'}))};
   const name=get?u.searchParams.get('name'):b.name;checked(valid(name),'名称不合法');
   const old=all[name];if(op!=='add')checked(old,'未找到此服务');
   if(get&&op==='get')return {ok:true,name,target:old.target,transport:old.transport,envNames:Object.keys(old.env||{}),headerNames:Object.keys(old.headers||{})};

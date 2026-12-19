@@ -1,4 +1,4 @@
-import {extensionAction} from './codex-extensions.mjs';
+import {extensionAction,registerComponent,unregisterComponent} from './codex-extensions.mjs';
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -40,8 +40,8 @@ export function zipReadAsync(buf, max = 512 * 1024 * 1024) {
 }
 let EXT_LOCK=Promise.resolve();
 // Never convert a component install into an implicit grant to launch an MCP server.
-export function addMcp(){return {ok:false,message:'组件已安装，未授予 Codex 执行外部程序的权限'};}
-export function removeMcp(){return {ok:true};}
+export const addMcp=registerComponent;
+export const removeMcp=unregisterComponent;
 const USER_SETTINGS = () => path.join(CFG.home, ".pocket", "settings.json");
 function readSettingsFile(file) {
   // FIFO/设备/软链不能裸读：会同步阻塞或无限读（审查 11-05）

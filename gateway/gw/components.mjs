@@ -7,7 +7,7 @@ import { CFG, LIVE, LAST_LANG, PREFIX, log, tr, tz } from "./config.mjs";
 import { killTree, termEnv as toolEnv } from "./terminal.mjs";
 import { HERE } from "./config.mjs";
 import { NEXT, readJsonObj, sendJson } from "./http.mjs";
-import { termEnv } from "./terminal.mjs";
+import { termEnv,devkitProgram } from "./terminal.mjs";
 import { SKILLS_DIR, addMcp, removeMcp, skillMeta } from "./extensions.mjs";
 import { modulesInfo, modulesMissingFor } from "./modules.mjs";
 import { relocateTree } from "./comp-relocate.mjs";
@@ -954,7 +954,7 @@ function compMcpSpec(entry) {
 async function compRegisterMcp(id, b, rec) {
   const m = b.mcp;
   if (!m || !(rec.files || []).includes("bin/" + m.bin)) return;
-  const r = await addMcp({ name: m.name, transport: "stdio", target: path.join(PREFIX, "bin", m.bin) });
+  const r = await addMcp({ name:m.name,bin:m.bin,component:id,version:rec.version });
   if (!r.ok) { log(`[comp] ${id} 注册 MCP ${m.name} 失败：${r.message || "?"}`); return; }
   rec.mcp = m.name;
   if (!compWriteRecord(id, rec)) log(`[comp] ${id} 注册了 MCP ${m.name}，但安装记录没写进去`);
@@ -1210,7 +1210,7 @@ async function retireLegacyComponents() {
           } catch {}
         }
       });
-      if (mcpName) { try { await removeMcp(mcpName); } catch {} }
+      if (mcpName) { try { await removeMcp(mcpName,id); } catch {} }
       log(`[comp] 已清理下线组件 ${id} 的遗留记录`);
     } catch (e) {
       log(`[comp] 清理下线组件 ${id} 遗留记录失败：${e.message}`);
@@ -1647,7 +1647,7 @@ export async function compRemove(id) {
     });
     // 装的时候替用户注册的 MCP 一并拿掉（程序已经删了，留着只会每轮连不上）
     if (out.ok && mcpName) {
-      const r = await removeMcp(mcpName);
+      const r = await removeMcp(mcpName,id);
       log(r.ok ? `[comp] ${id} 已移除 MCP ${mcpName}` : `[comp] ${id} 移除 MCP ${mcpName} 失败：${r.message || "?"}`);
     }
     return out;
@@ -1739,13 +1739,14 @@ async function compPurgeData(id) {
 const GH = { job: null };
 // cccodroid：gh 组件装在 $PREFIX/bin；开发端没有组件这一层，用终端 PATH 里的 gh（devbin/gh）
 function ghBin() {
-  if (PREFIX) return path.join(PREFIX, "bin", "gh");
+  if (PREFIX) return devkitProgram("gh");
   for (const d of String(termEnv().PATH || "").split(":")) if (d && fs.existsSync(path.join(d, "gh"))) return path.join(d, "gh");
   return "";
 }
 const GH_USER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 function ghExec(args, timeout = 20000) {
-  return new Promise((resolve) => execFile(ghBin(), args, { env: termEnv(), timeout },
+  const bin=ghBin();if(!bin)return Promise.resolve({code:127,out:'',err:'GitHub CLI 未安装或启动入口不可用'});
+  return new Promise((resolve) => execFile(bin, args, { env: termEnv(), timeout },
     (e, out, err) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, out: String(out || ""), err: String(err || "") })));
 }
 function ghKill(job) {
@@ -1807,9 +1808,11 @@ function ghLogin() {
   const timer = setTimeout(() => { if (job.child) { job.state = "error"; job.error = "timeout"; ghKill(job); } }, 16 * 60000);
   timer.unref?.();
   child.on("error", (e) => { clearTimeout(timer); job.child = null; job.state = "error"; job.error = e.message; });
-  child.on("exit", async (code) => {
+  child.on("close", async (code) => {
     clearTimeout(timer);
     job.child = null;
+    if(GH.job!==job||job.state==='error')return;
+    job.code='';job.url='';
     if (job.state === "cancelled" || job.error === "timeout") return;
     if (code !== 0) {
       // 只取最后一行报错给界面（剪贴板那两行提示是 gh 自己复制失败，不算错）
@@ -1817,6 +1820,7 @@ function ghLogin() {
       job.state = "error"; job.error = (last || tz("gh 退出码 {code}", { code })).slice(0, 300);
       return;
     }
+    if(GH.job!==job)return;
     const s = await ghExec(["auth", "setup-git", "-h", "github.com"]);
     job.git = s.code === 0;
     job.state = "done";
@@ -1842,6 +1846,10 @@ async function handleGh(req, res, p) {
   if (!args) return sendJson(res, 404, { error: "not found" });
   if (GH.job && GH.job.state !== "starting" && GH.job.state !== "waiting") GH.job = null;
   const r = await ghExec(args);
+  if(r.code===0&&p==='/api/gh/switch'){
+    const setup=await ghExec(['auth','setup-git','-h','github.com']);
+    if(setup.code!==0)return sendJson(res,200,{ok:false,message:'已切换 GitHub 账号，但 Git 凭据配置未完成，请检查 Git 模块'});
+  }
   return sendJson(res, 200, r.code === 0 ? { ok: true } : { ok: false, message: (r.err.trim().split("\n").pop() || "").slice(0, 300) });
 }
 

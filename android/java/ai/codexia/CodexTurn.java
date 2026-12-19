@@ -19,6 +19,8 @@ final class CodexTurn {
     final JSONObject mcp;
     final String serverNames,extraDirs,installedTools,serverKey;
     boolean projectScope;
+    final boolean knownExec;
+    boolean renewThread,registeredExec;
     boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
     boolean insane(){return !scheduled&&mode.equals("insane");}
     boolean fullAccess(){return !scheduled&&(mode.equals("fullAccess")||insane());}
@@ -29,6 +31,7 @@ final class CodexTurn {
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         planOnly=m.optBoolean("planOnly")&&"plan".equals(m.optString("mode"));
+        knownExec=m.optBoolean("knownExec");
         scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
             case "fullAccess","insane","plan","review","dontAsk" -> m.optString("mode");
@@ -48,7 +51,7 @@ final class CodexTurn {
         try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,"deviceSource",deviceSource)); }
+    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,"deviceSource",deviceSource,"replaces",renewThread?thread:"","registeredExec",registeredExec||!renewThread&&knownExec)); }
     void disconnected(){
         if(ended)return;ended=true;
         out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
@@ -160,7 +163,7 @@ final class CodexTurn {
             Session.ExecResult actual=done?deviceResults.remove(key):null;
             if(actual!=null){
                 out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"done",true,"failed",actual.code()!=0,
-                    "exitCode",actual.code(),"display",excerpt(actual.text()),"text",deviceSource+" · exit "+actual.code()));return;
+                    "exitCode",actual.code()<0?JSONObject.NULL:actual.code(),"display",excerpt(actual.text()),"text",deviceSource+(actual.code()<0?" · 未完成":" · exit "+actual.code())));return;
             }
             out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.allowed(command)?command:"Android"),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
         }
@@ -227,8 +230,9 @@ final class CodexTurn {
     void prepareAttachments(java.nio.file.Path root) throws Exception {
         if(attachments==null || attachments.length()==0)return;
         if(scheduled || attachments.length()>8)throw new java.io.IOException("invalid attachment count");
-        long bytes=0;
+        long bytes=0;int pagesLeft=8,imagesBudget=3*1024*1024,charsLeft=512*1024;
         for(int i=0;i<attachments.length();i++){
+            if(Thread.currentThread().isInterrupted())throw new java.io.IOException("已取消");
             java.nio.file.Path path=java.nio.file.Paths.get(attachments.getString(i));
             if(!path.isAbsolute() || !path.startsWith(root))throw new java.io.IOException("invalid attachment");
             String rel=root.relativize(path).toString();
@@ -242,7 +246,14 @@ final class CodexTurn {
                     throw new java.io.IOException("invalid image");
                 prepared.put(obj("type","localImage","path",f.toString()));
             } else {
-                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f));
+                if(f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf")){
+                    java.util.List<String> pages=WorkspaceFiles.platform.pdfImages(f,pagesLeft,imagesBudget);
+                    prepared.put(obj("type","text","text","User-selected PDF: "+rel+" ("+pages.size()+" page images in order)"));
+                    for(String url:pages){prepared.put(obj("type","image","url",url));imagesBudget-=url.length();pagesLeft--;}
+                    continue;
+                }
+                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f,256*1024));
+                if((charsLeft-=text.length())<0)throw new java.io.IOException("附件正文过长");
                 prepared.put(obj("type","text","text","User-selected text file: "+rel+"\n"+text));
             }
         }

@@ -23,6 +23,7 @@ final class ProjectReview {
             askScope("允许本会话读取项目？",detail,true,v->answer.accept(v?"read":"declined"));
         }
         default void authorizedSave(List<Change> batch,java.util.function.BooleanSupplier valid,Consumer<String> done){review(batch,done);}
+        default void askThread(String detail,Consumer<String> decision){askScope("开启疯狂模式？",detail,true,ok->decision.accept(ok?"yes":"declined"));}
         default void askTrust(String detail,Consumer<String> decision){askScope("允许完全访问？",detail,true,ok->decision.accept(ok?"yes":"declined"));}
         void cancel();
         default boolean committing(){return false;}

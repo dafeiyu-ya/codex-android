@@ -33,6 +33,7 @@ final class WorkspaceFiles {
         """;
     interface Platform {
         void regular(Path p) throws IOException;
+        default java.util.List<String> pdfImages(Path file,int pages,int budget)throws IOException{throw new IOException("PDF renderer unavailable");}
         default Object directory(Path p)throws IOException{
             BasicFileAttributes st=Files.readAttributes(p,BasicFileAttributes.class,NO);
             return st.isDirectory()?st.fileKey():null;

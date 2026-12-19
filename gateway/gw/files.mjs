@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {SETTINGS} from './settings-store.mjs';
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CFG, PREFIX, log, tz } from "./config.mjs";
@@ -172,6 +173,9 @@ export function fileRoots() {
   };
   add(UPLOAD_DIR);
   add(CFG.workspace);
+  for(const configured of Array.isArray(SETTINGS.addDirs)?SETTINGS.addDirs:[]){
+    try{const dir=fs.realpathSync.native(configured);if(dir===configured&&!pathBlocked(dir))add(dir)}catch{}
+  }
   return out;
 }
 

@@ -60,9 +60,19 @@ public final class DeviceAccess implements Session.Access {
         }
         new AlertDialog.Builder(a).setTitle("本次启动 · 最近 30 次特权调用").setMessage(text.length()==0?"暂无设备操作":text.toString()).setPositiveButton("关闭",null).show();
     }
-    private static int serial;
+    private static volatile int serial;
     private static final int REQUEST=1301;
-    DeviceAccess(Context c){}
+    private static final java.util.concurrent.atomic.AtomicBoolean listening=new java.util.concurrent.atomic.AtomicBoolean();
+    DeviceAccess(Context c){
+        if(listening.compareAndSet(false,true))try{
+            Shizuku.addBinderDeadListener(()->{
+                Source lost=selected;
+                if(lost!=null&&lost.su.isEmpty())UI.post(()->{
+                    if(selected==lost){disconnect();message(c.getApplicationContext(),"Shizuku 已断开，已撤销本次特权授权");}
+                });
+            });
+        }catch(Throwable unavailable){listening.set(false);}
+    }
     private static boolean valid(Source s){
         if(s==null||s!=selected)return false;
         if(!s.su.isEmpty())return true;
@@ -120,6 +130,7 @@ public final class DeviceAccess implements Session.Access {
         IO.execute(()->{Source choice=selected;boolean ready=valid(choice);UI.post(()->{
             if(a.isFinishing()||a.isDestroyed())return;
             if(ready&&selected==choice){ok.run();return;}
+            if(choice!=null&&selected==choice)disconnect();
             dialog(a,ok,false);
         });});
     }
@@ -148,6 +159,7 @@ public final class DeviceAccess implements Session.Access {
     }
     public void device(String expected,Consumer<Session.DeviceInfo> done){
         IO.execute(()->{Source s=selected;
+            if(s!=null&&!valid(s)){UI.post(()->{if(selected==s)disconnect();});done.accept(null);return;}
             done.accept(valid(s)&&(expected.isEmpty()||s.lease.equals(expected))?new Session.DeviceInfo(s.lease,s.label+" · UID "+s.uid,""):null);
         });
     }
@@ -159,21 +171,30 @@ public final class DeviceAccess implements Session.Access {
             }
             long began=android.os.SystemClock.elapsedRealtime();
             try{
-                Session.ExecResult r=run(s,command,14000);
+                Session.ExecResult r=run(s,command,14000,()->live.getAsBoolean()&&selected==s);
                 record(s,command,r.code(),began);
-                if(!s.su.isEmpty()&&r.code()!=0&&r.text().toLowerCase(java.util.Locale.ROOT).matches("(?s).*(permission denied|access denied|not allowed|unauthorized).*")){
-                    UI.post(()->{if(selected==s)disconnect();});done.accept(new Session.ExecResult(-1,"Root 请求被拒绝"));return;
+                if(command.equals("id -u")&&(r.code()!=0||!r.text().trim().equals(Integer.toString(s.uid)))){
+                    UI.post(()->{if(selected==s)disconnect();});done.accept(new Session.ExecResult(-1,"命令身份核验不一致，已断开"));return;
                 }
+                // A command denied by Android is not proof that the entire channel was revoked.
+                if(!s.su.isEmpty()&&r.code()!=0&&r.text().toLowerCase(java.util.Locale.ROOT).matches("(?s).*(permission denied|access denied|not allowed|unauthorized).*"))lastSuccess=0;
                 if(!valid(s)||!live.getAsBoolean())done.accept(new Session.ExecResult(-1,"授权已失效"));
                 else done.accept(r);
-            }catch(Exception e){record(s,command,-1,began);UI.post(()->{if(selected==s)disconnect();});done.accept(new Session.ExecResult(-1,"命令超时或授权不可用"));}
+            }catch(CancellationException e){done.accept(new Session.ExecResult(-2,"命令已取消"));}
+            catch(TimeoutException e){record(s,command,-2,began);done.accept(new Session.ExecResult(-2,"命令超时，已请求停止"));}
+            catch(Exception e){record(s,command,-1,began);done.accept(new Session.ExecResult(-1,"执行通道不可用，请重新选择身份"));UI.post(()->{if(selected==s)disconnect();});}
         });
     }
     private static Session.ExecResult run(Source s,String command,long timeout)throws Exception{
+        return run(s,command,timeout,()->true);
+    }
+    private static Session.ExecResult run(Source s,String command,long timeout,java.util.function.BooleanSupplier live)throws Exception{
         if(!AndroidCommand.allowed(command))throw new SecurityException();
+        if(!live.getAsBoolean())throw new CancellationException();
         String[] argv=command.split(" ");argv[0]="/system/bin/"+argv[0];
         final Process p;
         if(s.su.isEmpty()){
+            if(!Shizuku.pingBinder()||Shizuku.getUid()!=s.uid||Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED)throw new SecurityException();
             Method m=Shizuku.class.getDeclaredMethod("newProcess",String[].class,String[].class,String.class);m.setAccessible(true);
             p=(Process)m.invoke(null,argv,null,"/");
         }else{
@@ -183,7 +204,13 @@ public final class DeviceAccess implements Session.Access {
         try{
             p.getOutputStream().close();FutureTask<String> out=drain(p.getInputStream()),err=drain(p.getErrorStream());
             FutureTask<Integer> wait=new FutureTask<>(()->p.waitFor());new Thread(wait,"priv-wait").start();
-            int code=wait.get(timeout,TimeUnit.MILLISECONDS);
+            long until=android.os.SystemClock.elapsedRealtime()+timeout;
+            int code;
+            while(true){
+                if(!live.getAsBoolean())throw new CancellationException();
+                long left=until-android.os.SystemClock.elapsedRealtime();if(left<=0)throw new TimeoutException();
+                try{code=wait.get(Math.min(200L,left),TimeUnit.MILLISECONDS);break;}catch(TimeoutException slice){/* check grant */}
+            }
             return new Session.ExecResult(code,(out.get(2,TimeUnit.SECONDS)+"\n"+err.get(2,TimeUnit.SECONDS)).trim());
         }finally{try{p.destroy();}catch(Throwable ignored){}}
     }

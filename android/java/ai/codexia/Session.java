@@ -468,7 +468,10 @@ final class Session implements Closeable {
         Lane(CodexTurn run){this.run=run;}
         NativeGrant nativeGrant;
         DeviceInfo device;
-        int deviceReads;
+        volatile int deviceReads;
+        record DeviceCall(Object id,JSONObject params,String command){}
+        final java.util.ArrayDeque<DeviceCall> deviceQueue=new java.util.ArrayDeque<>();
+        final java.util.Set<String> acceptedDeviceCalls=new java.util.HashSet<>();
         volatile boolean privilegedClosed;
         boolean reading;
         String grantKey(){return run.mode+":"+run.serverKey+":"+(device==null?"":device.lease());}
@@ -504,29 +507,41 @@ final class Session implements Closeable {
         }
         void deviceRequest(Object id,JSONObject p)throws IOException{
             JSONObject args=p.optJSONObject("arguments");String command=args==null?"":args.optString("command");
-            if(!run.insane()||device==null||access==null||!nativeAllowed()||reading||commandConsent!=null||args==null||args.length()!=1||!p.isNull("namespace")||!AndroidCommand.allowed(command)){
-                send(WorkspaceFiles.reply(id,false,"Command not permitted or unavailable. Use one supported command at a time. "+AndroidCommand.description()));return;
+            String key=p.optString("callId");
+            if(!run.insane()||device==null||access==null||!nativeAllowed()||args==null||args.length()!=1||!p.isNull("namespace")||!AndroidCommand.allowed(command)
+                    ||key.isBlank()||key.length()>160||deviceQueue.size()>=8||acceptedDeviceCalls.size()>=128||!acceptedDeviceCalls.add(key)){
+                send(WorkspaceFiles.reply(id,false,"Unsupported, duplicate or expired Android request. Never retry under another identity."));return;
             }
-            if(AndroidCommand.needsApproval(command)){
-                ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);commandConsent=ui;
-                ui.ask("允许以所选身份执行命令？",device.source()+"\n\n"+command+"\n\n仅本次，输出会发给模型。系统修改可能在本轮结束后保留。",yes->action(()->{
-                    if(commandConsent!=ui||!live())return;commandConsent=null;
-                    if(!yes||!accepts(p)||!nativeAllowed()){send(WorkspaceFiles.reply(id,false,"Declined"));return;}
-                    runAndroid(id,p,command);
-                }));return;
-            }
-            runAndroid(id,p,command);
+            deviceQueue.addLast(new DeviceCall(id,p,command));nextDeviceCall();
         }
-        void runAndroid(Object id,JSONObject p,String command){
-            reading=true;int seq=++deviceReads;
-            access.execute(device.lease(),command,()->!privilegedClosed,result->action(()->{
-                if(!live()||seq!=deviceReads||!reading)return;reading=false;
-                if(!nativeAllowed()||!accepts(p)){send(WorkspaceFiles.reply(id,false,"Grant expired"));return;}
-                run.deviceResult(p.optString("callId"),result);
-                send(WorkspaceFiles.reply(id,result.code()==0,device.source()+" · exit "+result.code()+"\n"+result.text()));
-                if(result.code()<0)nativeGrants.remove(run.session);
+        void nextDeviceCall()throws IOException{
+            if(reading||commandConsent!=null||privilegedClosed||!live())return;
+            DeviceCall call=deviceQueue.peekFirst();if(call==null)return;
+            if(!accepts(call.params())||!nativeAllowed()){finishDevice(call,new ExecResult(-1,"授权已失效"));return;}
+            if(!AndroidCommand.needsApproval(call.command())){runAndroid(call);return;}
+            ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);commandConsent=ui;
+            ui.ask("允许以所选身份执行命令？",device.source()+"\n\n"+call.command()+"\n\n仅本次，输出会发给模型。系统修改可能在本轮结束后保留。",yes->action(()->{
+                if(commandConsent!=ui||!live())return;commandConsent=null;
+                if(!yes||!accepts(call.params())||!nativeAllowed()){finishDevice(call,new ExecResult(-3,"本次请求被拒绝或已失效"));return;}
+                runAndroid(call);
             }));
-            loop.schedule(()->action(()->{if(live()&&reading&&seq==deviceReads){reading=false;send(WorkspaceFiles.reply(id,false,"Command timed out"));}}),24,TimeUnit.SECONDS);
+        }
+        void finishDevice(DeviceCall call,ExecResult result)throws IOException{
+            if(deviceQueue.peekFirst()!=call||!live())return;
+            deviceQueue.removeFirst();reading=false;
+            if(!nativeAllowed()||!accepts(call.params()))result=new ExecResult(-1,"授权已失效");
+            run.deviceResult(call.params().optString("callId"),result);
+            String status=result.code()<0?"未取得退出码":"exit "+result.code();
+            send(WorkspaceFiles.reply(call.id(),result.code()==0,device.source()+" · "+status+"\n"+result.text()));
+            if(result.code()==-1)nativeGrants.remove(run.session);
+            nextDeviceCall();
+        }
+        void runAndroid(DeviceCall call){
+            reading=true;int seq=++deviceReads;
+            access.execute(device.lease(),call.command(),()->!privilegedClosed&&deviceReads==seq,result->action(()->{
+                if(live()&&seq==deviceReads&&reading)finishDevice(call,result);
+            }));
+            loop.schedule(()->action(()->{if(live()&&reading&&seq==deviceReads){deviceReads++;finishDevice(call,new ExecResult(-2,"命令超时"));}}),24,TimeUnit.SECONDS);
         }
         ProjectReview.Ui commandConsent;
         private record PendingApproval(ProjectReview.Ui dialog,OfficialApproval.Prompt prompt,Object request){}
@@ -583,14 +598,18 @@ final class Session implements Closeable {
             String detail="起始目录："+run.cwd+(run.serverNames.isEmpty()?"":"\n已启用 MCP："+run.serverNames)+
                 "\n\n允许直接修改、删除文件、运行命令和联网，不限此目录。当前应用中的其他项目和账号凭据也可能被读取或外传。直接写入不能保证通过 /undo 恢复。";
             if(run.insane())detail+="\n\n执行身份："+device.source()+"。需要特权的 Android 命令通过此身份执行，结果会发给模型。敏感操作需单独确认。";
+            boolean legacy=run.insane()&&!run.knownExec&&!run.thread.isEmpty()&&!run.text.equals("/compact")&&hostReady;
+            if(legacy)detail+="\n\n旧线程的特权工具注册状态未知。保留原线程可延续上下文；若工具缺失，可选择换新线程。新线程只接收本次请求，旧记录在本地保留，不重发历史。";
             if(canRemember)detail+="\n\n信任项目后，同账号与相同配置下的新会话和重启后不再询问。使用 /device 撤销。";
             Consumer<String> choice=answer->action(()->{
                 if(!live()||run.cancelled)return;nativeConsent=null;
-                if(!answer.equals("yes")&&!answer.equals("trust")){end("未授权，任务未发送",true);return;}
+                if(legacy&&answer.equals("renew"))run.renewThread=true;
+                if(!run.renewThread&&!answer.equals("yes")&&!answer.equals("trust")){end("未授权，任务未发送",true);return;}
                 boolean remember=canRemember&&answer.equals("trust");
                 if(run.insane())checkDevice(()->authorize(false));else authorize(remember);
             });
-            if(canRemember)nativeConsent.askTrust(detail,choice);
+            if(legacy)nativeConsent.askThread(detail,choice);
+            else if(canRemember)nativeConsent.askTrust(detail,choice);
             else nativeConsent.askScope(title,detail,true,ok->choice.accept(ok?"yes":"declined"));
         }
         void authorize(boolean remember)throws Exception{
@@ -621,17 +640,37 @@ final class Session implements Closeable {
             open();
         }
         void cancelConsent(){
-            privilegedClosed=true;
+            if(attachmentJob!=null)attachmentJob.cancel(true);
+            privilegedClosed=true;deviceReads++;deviceQueue.clear();
             for(ProjectReview.Ui u:basicRequests.values())u.cancel();basicRequests.clear();
             if(nativeConsent!=null){nativeConsent.cancel();nativeConsent=null;}
             if(commandConsent!=null){commandConsent.cancel();commandConsent=null;}
+        }
+        java.util.concurrent.FutureTask<Void> attachmentJob;
+        void prepareInputs(java.nio.file.Path root)throws Exception{
+            if(!run.hasAttachments()){prepare();return;}
+            Object directory=directoryIdentity();
+            if(directory==null){end("项目目录不可用",false);return;}
+            step(Phase.SENDING,"准备所选附件…");
+            attachmentJob=new java.util.concurrent.FutureTask<>(()->{
+                try{
+                    run.prepareAttachments(root);
+                    action(()->{
+                        if(!live()||run.cancelled)return;
+                        if(!loggedIn||!accountScope.equals(run.scope)||!directory.equals(directoryIdentity())){end("账号或目录变化，附件未发送",true);return;}
+                        attachmentJob=null;prepare();
+                    });
+                }catch(Exception|OutOfMemoryError bad){action(()->{if(live())end("附件未发送。仅支持图片、UTF-8 文本（单个 256 KiB）及未加密 PDF（合计最多 8 页、转图后 3 MiB）",false);});}
+                return null;
+            });
+            new Thread(attachmentJob,"codex-input").start();
         }
         boolean opening;
         boolean live(){return running.get(run.id)==this&&!ending;}
         void open()throws Exception{
             if(run.cancelled){end("",true);return;}
             opening=true;
-            boolean resume=!run.thread.isEmpty();
+            boolean resume=!run.renewThread&&!run.thread.isEmpty();
             boolean silent=run.mode.equals("dontAsk"),planning=run.mode.equals("plan")||run.reviewOnly;
             // The server persists tools at thread creation. Keep schemas available when a later turn switches modes.
             // A schema never grants access: accepts() and the document reviewer enforce the mode on every call.
@@ -651,7 +690,7 @@ final class Session implements Closeable {
                     org.json.JSONArray tools=new org.json.JSONArray();
                     WorkspaceFiles.registerReadTools(tools);tools.put(TurnQuestion.spec());
                     if(basic!=null)basic.register(tools);
-                    tools.put(WorkspaceFiles.spec(DEVICE,AndroidCommand.description(),"command"));
+                    tools.put(WorkspaceFiles.spec(DEVICE,AndroidCommand.description(),"command"));run.registeredExec=true;
                     params.put("dynamicTools",tools);
                 }
             }
@@ -850,6 +889,7 @@ final class Session implements Closeable {
             if(!live()||run.cancelled)return;
             run.cancelled=true;
             if(!opening){end("",true);return;}
+            for(DeviceCall c:deviceQueue)send(WorkspaceFiles.reply(c.id(),false,"Cancelled"));
             cancelConsent();clearApprovals(true);
             if(review!=null)review.close(false,true);
             cancelQuestions();
@@ -950,10 +990,10 @@ final class Session implements Closeable {
                     next.complete("会话目录或线程标识无效","",false);return;
                 }
                 next.projectScope=!base.equals(cwd);
-                next.prepareAttachments(root.getCanonicalFile().toPath());
+
             }catch(Exception bad){next.complete("无法读取工作区文件或附件，请检查路径、大小与类型","",false);return;}
             Lane lane=new Lane(next);running.put(next.id,lane);
-            step(Phase.SENDING,"正在发送…");lane.prepare();
+            step(Phase.SENDING,"正在发送…");lane.prepareInputs(root.getCanonicalFile().toPath());
         });
     }
     void workspaceSteer(JSONObject m){

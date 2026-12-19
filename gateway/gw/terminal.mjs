@@ -143,6 +143,17 @@ export function ensureLoaderBin(envLike = process.env, { extraDirs = [] } = {}) 
 
 // Only for the manual terminal, package manager, Git and other workbench utilities.
 // Codex has an independent Java ProcessBuilder and never uses these variables.
+export function devkitProgram(name){
+  if(!PREFIX||!/^[-a-zA-Z0-9_.+]+$/.test(name))return '';
+  const real=path.join(PREFIX,'bin',name);
+  try{
+    const st=fs.statSync(real);if(!st.isFile()||!(st.mode&0o111))return '';
+    if(process.env.CCAPP_EXEC!=='loader')return real;
+    const dir=ensureLoaderBin();if(!dir)return '';
+    const entry=path.join(dir,name);
+    return fs.realpathSync(entry)===fs.realpathSync(process.env.CCAPP_LOADER_RUN)?entry:'';
+  }catch{return ''}
+}
 export function termEnv(){
   if(!process.env.POCKET_NATIVE){
     const home=path.join(CFG.home,'terminal');fs.mkdirSync(home,{recursive:true,mode:0o700});
@@ -190,7 +201,8 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
   if (!pc) return { error: "no pty helper (ptyhost / python3)" };
   cols = Math.max(20, Math.min(500, cols | 0 || 80));
   rows = Math.max(5, Math.min(300, rows | 0 || 24));
-  const shell = ensureShell();
+  const shell = process.env.POCKET_NATIVE?devkitProgram("bash"):ensureShell();
+  if(!shell)return {error:"Bash 组件或加载入口不可用，请在扩展中检查"};
   // want：从项目页「在终端打开」带来的目录；不是目录就退到工作区（工作区也不可用再退 home），落哪儿会说一声
   const { cwd, note: cwdNote } = resolveTermCwd(want);
   if(pathBlocked(fs.realpathSync(cwd)))return {error:'请选择工作区内的目录'};

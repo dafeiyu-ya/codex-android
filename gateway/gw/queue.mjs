@@ -86,7 +86,7 @@ function begin(){
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
     command({op:'turn',reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
-      cwd:s.cwd,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
   }
 }
 function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
@@ -144,7 +144,10 @@ export function onHost(m){
   const r=RUNS.get(m.id);if(!r)return;
   const s=getSession(r.sessionId);
   if(m.op==='thread') {
-    if(!s || !m.thread || (!s.devThread && s.threadId && s.threadId!==m.thread))return;
+    const renew=s?.threadId&&s.threadId===m.replaces&&m.thread!==s.threadId&&r.permMode==='insane'&&m.registeredExec===true;
+    if(!s || !m.thread || (!renew&&!s.devThread && s.threadId && s.threadId!==m.thread))return;
+    if(renew){s.previousThread=s.threadId;note(r,'已按你的选择换用新线程，保留本地旧记录。')}
+    s.registeredExec=m.registeredExec===true;
     if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
     r.deviceSource=String(m.deviceSource||'');s.lastDeviceSource=r.deviceSource;
     r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;s.model=m.model||s.model;
