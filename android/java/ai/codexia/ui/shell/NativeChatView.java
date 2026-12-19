@@ -166,14 +166,7 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
     View topBarView() { return chrome.topBar(); }
     View wallpaperView() { return wallpaperView; }
     void setTopChromeOpacity(int pct) { chrome.setTopChromeOpacity(pct); }
-    private boolean oceanInput;
-    void setOceanPeekEnabled(boolean on) {
-        layoutHelper.setOceanPeekEnabled(on);
-        if(oceanInput==on)return;
-        oceanInput=on;
-        if(getWidth()>0)applyReadingInsetsForWidth(getWidth(),false);
-        requestLayout();
-    }
+    void setOceanPeekEnabled(boolean on) { layoutHelper.setOceanPeekEnabled(on); }
     void setQuotaCallbacks(Runnable onRefreshQuota, Runnable onOpenUsage) {
         this.onRefreshQuota = onRefreshQuota; this.onOpenUsage = onOpenUsage;
         chrome.contextBarView().setQuotaCallbacks(onRefreshQuota, onOpenUsage);
@@ -367,15 +360,9 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         int usableW = Math.max(0, widthPx - insetL - insetR);
         int sidePad = ShellLayoutHelper.horizontalReadingPadPx(usableW, theme.dp(860), 0);
         int padL = insetL + sidePad, padR = insetR + sidePad;
-        // The ocean character projects 90dp - 5dp above a full-size bar. Scale with its frame.
-        int bottom=theme.dp(24);
-        if(oceanInput){
-            float scale=Math.max(0.35f,Math.min(1f,(Math.min(usableW,theme.dp(860))-theme.dp(24))/(float)Math.max(1,theme.dp(300))));
-            bottom=Math.max(bottom,Math.round(theme.dp(85)*scale)+theme.dp(6));
-        }
-        if (padL != lastPadL || padR != lastPadR || bottom!=recyclerView.getPaddingBottom()) {
+        if (padL != lastPadL || padR != lastPadR) {
             lastPadL = padL; lastPadR = padR;
-            recyclerView.setPadding(padL, theme.dp(14), padR, bottom);
+            recyclerView.setPadding(padL, theme.dp(14), padR, theme.dp(24));
         }
         chrome.applyLayoutInsets(sidePad, insetL, insetT, insetR, insetB, fromMeasure);
     }

@@ -50,7 +50,7 @@ final class ComposerLayoutHelper {
 
     static void applyCompletionBottomMargin(View completionView, NativeTheme theme, boolean oceanInputStyle) {
         if (completionView != null && completionView.getLayoutParams() instanceof LinearLayout.LayoutParams clp) {
-            int bm = theme.dp(oceanInputStyle ? 91 : 6);
+            int bm = theme.dp(oceanInputStyle ? 62 : 6);
             if (clp.bottomMargin != bm) { clp.bottomMargin = bm; completionView.setLayoutParams(clp); }
         }
     }
