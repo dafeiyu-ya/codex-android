@@ -63,7 +63,6 @@ final class Wire {
     static void nativeThread(JSONObject p,java.util.Map<String,String> tools)throws JSONException{
         p.put("sandbox","danger-full-access").put("approvalPolicy","never");
         p.getJSONObject("config").put("shell_environment_policy",obj("inherit","core","set",new JSONObject(tools)));
-        p.put("developerInstructions","Use native shell and apply_patch in the real Android project. Changes are live. Use bash for Bash syntax. Do not use pocket document or review tools. Stay on the requested task, do not inspect credentials or unrelated data. Report actual command results, never claim unverified changes.");
     }
     static String checkedNativeThread(JSONObject r,String cwd)throws Exception{
         JSONObject t=r.getJSONObject("thread");

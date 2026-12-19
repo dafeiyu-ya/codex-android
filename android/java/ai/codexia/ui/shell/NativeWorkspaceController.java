@@ -354,7 +354,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
     @Override public void onQueuePromote(String queueId) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queuePromote(act, queueId); if (!r.ok()) ui.post(() -> toast("立即发送失败：" + r.message())); }); }
     @Override public void onQueueRemove(String queueId) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queueRemove(act, queueId); if (!r.ok()) ui.post(() -> toast("撤销失败：" + r.message())); }); }
     @Override public void onQueueClear(List<String> queueIds) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queueClear(act, queueIds); if (!r.ok()) ui.post(() -> toast("清空队列失败：" + r.message())); }); }
-    @Override public void onInterruptedContinue(LiveStatusModels.InterruptedRun run) { if (run != null) composerRouter.onSendMessage("上一轮被系统中断了，请从断开的地方接着做完。", List.of(), InterruptedResendHelper.continueIdem(run.id()), "auto", () -> onInterruptedDismiss(run.id()), () -> composer.releaseInterruptedClick(run.id())); }
+    @Override public void onInterruptedContinue(LiveStatusModels.InterruptedRun run) { if (run != null) composerRouter.onSendMessage(ai.codexia.Prompts.conversationContinueInterrupted(), List.of(), InterruptedResendHelper.continueIdem(run.id()), "auto", () -> onInterruptedDismiss(run.id()), () -> composer.releaseInterruptedClick(run.id())); }
     @Override public void onInterruptedResend(LiveStatusModels.InterruptedRun run) {
         if (run == null) return;
         if (!run.text().isEmpty()) composer.setInputText(run.text(), true);

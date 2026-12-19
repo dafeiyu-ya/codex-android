@@ -328,7 +328,7 @@ public final class WorkspaceGitPanel extends LinearLayout {
     private String opDir() { return (status != null && !status.root().isEmpty()) ? status.root() : dir; }
     private void insertAiCommitDraft() {
         List<String> files = selectedFiles(); if (files.isEmpty()) return;
-        callbacks.onInsertDraft(NativeTheme.f("请看一下 {0} 里这些文件的改动，写一句简洁的提交说明，然后只提交它们：{1}", opDir(), String.join("、", files))); callbacks.onClose();
+        callbacks.onInsertDraft(ai.codexia.Prompts.draftsGitCommitSelectedFiles(ai.codexia.NativeHostBridge.lang(),opDir(), String.join("、", files))); callbacks.onClose();
     }
     private void toggleSelectAll() {
         if (status == null || status.changes().isEmpty()) return;

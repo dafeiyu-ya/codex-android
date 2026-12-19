@@ -413,7 +413,7 @@ public final class WorkspaceGitDiffView extends LinearLayout {
         gd.addFooterButton(NativeTheme.t("取消"), "ghost", gd::dismiss);
         gd.addFooterButton(NativeTheme.t("继续"), "primary", () -> {
             gd.dismiss(); String target = repoRoot != null && !repoRoot.isEmpty() ? repoRoot : (branch == null ? "" : branch);
-            if (onInsertDraft != null) onInsertDraft.accept(NativeTheme.f("{0} 的当前分支和远端分叉了。请先 git fetch，说明两边各有哪些提交，然后把远端的提交合并进来（能变基就变基，有冲突先停下来问我），最后告诉我结果，不要推送。", target));
+            if (onInsertDraft != null) onInsertDraft.accept(ai.codexia.Prompts.draftsGitResolveDivergence(ai.codexia.NativeHostBridge.lang(),target));
         });
         gd.show(); return gd.dialog();
     }

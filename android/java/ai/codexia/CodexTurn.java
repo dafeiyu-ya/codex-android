@@ -266,13 +266,13 @@ final class CodexTurn {
             } else {
                 if(f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf")){
                     java.util.List<String> pages=WorkspaceFiles.platform.pdfImages(f,pagesLeft,imagesBudget);
-                    prepared.put(obj("type","text","text","User-selected PDF: "+rel+" ("+pages.size()+" page images in order)"));
+                    prepared.put(obj("type","text","text",Prompts.attachmentsPdfDocument(rel,String.valueOf(pages.size()))));
                     for(String url:pages){prepared.put(obj("type","image","url",url));imagesBudget-=url.length();pagesLeft--;}
                     continue;
                 }
                 String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f,256*1024));
                 if((charsLeft-=text.length())<0)throw new java.io.IOException("附件正文过长");
-                prepared.put(obj("type","text","text","User-selected text file: "+rel+"\n"+text));
+                prepared.put(obj("type","text","text",Prompts.attachmentsTextFile(rel,text)));
             }
         }
     }

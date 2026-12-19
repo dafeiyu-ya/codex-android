@@ -15,7 +15,7 @@ public final class ProjectProtocol {
         Path cwd=Path.of(args[0]).toRealPath();
         if(!cwd.endsWith("demo")||!Files.readString(cwd.resolve("calc.py")).equals("def add(a,b): return a-b"))throw new IllegalArgumentException();
         JSONArray tools=new JSONArray();WorkspaceFiles.register(tools);tools.put(TurnQuestion.spec());
-        System.out.println(Wire.obj("dynamicTools",tools,"developerInstructions",WorkspaceFiles.GUIDE));
+        System.out.println(Wire.obj("dynamicTools",tools,"developerInstructions",TestPrompts.legacyWorkspaceGuide()));
         ProjectReview.Ui ui=new ProjectReview.Ui(){
             public void cancel(){}
             public void ask(String t,String detail,Consumer<Boolean> cb){cb.accept(true);}

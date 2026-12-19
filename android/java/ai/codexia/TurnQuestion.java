@@ -17,7 +17,7 @@ final class TurnQuestion {
     private final JSONArray questions=new JSONArray();
     static JSONObject spec(){
         return obj("type","function","name",ASK,"deferLoading",false,
-            "description","Ask for a project decision when necessary. The user can decline. Never ask for credentials, tokens or permissions. Provide 0 to 6 choices.",
+            "description",Prompts.toolsInteractionAskUser(),
             "inputSchema",obj("type","object","properties",obj("question",obj("type","string"),"options",obj("type","array","items",obj("type","string"))),
             "required",new JSONArray().put("question").put("options"),"additionalProperties",false));
     }

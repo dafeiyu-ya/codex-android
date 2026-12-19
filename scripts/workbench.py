@@ -57,7 +57,9 @@ def prepare(out):
     shutil.copytree('ThirdPartyLicenses',assets/'licenses'/'workbench',dirs_exist_ok=True)
     (assets/'gwpin.json').write_text(json.dumps(dict(target=PKG,gw=pins),sort_keys=True))
     tools.prepare(out,relocate)
-    app=assets/'app';shutil.copytree('gateway',app,ignore=shutil.ignore_patterns('fonts','tests','*.md','*.test.mjs','*.map'),dirs_exist_ok=True)
+    app=assets/'app';shutil.copytree('gateway',app,ignore=shutil.ignore_patterns('fonts','tests','*.md','*.test.mjs','*.map','prompts.generated.mjs'),dirs_exist_ok=True)
+    # Generate the gateway module before sealing TAG/FILES. Do not package Markdown or metadata.
+    subprocess.run([sys.executable,'scripts/prompts.py','build','--out',out],check=True)
     subprocess.run(['node','scripts/extract-native-fonts.mjs','gateway/web/fonts',assets/'native-fonts'],check=True)
     def listing():return ''.join(sha(f.read_bytes())+' '+str(f.relative_to(app))+'\n' for f in sorted(app.rglob('*')) if f.is_file() and f.name!='FILES')
     (app/'TAG').write_text(sha(listing().encode())[:14]+'\n');(app/'FILES').write_text(listing())
@@ -72,6 +74,8 @@ def verify(z):
         require(g['src']==GW[name]['src'] and g['sourceSha256']==GW[name]['sha256'] and len(g['sha256'])==64 and 0<g['size']<100000000,'bad runtime pin '+name)
         require('lib/arm64-v8a/'+name not in z.namelist(),'embedded gateway library '+name)
     require('lib/arm64-v8a/libworknode.so' not in z.namelist(),'unexpected bundled node')
+    require('assets/app/gw/prompts.generated.mjs' in z.namelist(),'missing gateway prompts')
+    require(not any(n.startswith(('assets/prompts/','assets/app/prompts/')) for n in z.namelist()),'prompt sources must stay on the host')
     for line in z.read('assets/app/FILES').decode().splitlines():
         digest,name=line.split(' ',1);require(sha(z.read('assets/app/'+name))==digest,'app file mismatch '+name)
     print('APK: verified gateway pins and embedded workbench FILES')

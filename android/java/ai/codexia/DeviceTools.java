@@ -83,13 +83,13 @@ public final class DeviceTools implements Session.BasicAccess {
         for(String key:BASIC){
             if(!enabled(key))continue;
             JSONObject tool=switch(key){
-                case "device_status"->WorkspaceFiles.spec(key,"Read current battery, screen, storage and Android version when asked.");
-                case "clipboard_read"->WorkspaceFiles.spec(key,"Read foreground clipboard plain text with explicit confirmation. Do not request secrets.");
-                case "clipboard_write"->WorkspaceFiles.spec(key,"Copy the supplied text to Android clipboard with confirmation.","text");
-                case "share_file"->WorkspaceFiles.spec(key,"Open Android sharing sheet for an existing regular project file. Relative path. The user selects the destination.","path");
-                case "app_list"->WorkspaceFiles.spec(key,"List visible launchable apps by package or label substring. Use empty query for all visible apps.","query");
-                case "notify"->WorkspaceFiles.spec(key,"Post a local Android notification with confirmation.","title","text");
-                case "open"->WorkspaceFiles.spec(key,"Open an Android UI, never auto-send. kind: url, map, dial, email, sms, calendar_event, share_text, app. Supply JSON string in parameters, e.g. {\"url\":\"https://example.org\"}. Other fields: query, number, to, body, subject, title, description, location, start, end, all_day, text, package.","kind","parameters");
+                case "device_status"->WorkspaceFiles.spec(key,Prompts.toolsAndroidDeviceStatus());
+                case "clipboard_read"->WorkspaceFiles.spec(key,Prompts.toolsAndroidClipboardRead());
+                case "clipboard_write"->WorkspaceFiles.spec(key,Prompts.toolsAndroidClipboardWrite(),"text");
+                case "share_file"->WorkspaceFiles.spec(key,Prompts.toolsAndroidShareFile(),"path");
+                case "app_list"->WorkspaceFiles.spec(key,Prompts.toolsAndroidListApplications(),"query");
+                case "notify"->WorkspaceFiles.spec(key,Prompts.toolsAndroidSendNotification(),"title","text");
+                case "open"->WorkspaceFiles.spec(key,Prompts.toolsAndroidOpenApplication(),"kind","parameters");
                 default->null;
             };
             if(tool!=null)tools.put(tool);
@@ -112,7 +112,7 @@ public final class DeviceTools implements Session.BasicAccess {
                         MainActivity owner=WorkspaceGateway.visibleActivity();
                         if(owner==null||!live.getAsBoolean()||!enabled(name))return fail("已离开前台或取消");
                         JSONObject r=Share.send(owner,share,Share.mimeOf(actual));
-                        return r.optBoolean("ok")?obj("ok",true,"message","已打开系统分享面板，未确认发送"):r;
+                        return r.optBoolean("ok")?obj("ok",true,"message",Prompts.feedbackAndroidShareSheet()):r;
                     }));return;
                 }
                 if(name.equals("app_list")){done.accept(appList(app,args));return;}
@@ -394,7 +394,7 @@ public final class DeviceTools implements Session.BasicAccess {
         return 0;
     }
     private static JSONObject launch(Context c,Intent i,String what)throws Exception{
-        try{c.startActivity(i);return obj("ok",true,"shown","opened","message","已打开系统界面，不表示已发送或保存");}
+        try{c.startActivity(i);return obj("ok",true,"shown","opened","message",Prompts.feedbackAndroidOpenInterface());}
         catch(ActivityNotFoundException e){return fail("没有可处理该请求的应用");}
     }
     private static String clip(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n) + "…" : s; }

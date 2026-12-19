@@ -1,6 +1,10 @@
-# Pocket CLI · Android 0.21.0
+# Pocket CLI · Android 0.22.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.22.0 · 内置提示词集中管理
+
+直接查看 [提示词索引](prompts/INDEX.md) · [组合清单](prompts/manifest.yaml) · [编辑和离线预览](prompts/README.md)。Markdown 是内置模型指令与模板的维护源，前置中文说明不会发送给模型。改动需重新构建 APK，不支持运行时覆盖。未更改官方引擎、系统权限或授权逻辑。
 
 ## 0.21.0 · 疯狂模式按命令确认
 
@@ -222,6 +226,8 @@
 - 诊断区分设备码申请、回调启动、授权完成和只读探针的常见错误。认证链接、state、设备码和授权回调参数不写入诊断。Codex CLI 与 bwrap 仍为同一版本的原始文件。
 
 ## 构建与验证
+
+从 0.22.0 起构建机还需 PyYAML（Ubuntu：`apt install python3-yaml`），仅在编译期生成提示词，详见 [维护指南](prompts/README.md)。
 
 0.3.0 起还需要 NDK，设置 `ANDROID_NDK_HOME` 或把它安装在 `$ANDROID_SDK_ROOT/ndk`，Android 34+ 平台资源必须能识别 `specialUse`。需要 ARM64 Linux 主机自行构建时可设置 `CC_ANDROID` 指向本机可运行的 NDK 交叉编译器包装命令；`ANDROID_RES` 可单独指定能正常链接的 `android-34/android.jar`。不需要重新编译 Codex。本地验证使用 NDK 30 sysroot，clang/LLD 18，SDK 37.2 的 Java API 和平台 34 的链接资源。
 

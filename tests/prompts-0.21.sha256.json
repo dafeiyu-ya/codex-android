@@ -1,0 +1,14 @@
+{
+  "source": "61b10bb",
+  "templates": "c6f999edaf695c2c1e2b0450bd9198d269bc9e700932bb164a330e23e5680300",
+  "profiles": {
+    "review": "42e37f069884f43d8f134f1f31704f61ecfe5569a5c9bcae7cfeaf860e260b88",
+    "plan": "deeb3036a852f303bbc89ed961a3dab544d51ed6915900e165730d3ea29fcfe9",
+    "safe": "25da5bd1416e74d2b77bccc56e676d02a1aeb94df4cb04ef0745067a4b0b745e",
+    "conversation-only": "196a94ff870b90e81a89333682f620139b9616a3c12e1a77617186d4608ed1b0",
+    "full-access": "a87438e22f94b6762e4a960cc0407d75d48c3b46ef7cdd33407a90e5920c1ce9",
+    "full-access-dirs": "f7cc77f177b8baa25cb7cf1ed65b5abdba5ed43b23d7a39460454d478663591a",
+    "insane": "ccf6a2c7ffc701ce64d4d955fde06c29b503ac29f9a30618a5cf024793d4cf11",
+    "insane-dirs": "3cbdf7242d52479659b7a4552a7605361a9b748d3b4be72d22e53ddfd0fa113d"
+  }
+}

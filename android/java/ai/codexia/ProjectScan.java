@@ -87,10 +87,10 @@ final class ProjectScan extends SimpleFileVisitor<Path> {
         int i=begin;
         for(int n=first;n<=last&&i<s.length();n++){
             int pos=s.indexOf('\n',i);i=pos<0?s.length():pos+1;
-            if(i-begin>MAX)throw new IOException("请缩小行号范围");
+            if(i-begin>MAX)throw new IOException(Prompts.feedbackFilesystemNarrowRange());
         }
         String result=s.substring(begin,i);
-        if(result.getBytes(StandardCharsets.UTF_8).length>MAX)throw new IOException("请缩小行号范围");
+        if(result.getBytes(StandardCharsets.UTF_8).length>MAX)throw new IOException(Prompts.feedbackFilesystemNarrowRange());
         return result;
     }
 }

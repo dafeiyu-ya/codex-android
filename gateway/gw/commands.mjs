@@ -1,3 +1,4 @@
+import * as prompts from './prompts.generated.mjs';
 // ── 常用指令（自定义斜杠命令，0.4.20）──────────────────────────────────
 // 工作台自定义命令：一条指令 = commands 目录里一个 <名字>.md，正文是发给 Codex 的提示，
 // 可以用 $ARGUMENTS（/名字 后面跟的话）、$1 $2…。头部 frontmatter 只管两项：description（列表里的说明）、argument-hint（参数提示）。
@@ -148,7 +149,7 @@ export function expandCustomCommand(message, cwd) {
   const hadPlaceholder = /\$ARGUMENTS\b|\$[1-9]\b/.test(body);
   body = body.replace(/\$ARGUMENTS\b/g, () => argStr);
   body = body.replace(/\$([1-9])\b/g, (_, n) => parts[Number(n) - 1] ?? "");
-  if (!hadPlaceholder && argStr) body = body.replace(/\s+$/, "") + "\n\n" + argStr;
+  if (!hadPlaceholder && argStr) body = prompts.extensionsCustomCommand(body.replace(/\s+$/, ""),argStr);
   return { expanded: true, name, text: body.trim() };
 }
 

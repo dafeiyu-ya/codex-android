@@ -1,3 +1,4 @@
+import * as prompts from './prompts.generated.mjs';
 import {extensionAction,registerComponent,unregisterComponent} from './codex-extensions.mjs';
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -356,5 +357,5 @@ export function expandSkill(text){
   if(!fs.lstatSync(dir).isDirectory())throw Error('技能目录不能是链接');
   const body=readSmallFile(path.join(dir,'SKILL.md'),36000);
   if(!body)throw Error('无法读取技能文档或文档过大');
-  return `${m[2]||''}\n\n用户所选的参考文档 ${skill.dir}/SKILL.md：\n${body}`;
+  return prompts.extensionsSkillInjection(m[2]||'',skill.dir,body);
 }

@@ -1,0 +1,39 @@
+# 顺序就是拼接顺序；when 仅判断同名变量是否非空。权限与模式选择由 Java 负责。
+version: 1
+separator: ' '
+profiles:
+  full-access:
+    description: 完全访问
+    parts:
+    - core.native-development
+    - modes.full-access
+    - context.installed-tools
+    - core.tool-usage
+    - id: context.additional-directories
+      when: additional_directories
+  insane:
+    description: 疯狂模式
+    parts:
+    - core.native-development
+    - context.privileged-identity
+    - modes.insane-mode
+    - context.installed-tools
+    - core.tool-usage
+    - id: context.additional-directories
+      when: additional_directories
+  review:
+    description: 代码审查
+    parts:
+    - modes.review-mode
+  plan:
+    description: 单轮计划
+    parts:
+    - modes.plan-mode
+  safe:
+    description: 安全模式分析
+    parts:
+    - modes.safe-mode
+  conversation-only:
+    description: 仅对话兼容分支
+    parts:
+    - modes.conversation-only

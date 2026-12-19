@@ -6,3 +6,4 @@
 *.apk
 __pycache__/
 local.properties
+/gateway/gw/prompts.generated.mjs

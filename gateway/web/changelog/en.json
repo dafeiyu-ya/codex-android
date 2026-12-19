@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.22.0",
+    "date": "2026-12-19",
+    "title": "Centralized prompt sources",
+    "md": "- The prompts directory now holds built-in instructions, tool descriptions, guidance, Git drafts and input templates.\n- Inspect composition, browse the index and preview examples offline. No runtime editor or permission change."
+  },
+  {
     "v": "0.21.0",
     "date": "2026-12-19",
     "title": "Insane mode: per-command consent",

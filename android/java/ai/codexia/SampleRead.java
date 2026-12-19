@@ -22,7 +22,7 @@ final class SampleRead implements AutoCloseable {
 
     static JSONObject spec() {
         return obj("type", "function", "name", NAME, "deferLoading", false,
-            "description", "Read the Android app's temporary test file. Only use when the user explicitly requests pocket_read_sample. No arguments.",
+            "description", Prompts.toolsDiagnosticsReadSample(),
             "inputSchema", obj("type", "object", "properties", obj(), "additionalProperties", false, "required", new JSONArray()));
     }
 

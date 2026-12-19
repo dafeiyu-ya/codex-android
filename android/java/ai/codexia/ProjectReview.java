@@ -101,7 +101,7 @@ final class ProjectReview {
         try{
             if("dontAsk".equals(mode)){finish(c,false,"Access disabled for this turn");return;}
             if("plan".equals(mode)&&(REVIEW.equals(c.name)||EDIT.equals(c.name)||CREATE.equals(c.name))){
-                finish(c,false,"Planning only. No file changes or proposals allowed.");return;
+                finish(c,false,Prompts.feedbackFilesystemPlanReadOnly());return;
             }
             if(REVIEW.equals(c.name)){submit(c);return;}
             if(EDIT.equals(c.name)||CREATE.equals(c.name)){stage(c);return;}
@@ -112,7 +112,7 @@ final class ProjectReview {
             String hint=root.getFileName()+" / "+c.path;
             if(search){
                 String q=c.args.optString("query");
-                if(!(c.args.opt("query") instanceof String)||q.trim().isEmpty()||q.length()>160||q.indexOf('\n')>=0||q.indexOf('\r')>=0)throw new IOException("需要单行搜索内容");
+                if(!(c.args.opt("query") instanceof String)||q.trim().isEmpty()||q.length()>160||q.indexOf('\n')>=0||q.indexOf('\r')>=0)throw new IOException(Prompts.feedbackFilesystemSingleLineQuery());
                 hint+="\n递归搜索："+q+"\n最多返回 80 处匹配，包含行内其他内容。";
             }
             if(range){int from=ProjectScan.number(c.args,"startLine"),to=ProjectScan.number(c.args,"endLine");
@@ -134,7 +134,7 @@ final class ProjectReview {
                 ui.load(()->read(c,draft),result->schedule.accept(()->{
                     if(!alive(c))return;
                     if(epoch!=accessEpoch||batch&&!sameDirectory(identity)){grant.clear();finish(c,false,"Directory or consent changed");return;}
-                    if(result==null){finish(c,false,"Read failed. Check path and UTF-8 size; try pocket_read_lines for files larger than 64 KiB.");return;}
+                    if(result==null){finish(c,false,Prompts.feedbackFilesystemReadFailed());return;}
                     if(result.original!=null){
                         Seen seen=read.get(c.path);
                         if(seen==null||!seen.original.equals(result.original)){
@@ -166,7 +166,7 @@ final class ProjectReview {
                 ui.ask("向 Codex 发送"+what+"？",hint+"\n\n仅限本次。内容会发送给模型服务。",decide);
             }
         }catch(IOException invalid){
-            String reason=invalid instanceof java.nio.file.FileSystemException?"路径不可用，请检查项目相对路径":invalid.getMessage();
+            String reason=invalid instanceof java.nio.file.FileSystemException?Prompts.feedbackFilesystemCheckPath():invalid.getMessage();
             finish(c,false,reason==null?"Cannot access the requested project file":Wire.clip(reason,200));
         }
         catch(Exception invalid){finish(c,false,"Invalid path, file format or tool arguments.");}
@@ -180,27 +180,27 @@ final class ProjectReview {
         if(TREE.equals(c.name)||SEARCH.equals(c.name))return new Read(ProjectScan.scan(root,c.path,SEARCH.equals(c.name)?c.args.optString("query"):null),null);
         boolean range=RANGE.equals(c.name);
         String s=draft!=null?draft.after:text(bytes(resolve(root,c.path,false),range?SOURCE_MAX:MAX));
-        if(!range&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX)throw new IOException("需要分段读取");
+        if(!range&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX)throw new IOException(Prompts.feedbackFilesystemReadInParts());
         String body=range?ProjectScan.range(s,ProjectScan.number(c.args,"startLine"),ProjectScan.number(c.args,"endLine")):s;
         return new Read(body,s);
     }
     private void stage(Call c)throws IOException{
-        if(blocked)throw new IOException("The user declined the previous batch; do not stage again this turn.");
+        if(blocked)throw new IOException(Prompts.feedbackFilesystemDeclinedBatch());
         Change draft=changes.get(c.path);Seen seen=read.get(c.path);
         if(changes.size()>=12&&draft==null)throw new IOException("最多同时预览 12 个文件");
-        if(EDIT.equals(c.name)&&draft==null&&(seen==null||!seen.permits(c.args.optString("oldText"))))throw new IOException("Read the exact source region in this turn first");
+        if(EDIT.equals(c.name)&&draft==null&&(seen==null||!seen.permits(c.args.optString("oldText"))))throw new IOException(Prompts.feedbackFilesystemReadSourceFirst());
         Change next=WorkspaceFiles.propose(root,c.path,c.args,seen==null?null:seen.original,CREATE.equals(c.name),draft);
         if(draft!=null&&draft.before!=null){
-            if(seen==null||(!seen.permits(next.minus)&&!draft.plus.contains(next.minus)))throw new IOException("Read the current draft region first");
+            if(seen==null||(!seen.permits(next.minus)&&!draft.plus.contains(next.minus)))throw new IOException(Prompts.feedbackFilesystemReadDraftFirst());
         }
         int size=next.after.length();
         for(Change other:changes.values())if(!other.rel.equals(c.path)){
             if(other.rel.startsWith(c.path+"/")||c.path.startsWith(other.rel+"/"))throw new IOException("文件与目录路径冲突");
             size+=other.after.length();
         }
-        if(size>3*SOURCE_MAX)throw new IOException("草稿总量已达限制，请先审核当前修改");
+        if(size>3*SOURCE_MAX)throw new IOException(Prompts.feedbackFilesystemReviewBeforeStaging());
         if(next.after.equals(next.before))changes.remove(c.path);else changes.put(c.path,next);
-        finish(c,true,"Draft pending user review. Nothing saved. Group related edits then call pocket_review if available. Do not claim a write.");
+        finish(c,true,Prompts.feedbackFilesystemDraftPending());
     }
     private void submit(Call c)throws IOException{
         if(c.args.length()!=0||changes.isEmpty()||++submissions>4)throw new IOException("没有可提交的修改，或已达到本轮审核上限");
@@ -211,12 +211,12 @@ final class ProjectReview {
         boolean auto=key!=null&&grant.canWrite(root,key)&&sameDirectory(key);
         Consumer<String> completed=status->schedule.accept(()->{
             if(!alive(c))return;
-            if(status.equals("deferred")){finish(c,false,"Deferred to user review after the turn; not saved");return;}
+            if(status.equals("deferred")){finish(c,false,Prompts.feedbackFilesystemDeferredReview());return;}
             changes.clear();
             boolean ok=status.equals("saved");
             for(Change change:batch)read.remove(change.rel);
             if(status.equals("declined"))blocked=true;
-            finish(c,ok,ok?"Saved with user authorization: "+batch.size()+" file(s). No commands were run.":blocked?"Declined by user. No edits saved.":"Save conflict or storage error. Do not assume changes were applied.");
+            finish(c,ok,ok?Prompts.feedbackFilesystemSavedBatch(String.valueOf(batch.size())):blocked?Prompts.feedbackFilesystemSaveDeclined():Prompts.feedbackFilesystemSaveConflict());
         });
         if(auto)ui.authorizedSave(batch,()->!closed&&epoch==accessEpoch&&grant.canWrite(root,key)&&sameDirectory(key),completed);
         else ui.review(batch,completed);

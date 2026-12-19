@@ -42,7 +42,7 @@ public final class ComposerTextUtil {
         if (a == null || a.path().isEmpty()) return "";
         if (a.isBig()) {
             String sz = a.size() > 0 ? formatBytes(a.size()) : "?";
-            return "[附件：" + a.path() + " · " + sz + "，文件较大没有直接读入，需要时按路径读取]";
+            return ai.codexia.Prompts.attachmentsLargeFileReference(a.path(),sz);
         }
         return formatAtPath(a.path());
     }
