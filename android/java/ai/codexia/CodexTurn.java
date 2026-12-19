@@ -95,7 +95,7 @@ final class CodexTurn {
     private final Map<String,Long> lastOutput=new HashMap<>();
     private final Map<String,Session.ExecResult> deviceResults=new HashMap<>();
     void deviceResult(String key,Session.ExecResult result){
-        if(!key.isEmpty()&&deviceResults.size()<16)deviceResults.put(key,result);
+        if(!key.isEmpty()&&deviceResults.size()<128)deviceResults.put(key,result);
     }
     private static String tail(String s,int limit){
         if(s.length()<=limit)return s;
@@ -179,9 +179,9 @@ final class CodexTurn {
             Session.ExecResult actual=done?deviceResults.remove(key):null;
             if(actual!=null){
                 out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"done",true,"failed",actual.code()!=0,
-                    "exitCode",actual.code()<0?JSONObject.NULL:actual.code(),"display",excerpt(actual.text()),"text",deviceSource+(actual.code()<0?" · 未完成":" · exit "+actual.code())));return;
+                    "exitCode",actual.code()<0?JSONObject.NULL:actual.code(),"display",excerpt(actual.text()),"text",deviceSource+" · "+(switch(actual.code()){case -1->"授权失效";case -2->"执行超时";case -3->"未授权";case -4->"命令无效";case -5->"已取消";case -6->"启动失败";default->"exit "+actual.code();})));return;
             }
-            out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.allowed(command)?command:"Android"),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
+            out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.cardLabel(command)),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
         }
         if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
         if(kind.equals("fileChange")){

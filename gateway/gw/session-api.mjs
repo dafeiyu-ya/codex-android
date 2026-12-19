@@ -68,7 +68,7 @@ export async function routeSessionApi(req,res,u,p){
     const actual=active?(labels[active.execution]||'等待授权或准备中'):(labels[s?.lastExecution]||'暂无记录');
     const source=active?active.deviceSource:s?.lastDeviceSource;
     const dev=await hostRequest('priv_status');
-    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n特权命令通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 选择执行身份或管理项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式下，特权命令以选定的 Shizuku 或 Root 身份执行。普通开发命令仍使用应用身份。`;
+    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n特权命令通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 选择执行身份或管理项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式下，特权命令以选定的 Shizuku 或 Root 身份执行。基础查询无需重复确认，其他系统命令需逐条允许。普通开发命令仍使用应用身份。`;
     return ok({ok:true,text});
   }
   if(get && p==='/api/capabilities'){

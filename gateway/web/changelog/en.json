@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.21.0",
+    "date": "2026-12-19",
+    "title": "Insane mode: per-command consent",
+    "md": "- Use the selected Shizuku or Root identity for one Android system command. Regular project tools keep the app identity.\n- Basic queries require no repeat prompt. Review other supported calls individually, including their arguments.\n- Distinguish expired grants, denial, timeouts and actual exit codes. Shell expressions and redirects are not supported."
+  },
+  {
     "v": "0.20.0",
     "date": "2026-12-19",
     "title": "Application updates and runtime checks",

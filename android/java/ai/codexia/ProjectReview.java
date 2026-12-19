@@ -18,6 +18,9 @@ import static ai.codexia.WorkspaceFiles.*;
 final class ProjectReview {
     interface Ui {
         void ask(String title,String detail,Consumer<Boolean> decision);
+        default void askCommand(String identity,String command,Consumer<Boolean> answer){
+            ask("确认特权命令",identity+"\n"+command,answer);
+        }
         default void askScope(String title,String detail,boolean session,Consumer<Boolean> yes){ask(title,detail,yes);}
         default void askProject(String detail,Consumer<String> answer){
             askScope("允许本会话读取项目？",detail,true,v->answer.accept(v?"read":"declined"));

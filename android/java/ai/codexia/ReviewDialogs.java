@@ -62,7 +62,7 @@ final class ReviewDialogs {
     private volatile int epoch;
     private record Batch(String session,List<Change> changes){}
     private static final class Request {
-        String title,detail,allow="允许一次";
+        String title,detail,command,allow="允许一次";
         Scope owner;
         int index,seen,page;
         Batch batch;
@@ -85,6 +85,10 @@ final class ReviewDialogs {
         public void ask(String title,String detail,Consumer<Boolean> yes){
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
             r.callback=status->yes.accept(status.equals("yes"));post(r);
+        }
+        public void askCommand(String source,String command,Consumer<Boolean> answer){
+            Request r=new Request();r.title="确认特权命令";r.owner=this;r.command=command;r.detail=source;
+            r.callback=status->answer.accept(status.equals("yes"));post(r);
         }
         public void askScope(String title,String detail,boolean persist,Consumer<Boolean> yes){
             Request r=new Request();r.title=title;r.detail=detail;r.owner=this;
@@ -160,10 +164,33 @@ final class ReviewDialogs {
         AlertDialog.Builder question=new AlertDialog.Builder(a).setTitle(r.title).setMessage(r.owner.tag+"\n"+r.detail)
             .setNegativeButton("拒绝",(d,w)->resolve(r,"declined")).setPositiveButton(r.allow,(d,w)->resolve(r,r.projectChoice?"write":"yes"))
             .setOnCancelListener(d->resolve(r,"declined"));
+        ScrollView commandPreview=null;
+        if(r.command!=null){
+            question.setMessage(null);
+            int pad=(int)(20*a.getResources().getDisplayMetrics().density);
+            LinearLayout body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(pad,pad/2,pad,0);
+            TextView source=new TextView(a);source.setText(r.detail+" · 目录 /\n会话 "+r.owner.session.substring(0,Math.min(8,r.owner.session.length())));body.addView(source);
+            ScrollView scroll=new ScrollView(a);commandPreview=scroll;TextView command=new TextView(a);command.setTypeface(Typeface.MONOSPACE);
+            command.setTextDirection(View.TEXT_DIRECTION_LTR);command.setText(r.command);command.setPadding(0,pad/2,0,pad/2);
+            scroll.addView(command);body.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(pad*7,a.getResources().getDisplayMetrics().heightPixels/4)));
+            TextView warning=new TextView(a);warning.setText("只允许这一次。输出将发送给模型并写入会话，系统修改可能持续生效。若包含私密数据或并非你要求的操作，请拒绝。");body.addView(warning);
+            question.setView(body);
+            question.setPositiveButton("仅执行一次",(d,w)->resolve(r,active==d&&pending.peek()==r&&WorkspaceGateway.visibleActivity()==a&&!r.owner.cancelled&&r.owner.born==epoch?"yes":"declined"));
+        }
         if(r.threadChoice)question.setNeutralButton("授权并换新线程",(d,w)->resolve(r,"renew"));
         if(r.trustChoice)question.setNeutralButton("信任此项目",(d,w)->resolve(r,"trust"));
         if(r.projectChoice)question.setNeutralButton("仅授权读取",(d,w)->resolve(r,"read"));
         active=question.show();
+        if(commandPreview!=null){
+            ScrollView preview=commandPreview;Button once=active.getButton(AlertDialog.BUTTON_POSITIVE);
+            once.setEnabled(false);
+            Runnable refresh=()->{
+                boolean read=preview.getHeight()>0&&!preview.canScrollVertically(1);
+                once.setEnabled(read);once.setText(read?"仅执行一次":"请查看完整命令");
+            };
+            preview.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->refresh.run());
+            preview.setOnScrollChangeListener((v,x,y,px,py)->refresh.run());preview.post(refresh);
+        }
         if(r.projectChoice||r.trustChoice||r.threadChoice)active.getButton(AlertDialog.BUTTON_NEUTRAL).setFilterTouchesWhenObscured(true);
         active.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
