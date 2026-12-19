@@ -37,7 +37,7 @@ let maintenance=false;
 import {routeLibrary} from './gw/session-library.mjs';
 import {routePdfTools} from './gw/pdf-tools.mjs';
 import {routeToolInventory} from './gw/tool-inventory.mjs';
-const ROUTES=[routeToolInventory,routeLibrary,routePdfTools,routeWorkbench,routeReconcile,routeWorkIsland,routeExtensions,routeComponents,routeModules,commandRoutes(()=>['skill','login','new','clear','rename','undo','compact','tools','permissions','plan','review','device','full','insane']),routePreview,routeOffice,routeStorage,routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
+const ROUTES=[routeToolInventory,routeLibrary,routePdfTools,routeWorkbench,routeReconcile,routeWorkIsland,routeExtensions,routeComponents,routeModules,commandRoutes(()=>['skill','login','new','clear','rename','undo','compact','tools','permissions','diff','plan','review','device','full','insane']),routePreview,routeOffice,routeStorage,routeUsage,routeSched,routeTerminal,routeGit,routeArc,routeNative,routeBus,routeQueue,routeSessionApi,routeBookmarks,routeUi,routeFiles,routeProjects,routeFonts,routeWallpapers,routeBgm];
 const server = http.createServer(async (req, res) => {
   // 请求目标畸形（如 "//[" 或 "//host/path" 协议相对 URL）时直接拒绝 400（AccessAuth P3 / Z3 Q10）
   let u;
@@ -52,7 +52,7 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
 
   if(maintenance)return sendJson(res,503,{error:"正在更换工具包"});
-  const deny = denyReason(req, u) || (/^\/api\/(perm|chat|queue|pdf|sessions|session|trash|abort|interrupted|settings|session-model|safe-mode|app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
+  const deny = denyReason(req, u) || (/^\/api\/(perm|chat|queue|task|priv|mem|pdf|sessions|session|trash|abort|interrupted|settings|session-model|safe-mode|app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc|sched)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
     const now = Date.now();

@@ -53,6 +53,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private final ScrollView scrollView;
     private final TextView headingView, notifyRetryBtn, notifySysBtn, devRetryBtn, a11yIdleSaveBtn, a11yStateTv, a11yHowTv, a11ySysBtn;
     private final DeviceShizukuCard shizukuCard;
+    private final TextView sourceLabel;
     private final DeviceWorkIslandCard islandCard;
     private final PageShellKit.CardList notifyCard, devCard;
     private final FormControlsKit.SettingBlock notifyBlock, devMasterBlock;
@@ -100,6 +101,8 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         });
 
 
+        sourceLabel=DeviceShizukuCard.makeTv(ctx,theme,13f,false,theme.fgSub);
+        wrap.addView(sourceLabel,DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(8)));
         TextView device=PageShellKit.StyledButton.makeButton(ctx,theme,"Shizuku / Root 与项目信任","primary",true,()->ai.codexia.DeviceAccess.manage(getContext()));
         wrap.addView(device, DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(12)));
         // Section 2: Notifications Card
@@ -234,7 +237,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     }
 
     private void refreshTexts() {
-        headingView.setText(NativeTheme.t("设备与权限"));
+        sourceLabel.setTextColor(theme.fgSub);headingView.setText(NativeTheme.t("设备与权限"));
         notifyBlock.headerRow().setTitle(NativeTheme.t("通知"));
         notifyDoneRow.setTitle(NativeTheme.t("任务跑完时通知（应用在后台时才发）"));
         notifyAskRow.setTitle(NativeTheme.t("等待你确认项目读取或修改时通知（请回到应用内确认）"));
@@ -252,7 +255,16 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         a11yIdleRow.setTitle(NativeTheme.t("空闲多久自动关（分钟）")); a11yIdleSaveBtn.setText(NativeTheme.t("保存")); a11ySysBtn.setText(NativeTheme.t("去系统无障碍设置"));
     }
 
-    private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit); }
+    private void loadSource(int visit){
+        if(!isPaneVisible(visit))return;
+        int generation=devPollGen.get();
+        submit(statusIo,()->{
+            org.json.JSONObject s=ai.codexia.DeviceAccess.info(appCtx);
+            String msg=s.optString("message")+"\nShizuku · "+(s.optBoolean("granted")?"已授权":s.optBoolean("running")?"运行中，未授权":s.optBoolean("installed")?"未启动":"未安装");
+            mainHandler.post(()->{if(isPaneVisible(visit)&&windowVisible&&generation==devPollGen.get()){sourceLabel.setText(msg);pendingDevPoll=()->loadSource(visit);mainHandler.postDelayed(pendingDevPoll,4000);}});
+        });
+    }
+    private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit);loadSource(visit); }
     private void stopAllPolling() {
         shizukuCard.stopPolling(); islandCard.stopPolling(); notifyPollGen.incrementAndGet(); devPollGen.incrementAndGet();
         if (pendingNotifyPoll != null) { mainHandler.removeCallbacks(pendingNotifyPoll); pendingNotifyPoll = null; }

@@ -1801,7 +1801,7 @@ function itemsToBlocks(items, opts) {
         name: tDispName,
         summary: summarizeToolInput(item.name, item.input, cwd),
         inputPreview: previewToolInput(item.name, item.input),
-        outputPreview: res ? String(res.text || "").slice(0, 1600) : "",
+        outputPreview: res ? String(res.text || "").slice(0, 12288) : "",
         status: st
       });
       continue;
@@ -2397,7 +2397,7 @@ function reduceLiveEvent(st, ev) {
           updEp.inputPreview = uEntry.inputPreview;
         }
         if (typeof ev.output === "string") {
-          uEntry.outputPreview = ev.output.slice(-1600);
+          uEntry.outputPreview = ev.output.slice(-3000);
           updEp.outputPreview = uEntry.outputPreview;
         }
         if (ev.status && (ev.status === "background" || ev.status === "running")) {
@@ -2552,7 +2552,7 @@ function reduceLiveEvent(st, ev) {
       if (gid && entries) {
         for (var rj = 0; rj < entries.length; rj++) {
           if (entries[rj] && entries[rj].id === ev.id) {
-            var nextPreview = resText.slice(0, 1600);
+            var nextPreview = resText.slice(0, 12288);
             entries[rj] = Object.assign({}, entries[rj], { status: resStatus, outputPreview: nextPreview });
             resEp = { id: ev.id, status: resStatus, outputPreview: nextPreview };
             break;
@@ -2570,7 +2570,7 @@ function reduceLiveEvent(st, ev) {
         out.push({
           type: "update_block", sessionId: sid, runId: st.runId, msgId: st.msgId,
           schemaEpoch: epoch, blockId: gid,
-          patch: { toolResult: { id: ev.id, ok: resOk, cancelled: resCancelled, text: resText.slice(0, 1600) } }
+          patch: { toolResult: { id: ev.id, ok: resOk, cancelled: resCancelled, text: resText.slice(0, 12288) } }
         });
       }
       break;

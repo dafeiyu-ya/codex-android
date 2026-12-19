@@ -89,18 +89,20 @@ final class NativeWorkspaceComposerRouter {
         };
         String typed = typedText == null ? "" : typedText.trim();
         boolean permissions=typed.equals("/permissions");
-        if(permissions||typed.equals("/tools")||typed.startsWith("/tools ")){
+        boolean diff=typed.equals("/diff");
+        if(diff||permissions||typed.equals("/tools")||typed.startsWith("/tools ")){
             if(atts!=null&&!atts.isEmpty()){notifyFailed.run();host.toast("工具查询不能附带文件");return;}
             if(host.isDestroyed()||io.isShutdown()){notifyFailed.run();return;}
-            String name=typed.substring(6).trim(),sid=host.currentSessionId();
+            String name=diff?"":typed.substring(6).trim(),sid=host.currentSessionId();
             String project=metaSync.pendingProjectIdForSend(sid),draft=metaSync.modeFor(sid,"");
             io.execute(()->{
-                String text=permissions?NativeActionClient.permissionReport(act,sid,project,draft):NativeActionClient.localTools(act,name);
+                String text=diff?NativeActionClient.latestDiff(act,sid):permissions?NativeActionClient.permissionReport(act,sid,project,draft):NativeActionClient.localTools(act,name);
                 ui.post(()->{
                     if(host.isDestroyed()){notifyFailed.run();return;}
                     if(onAccepted!=null)onAccepted.run();
-                    AlertDialog dlg=ThemeDialogHelper.alertBuilder(act,chatView.currentTheme()).setTitle(permissions?"会话权限":"本机工具").setMessage(text).setPositiveButton("关闭",null).create();
+                    AlertDialog dlg=ThemeDialogHelper.alertBuilder(act,chatView.currentTheme()).setTitle(diff?"本轮文件差异":permissions?"会话权限":"本机工具").setMessage(text).setPositiveButton("关闭",null).create();
                     ThemeDialogHelper.showZeroAnim(dlg);
+                    if(diff){android.widget.TextView msg=dlg.findViewById(android.R.id.message);if(msg!=null){msg.setTextIsSelectable(true);msg.setTypeface(android.graphics.Typeface.MONOSPACE);msg.setTextSize(12);}}
                 });
             });return;
         }

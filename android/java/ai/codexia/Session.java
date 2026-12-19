@@ -183,6 +183,9 @@ final class Session implements Closeable {
         final int id = ++nextId;
         pending.put(id, reply);
         timers.put(id, loop.schedule(() -> {
+            if(method.startsWith("thread/backgroundTerminals/")){
+                timers.remove(id);Reply cb=pending.remove(id);if(cb!=null)try{cb.take(null,"后台任务响应超时");}catch(Exception ignored){}return;
+            }
             if(method.startsWith("plugin/")||method.equals("config/value/write")){
                 timers.remove(id);pending.remove(id);return;
             }
@@ -432,6 +435,10 @@ final class Session implements Closeable {
     static final String DEVICE=AndroidCommand.NAME,DEVICE_PANEL="pocket_device_settings";
     private record NativeGrant(String account,String path,Object directory,String thread,String servers){}
     private final Map<String,NativeGrant> nativeGrants=new java.util.LinkedHashMap<>();
+    void revokeDevices(){action(()->{
+        nativeGrants.entrySet().removeIf(e->e.getValue().servers().startsWith("insane:"));
+        for(Lane lane:java.util.List.copyOf(running.values()))if(lane.run.insane())lane.stopRun();
+    });}
     void revokeReads(String sid){
         action(()->{
             if(sid.isEmpty())nativeGrants.clear();else nativeGrants.remove(sid);
@@ -481,6 +488,7 @@ final class Session implements Closeable {
             access.execute(device.lease(),command,()->!privilegedClosed,result->action(()->{
                 if(!live()||seq!=deviceReads||!reading)return;reading=false;
                 if(!nativeAllowed()||!accepts(p)){send(WorkspaceFiles.reply(id,false,"Grant expired"));return;}
+                run.deviceResult(p.optString("callId"),result);
                 send(WorkspaceFiles.reply(id,result.code()==0,device.source()+" · exit "+result.code()+"\n"+result.text()));
                 if(result.code()<0)nativeGrants.remove(run.session);
             }));
@@ -759,6 +767,39 @@ final class Session implements Closeable {
         void cancelQuestions()throws Exception{
             for(String token:java.util.List.copyOf(questions.keySet()))answer(token,null);
         }
+        final Map<String,String> terminalIds=new HashMap<>();
+        final Map<String,Long> terminalStarts=new HashMap<>();
+        final java.util.Set<String> executing=new java.util.HashSet<>();
+        boolean checkingTerminals,terminalRouteDisabled;
+        ScheduledFuture<?> nextPoll;
+        void scheduleTerminals(long delay){
+            if(!live()||run.cancelled||!run.fullAccess()||terminalRouteDisabled||checkingTerminals||nextPoll!=null)return;
+            nextPoll=loop.schedule(()->action(()->{
+                nextPoll=null;if(!live()||run.cancelled||!nativeAllowed())return;
+                checkingTerminals=true;
+                rpc("thread/backgroundTerminals/list",obj("threadId",tid,"limit",40),(r,err)->{
+                    checkingTerminals=false;if(!live()||run.cancelled)return;
+                    org.json.JSONArray data=r==null?null:r.optJSONArray("data"),rows=new org.json.JSONArray();
+                    terminalIds.clear();
+                    if(data==null)terminalRouteDisabled=true;
+                    for(int i=0;data!=null&&i<Math.min(40,data.length());i++){
+                        JSONObject entry=data.optJSONObject(i);if(entry==null)continue;
+                        String pid=entry.optString("processId"),item=entry.optString("itemId");
+                        if(pid.isBlank()||item.isBlank()||pid.length()>128||item.length()>160)continue;
+                        String handle=CodexTurn.serverFingerprint(run.id+"\0"+item+"\0"+pid);
+                        terminalIds.put(handle,pid);terminalStarts.putIfAbsent(handle,System.currentTimeMillis());
+                        String desc=entry.optString("command").strip().split("\\s+",2)[0];
+                        if(!desc.matches("[A-Za-z0-9_./+-]{1,100}"))desc="Shell";
+                        String load=entry.isNull("rssKb")?"":(entry.optLong("rssKb")/1024)+" MiB";
+                        if(!entry.isNull("cpuPercent"))load+=" CPU "+Math.round(entry.optDouble("cpuPercent"))+"%";
+                        rows.put(obj("id",handle,"type","shell","desc",desc,"startedAt",terminalStarts.get(handle),"progress",load));
+                    }
+                    terminalStarts.keySet().retainAll(terminalIds.keySet());
+                    relay.accept(obj("op","terminals","id",run.id,"rows",rows));
+                    if(!terminalIds.isEmpty()||!executing.isEmpty())scheduleTerminals(4000);
+                });
+            }),delay,TimeUnit.MILLISECONDS);
+        }
         void event(String method,JSONObject p)throws Exception{
             if(!live())return;
             if(method.equals("serverRequest/resolved")){discardApproval(p.opt("requestId"));return;}
@@ -774,6 +815,10 @@ final class Session implements Closeable {
                 end(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
             }else if(turnId.equals(p.optString("turnId"))){
                 JSONObject item=p.optJSONObject("item");
+                if(run.fullAccess()&&item!=null&&"commandExecution".equals(item.optString("type"))){
+                    if(method.equals("item/started")){executing.add(item.optString("id"));scheduleTerminals(1500);}
+                    if(method.equals("item/completed")){executing.remove(item.optString("id"));scheduleTerminals(350);}
+                }
                 if(run.fullAccess()&&item!=null&&"fileChange".equals(item.optString("type"))){
                     String k=item.optString("id");
                     if(method.equals("item/started")&&fileItems.size()<12&&item.toString().length()<=20000)fileItems.put(k,item);
@@ -909,6 +954,20 @@ final class Session implements Closeable {
             });
         });
     }
+    void terminalStop(JSONObject message){action(()->{
+        JSONObject a=message.optJSONObject("args");String id=message.optString("id");
+        Lane lane=a==null?null:running.get(a.optString("runId"));
+        String handle=a==null?"":a.optString("taskId");
+        String process=lane==null?null:lane.terminalIds.get(handle);
+        if(process==null||!lane.live()||lane.run.cancelled||!lane.nativeAllowed()||!lane.run.fullAccess()
+            ||!accountScope.equals(a.optString("scope"))||!lane.run.session.equals(a.optString("sessionId"))){
+            pluginReply(id,obj("ok",false,"message","后台任务不属于当前活动会话或已结束"));return;
+        }
+        lane.terminalIds.remove(handle);
+        rpc("thread/backgroundTerminals/terminate",obj("threadId",lane.tid,"processId",process),(r,e)->{
+            boolean ok=r!=null&&r.optBoolean("terminated");pluginReply(id,obj("ok",ok,"message",ok?"已停止":"进程已退出或未能停止"));lane.scheduleTerminals(100);
+        });
+    });}
     void workspaceStop(String id){action(()->{Lane lane=running.get(id);if(lane!=null)lane.stopRun();});}
     void workspaceAnswer(JSONObject m){action(()->{
         Lane lane=running.get(m.optString("id"));

@@ -272,6 +272,11 @@ public final class NativeActionClient {
         return ComposerModels.QuotaBrief.EMPTY;
     }
 
+    public static String latestDiff(Context ctx,String sid){
+        DevBridgeClient.FetchResult res=DevBridgeClient.getJsonWithAutoRefresh(ctx,"/api/cli/diff?id="+Uri.encode(sid),8000);
+        if(!res.ok())return res.error();
+        try{return MiniJson.str(MiniJson.asObj(MiniJson.parse(res.body())),"text","无差异");}catch(Exception e){return "读取差异失败";}
+    }
     public static String permissionReport(Context ctx,String sid,String project,String draft){
         String path="/api/cli/permissions?id="+Uri.encode(sid)+"&projectId="+Uri.encode(project==null?"":project)+"&draft="+Uri.encode(draft);
         DevBridgeClient.FetchResult res=DevBridgeClient.getJsonWithAutoRefresh(ctx,path,8000);

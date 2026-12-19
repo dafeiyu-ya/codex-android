@@ -1,4 +1,6 @@
-# Pocket CLI 0.13.1 · 保留原生工作台，只换 Codex 引擎
+# Pocket CLI 0.14.0 · 保留原生工作台，只换 Codex 引擎
+
+当前功能对照、证据及剩余优先级见 [工作台审计](parity.zh-CN.md)。
 
 2026-12-18 · codex-dev
 

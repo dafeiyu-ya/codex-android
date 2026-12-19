@@ -47,6 +47,7 @@ final class WorkspaceGateway {
         WorkspaceGateway g=current;
         if(g!=null&&!g.closing){g.actions.foreground(on);if(on)g.reviews.show();}
     }
+    static void revokeDevices(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeDevices();}
     static void revokeAll(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeReads("");}
     static void undo(MainActivity a,String session){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a,session);}
     private String toolsState="";
@@ -200,6 +201,7 @@ final class WorkspaceGateway {
                 switch(m.optString("op")) {
                     case "native":
                         if("codexPlugins".equals(m.optString("action")))session.pluginAction(m);
+                        else if("stopTerminal".equals(m.optString("action")))session.terminalStop(m);
                         else actions.handle(m,this::write);
                         break;
                     case "workIsland": actions.frame(m.optJSONObject("frame"));break;

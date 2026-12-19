@@ -60,7 +60,9 @@ export async function routeWorkbench(req,res,u,p){
   if(get&&p==='/api/energy')return ok(await energyReport(u.searchParams.get('view')));
   if(post&&p==='/api/energy/system'){if(!await readJsonObj(req,res))return;return ok({ok:false,message:'系统级耗电明细需要额外设备权限'});}
   if(get&&p==='/api/exec-mode')return ok({ok:true,pref:'loader',active:'loader',must:true,targetSdk:36,pid:process.pid,supported:true,modes:['loader']});
-  if(get&&p==='/api/priv/status')return ok({ok:true,supported:false,on:false});
+  if(get&&p==='/api/priv/status')return ok(await hostRequest('priv_status'));
+  if(get&&p==='/api/priv/audit')return ok(await hostRequest('priv_audit'));
+  if(get&&p==='/api/mem/status')return ok(await hostRequest('mem_status'));
   if(get&&p==='/api/env-facts')return ok(envFactsStatus());
   if(post&&p==='/api/env-facts/rerun'){if(!await readJsonObj(req,res))return;return ok({ok:true,...envFactsRerun()});}
   if(get&&p==='/api/ledger'){

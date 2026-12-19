@@ -129,6 +129,8 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         memResultView = makeTv(ctx, theme, 12.5f, false, theme.fgSub); memResultView.setVisibility(GONE); memResultView.setLineSpacing(theme.dpF(2f), 1f);
         memBlock.addBodyView(withMargins(memResultView, 0, theme.dp(8), 0, 0));
 
+        memSwitch.setVisibility(GONE);memWlInput.setVisibility(GONE);memClearBtn.setVisibility(GONE);memSaveBtn.setVisibility(GONE);
+        mainCard.addRow(memBlock);
         wrap.addView(mainCard, new LinearLayout.LayoutParams(MP, WC)); scrollView.addView(wrap, new ViewGroup.LayoutParams(MP, WC)); addView(scrollView, new LayoutParams(MP, MP));
         refreshTexts(); paintParallel(); paintExecMode(); paintMemGuard(); applyTheme(theme);
     }
@@ -161,7 +163,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         PageShellKit.StyledButton.styleButton(memStatusBtn, next, "ghost", true); PageShellKit.StyledButton.styleButton(memClearBtn, next, "primary", true);
         styleTv(execNowView, next, 12.5f, false, execStatus.ldsoMismatch() ? next.warnColor : next.fgSub);
         styleTv(memResultView, next, 12.5f, false, "ok".equals(memResultKind) ? next.okColor : ("err".equals(memResultKind) ? next.errColor : next.fgMuted));
-        memBlock.headerRow().setDescription(memDescriptionSpanned(next));
+        memBlock.headerRow().setDescription(NativeTheme.t("查看系统可用内存，不会结束其他应用。"));
         if (frozenGuide.isFrozen()) bgGuideView.setText(FormControlsKit.RichInlineText.parse(next, vendorGuideMarkup(resolveVendorKey(frozenGuide))));
     }
 
@@ -173,7 +175,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         execBlock.headerRow().setTitle(NativeTheme.t("执行方式"));
         execBlock.headerRow().setDescription(NativeTheme.t("开发工具通过系统加载器运行，Codex 直接使用官方安装文件。"));execSeg.setVisibility(GONE);
         execSeg.setOptions(new String[] { "auto", "direct", "loader" }, new String[] { NativeTheme.t("自动"), NativeTheme.t("直接执行"), NativeTheme.t("经加载器") });
-        memBlock.headerRow().setTitle(NativeTheme.t("内存管家")); memBlock.headerRow().setDescription(memDescriptionSpanned(theme));
+        memBlock.headerRow().setTitle(NativeTheme.t("系统内存")); memBlock.headerRow().setDescription(NativeTheme.t("查看系统可用内存，不会结束其他应用。"));
         memWlInput.setHint(NativeTheme.t("白名单：每行一个包名，例如 com.tencent.mm"));
         memSaveBtn.setText(NativeTheme.t("保存白名单")); memStatusBtn.setText(NativeTheme.t("查看内存")); memClearBtn.setText(NativeTheme.t("立即清理"));
     }
@@ -338,11 +340,8 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
                 if (destroyed) return;
                 memStatusBusy = false; memStatusBtn.setEnabled(true);
                 if (!res.ok() || res.status() == null) { setMemResult("err", "✗ " + (res.error().isEmpty() ? NativeTheme.t("失败") : res.error())); return; }
-                SettingsDeviceModels.MemStatus st = res.status(); List<SettingsDeviceModels.MemAppEntry> stop = st.stoppableApps();
-                List<String> names = new ArrayList<>(Math.min(8, stop.size()));
-                for (int i = 0; i < Math.min(8, stop.size()); i++) names.add(stop.get(i).pkg());
-                setMemResult("ok", NativeTheme.f("可用 {0} / 共 {1}。可停的后台应用 {2} 个，约占 {3}：{4}", SettingsDeviceModels.formatGb(st.availableBytes()),
-                    SettingsDeviceModels.formatGb(st.totalBytes()), stop.size(), SettingsDeviceModels.formatGb(st.stoppablePssBytes()), String.join(NativeTheme.t("、"), names) + (stop.size() > 8 ? " …" : "")));
+                SettingsDeviceModels.MemStatus st=res.status();
+                setMemResult("ok",NativeTheme.f("可用 {0} / 共 {1}",SettingsDeviceModels.formatGb(st.availableBytes()),SettingsDeviceModels.formatGb(st.totalBytes()))+" · "+st.message());
             });
         })) { memStatusBusy = false; memStatusBtn.setEnabled(true); }
     }

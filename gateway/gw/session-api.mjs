@@ -1,3 +1,4 @@
+import {hostRequest} from './native-actions.mjs';
 import {pathBlocked} from './files.mjs';
 import {changeMode,currentMode,revoke} from './document-modes.mjs';
 import fs from 'node:fs';
@@ -47,6 +48,14 @@ export async function routeSessionApi(req,res,u,p){
       providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
+  if(get&&p==='/api/cli/diff'){
+    const sid=u.searchParams.get('id'),s=getSession(sid);
+    if(!s||s.deleted)return ok({text:'请先打开已有会话。'});
+    const current=[...RUNS.values()].find(x=>x.sessionId===sid);
+    const data=current?{text:current.diff,limited:current.limited}:s.lastDiff;
+    const text=data?.text?`${current?'当前执行轮':data.partial?'上次执行轮（未正常完成）':'上次执行轮'} · Codex 报告的差异${data.limited?'（已截断）':''}\n\n${data.text}`:'本轮没有可展示的差异。终端直接写入不一定产生补丁，完整变更请到 Git 面板查看。';
+    return ok({ok:true,text});
+  }
   if(get&&p==='/api/cli/permissions'){
     const sid=u.searchParams.get('id')||'',s=getSession(sid),project=u.searchParams.get('projectId')||'';
     const draft=u.searchParams.get('draft');
@@ -55,7 +64,8 @@ export async function routeSessionApi(req,res,u,p){
     const labels={plan:'安全模式 · 项目分析',planOnce:'计划',review:'审查',fullAccess:'完全访问',insane:'疯狂模式',dontAsk:'定时对话'};
     const actual=active?(labels[active.execution]||'等待授权或准备中'):(labels[s?.lastExecution]||'暂无记录');
     const source=active?active.deviceSource:s?.lastDeviceSource;
-    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 管理Shizuku / Root 和项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式额外提供所选来源的 Android 命令，修改设置需确认。`;
+    const dev=await hostRequest('priv_status');
+    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n设备通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 管理Shizuku / Root 和项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式额外提供所选来源的 Android 命令，修改设置需确认。`;
     return ok({ok:true,text});
   }
   if(get && p==='/api/capabilities'){
@@ -65,7 +75,7 @@ export async function routeSessionApi(req,res,u,p){
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
     return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:[],ask:tools,deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','plan','review','device','full','insane'].map(name=>({name})),...custom]});
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;

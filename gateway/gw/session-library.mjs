@@ -67,16 +67,16 @@ function editMsg(s,b,scope,undo){
   if(undo){
     const x=undos.get(b.undo);if(!x||x.scope!==scope||s.id!==x.sid)bad('撤销已过期');
     index=x.index;if(turns[index]!==x.after)bad('消息已变更',409);
-    turns[index]=x.before;change(s,{turns});undos.delete(b.undo);return {ok:true};
+    turns[index]=x.before;change(s,{turns,...(x.diff&&!s.lastDiff?{lastDiff:x.diff}:{}),...(x.tasks&&index===turns.length-1?{tasks:x.tasks}:{})});undos.delete(b.undo);return {ok:true};
   }
   const bot=b.which==='bot';if(!bot&&b.which!=='user')bad('消息类型无效');
   const key=String((bot&&b.replyUuid)||b.uuid||'').replace(/^[ua]-/,'');
   index=turns.findIndex(t=>t.id===key);
   if(index<0){const n=turns.length-1-b.after;if(!Number.isInteger(n)||!b.userText||turns[n]?.user!==b.userText)bad('请刷新后重试',409);index=n}
   row=turns[index];const after=bot?{...row,answer:'',timeline:[],agents:[],hideAnswer:true}:{...row,user:'',hideUser:true};
-  turns[index]=after;change(s,{turns});const token=uuid();
+  turns[index]=after;change(s,{turns,...(bot&&s.lastDiff?.turn===row.id?{lastDiff:null}:{}),...(bot&&index===turns.length-1?{tasks:[]}: {})});const token=uuid();
   if(undos.size>=8)undos.delete(undos.keys().next().value);
-  undos.set(token,{scope,sid:s.id,index,before:row,after,until:now+30000});setTimeout(()=>undos.delete(token),30000).unref();return {ok:true,undo:token};
+  undos.set(token,{scope,sid:s.id,index,before:row,after,diff:bot&&s.lastDiff?.turn===row.id?s.lastDiff:null,tasks:bot&&index===turns.length-1?s.tasks:null,until:now+30000});setTimeout(()=>undos.delete(token),30000).unref();return {ok:true,undo:token};
 }
 export async function routeLibrary(req,res,u,p){
   const match=p.match(/^\/api\/(session|sessions)\/([a-f0-9-]{36})\/(move|delmsg|undodel|agents|agent)$/);

@@ -85,19 +85,47 @@ final class CodexTurn {
         out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",true,"failed",!ok,"text",text));
     }
     private String previousPlan="";
+    private final Map<String,String> tails=new HashMap<>();
+    private final Map<String,Long> lastOutput=new HashMap<>();
+    private final Map<String,Session.ExecResult> deviceResults=new HashMap<>();
+    void deviceResult(String key,Session.ExecResult result){
+        if(!key.isEmpty()&&deviceResults.size()<16)deviceResults.put(key,result);
+    }
+    private static String tail(String s,int limit){
+        if(s.length()<=limit)return s;
+        int n=s.length()-limit;if(Character.isLowSurrogate(s.charAt(n)))n++;
+        return "…\n"+s.substring(n);
+    }
+    private static String excerpt(String s){
+        return s.length()<=12000?s:Wire.clip(s,2400)+"\n[中间内容省略]\n"+tail(s,9500);
+    }
     void event(String method, JSONObject params) {
         if(ended)return;
+        if(method.equals("turn/diff/updated")&&fullAccess()){
+            String patch=params.optString("diff");
+            out.accept(obj("op","diff","id",id,"text",Wire.clip(patch,48000),"limited",patch.length()>48000));return;
+        }
+        if(method.equals("item/commandExecution/outputDelta")&&fullAccess()){
+            String key=params.optString("itemId"),chunk=params.optString("delta");
+            if(key.isEmpty()||chunk.isEmpty()||!tails.containsKey(key))return;
+            String text=tail(tails.get(key)+chunk,12000);tails.put(key,text);
+            long now=System.nanoTime();if(now-lastOutput.getOrDefault(key,0L)>=500000000L){
+                lastOutput.put(key,now);out.accept(obj("op","output","id",id,"key",key,"text",tail(text,3500)));
+            }return;
+        }
         if(method.equals("turn/plan/updated")){
             org.json.JSONArray plan=params.optJSONArray("plan");if(plan==null)return;
-            StringBuilder summary=new StringBuilder();
+            StringBuilder summary=new StringBuilder();org.json.JSONArray tasks=new org.json.JSONArray();
             for(int n=0;n<Math.min(plan.length(),24);n++){
                 JSONObject item=plan.optJSONObject(n);if(item==null)continue;
                 String tag=switch(item.optString("status")){case "completed"->"✓ ";case "inProgress"->"▶ ";default->"○ ";};
+                String step=Wire.clip(item.optString("step"),140);
+                tasks.put(obj("id",String.valueOf(n+1),"subject",step,"status",tag.equals("✓ ")?"completed":tag.equals("▶ ")?"in_progress":"pending","active",step));
                 summary.append(tag).append(Wire.clip(item.optString("step"),140)).append('\n');
             }
             String text=summary.toString().trim();
-            if(!text.isEmpty()&&!text.equals(previousPlan)){
-                previousPlan=text;out.accept(obj("op","plan","id",id,"text",text));
+            if(!text.equals(previousPlan)){
+                previousPlan=text;out.accept(obj("op","plan","id",id,"text",text,"tasks",tasks));
             }
             return;
         }
@@ -129,6 +157,11 @@ final class CodexTurn {
         if(kind.equals("dynamicToolCall")&&AndroidCommand.NAME.equals(i.optString("tool"))){
             JSONObject args=i.optJSONObject("arguments");String command=args==null?"":args.optString("command");
             String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true);
+            Session.ExecResult actual=done?deviceResults.remove(key):null;
+            if(actual!=null){
+                out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"done",true,"failed",actual.code()!=0,
+                    "exitCode",actual.code(),"display",excerpt(actual.text()),"text",deviceSource+" · exit "+actual.code()));return;
+            }
             out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.allowed(command)?command:"Android"),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
         }
         if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
@@ -172,7 +205,10 @@ final class CodexTurn {
         String state=i.optString("status");
         if(kind.equals("commandExecution")&&fullAccess()){
             int exit=i.isNull("exitCode")?-1:i.optInt("exitCode",-1);
-            String detail=done&&!i.isNull("aggregatedOutput")?Wire.clip(i.optString("aggregatedOutput"),4096):"";
+            if(!done&&tails.size()<16)tails.putIfAbsent(key,"");
+            String cached=done?tails.remove(key):null;if(done)lastOutput.remove(key);
+            String raw=i.isNull("aggregatedOutput")?"":i.optString("aggregatedOutput");
+            String detail=done?excerpt(raw.isEmpty()&&cached!=null?cached:raw):"";
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);
             String label=empty?"本机 · 未找到匹配 · exit 1":state.equals("declined")?"本机 · 已拒绝":exit<0?state:"本机 · exit "+exit;
             out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,"rawStatus",state,"exitCode",exit,

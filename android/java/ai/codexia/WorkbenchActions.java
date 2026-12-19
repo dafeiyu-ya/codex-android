@@ -55,7 +55,7 @@ final class WorkbenchActions {
             catch(Exception e){result=obj("ok",false,"message","操作失败："+e.getClass().getSimpleName());}
             send.accept(obj("op","nativeReply","id",id,"result",result));
         };
-        if(op.equals("upd_verify"))worker.execute(task);else task.run();
+        if(op.equals("upd_verify")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
     }
     private void requestNotifications(){
         if(android.os.Build.VERSION.SDK_INT<33 || manager.areNotificationsEnabled())return;
@@ -67,6 +67,13 @@ final class WorkbenchActions {
     }
     private JSONObject run(String op,JSONObject args) throws Exception {
         switch(op){
+            case "priv_status":return DeviceAccess.info(app);
+            case "priv_audit":return DeviceAccess.auditInfo();
+            case "mem_status":{
+                android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();
+                app.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
+                return obj("ok",true,"mem",obj("total",m.totalMem,"available",m.availMem),"message",m.lowMemory?"系统内存紧张":"系统内存正常");
+            }
             case "battery":return Battery.snapshot(app);
             case "upd_verify":{
                 Installer ins=new Installer(env,new Installer.Progress(){

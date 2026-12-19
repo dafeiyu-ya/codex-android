@@ -1,5 +1,6 @@
 import {ensureLoaderBin} from './terminal.mjs';
 import {toolInventory} from './tool-inventory.mjs';
+import {hostRequest} from './native-actions.mjs';
 import {activeServers} from './codex-extensions.mjs';
 import {currentMode,modes,permissionKey} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
@@ -18,6 +19,7 @@ import { RUNS, identity, getSession, listSessions, persist, setScope } from './r
 import { publish,dropAccountReplay } from './bus.mjs';
 import { projectById } from './projects.mjs';
 import { pathBlocked, safeFilePath } from './files.mjs';
+const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
 const exclusive=m=>m==='fullAccess'||m==='insane';
 const queuedMode=q=>q.taskId?'dontAsk':q.reviewOnly?'review':q.planOnly||SETTINGS.safeMode?'plan':currentMode(getSession(q.sessionId));
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
@@ -47,7 +49,7 @@ export function flushPend(r) {
 }
 export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
-  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms,permMode})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode}));
+  const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms,permMode,bgList})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode,bgList:bgList||[]}));
   return {run:runs[0]||null,runs,maxParallel:parallelLimit(),queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
     interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
@@ -74,6 +76,7 @@ function begin(){
     if(!checkpoint(pending)){
       RUNS.delete(r.id);r.held=true;r.startedAt=null;pending.unshift(r);state();return;
     }
+    publish({type:"tasks",sessionId:s.id,tasks:[]});
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
     let mcp={};
@@ -104,6 +107,11 @@ function end(r,m){
   if(extra){emit(r,{type:'note',text:extra,kind:m.error?'error':'info'});}
   if(s){
     record(r,s);
+    s.tasks=r.tasks||[];
+    if(exclusive(r.permMode)){
+      const fallback=r.timeline.filter(x=>x.name==='Edit'&&x.ok).map(x=>x.text).join('\n');
+      s.lastDiff={turn:r.id,text:(r.diff||fallback).slice(0,48000),limited:!!r.limited||fallback.length>48000,at:Date.now(),partial:!!m.aborted||!!m.error};
+    }
     s.turns.push({...(r.agents?{agents:r.agents}:{}),...(r.timeline.length?{timeline:r.timeline}:{}),...(r.usageAt?{usageAt:r.usageAt,usage:r.usage,model:s.model,toolCount:r.toolCount||0}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,id:r.id,user:r.text,answer:r.answer+(extra?'\n\n'+extra:''),durationMs,interrupted:!!m.aborted});
     s.mtime=Date.now();
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
@@ -167,7 +175,24 @@ export function onHost(m){
   }
   if(m.op==='resolved'){resolve(r,m.token,!!m.accepted);return;}
   if(m.op==='note'){note(r,String(m.text||'').slice(0,400));return;}
-  if(m.op==='plan'){note(r,'计划\n'+String(m.text||'').slice(0,3600));return;}
+  if(m.op==='diff'&&exclusive(r.permMode)){
+    r.diff=redact(String(m.text||'').slice(0,48000));r.limited=!!m.limited;return;
+  }
+  if(m.op==='plan'){
+    r.tasks=Array.isArray(m.tasks)?m.tasks.slice(0,24):[];
+    publish({type:'tasks',sessionId:r.sessionId,tasks:r.tasks});
+    const prev=r.timeline.find(t=>t.plan);const text='计划\n'+String(m.text||'').slice(0,3600);
+    if(prev)prev.text=text;else timeline(r,{kind:'note',plan:true,text});return;
+  }
+  if(m.op==='terminals'){r.bgList=m.rows||[];state();return;}
+  if(m.op==='output'&&exclusive(r.permMode)){
+    const key=r.id+':'+String(m.key||'').slice(0,160);
+    const output=redact(String(m.text||'')).slice(-3000);
+    const ev={type:'tool_update',runId:r.id,sessionId:r.sessionId,at:Date.now(),id:key,output,status:'running'};
+    const last=r.log.findIndex(x=>x.type==='tool_update'&&x.id===key);
+    if(last<0)r.log.push(ev);else r.log[last]=ev;
+    publish(ev);return;
+  }
   if(m.op==='agent'){
     const a=r.agents??=[];if(a.length>70)return;
     const id=String(m.agent).slice(0,128),at=Date.now();
@@ -181,9 +206,9 @@ export function onHost(m){
   if(m.op==='tool'){
     const key=r.id+':'+String(m.key||'').slice(0,160);
     const name=String(m.name||'Tool').slice(0,100),summary=String(m.text||'').slice(0,300);
-    const keep=exclusive(r.permMode)&&['Bash','Edit'].includes(name)&&m.done&&m.display;
-    const preview=keep?summary+'\n'+String(m.display).slice(0,name==='Edit'?12000:4096):summary;
-    const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
+    const keep=exclusive(r.permMode)&&['Bash','Edit','android_exec'].includes(name)&&m.done&&m.display;
+    const preview=keep?summary+'\n'+String(m.display).slice(0,12000):summary;
+
     const clean=redact(preview);
     const text=(r.savedChars||0)+clean.length<48000?clean:redact(summary);
     if(m.done)r.savedChars=(r.savedChars||0)+text.length;
@@ -206,7 +231,7 @@ export function onHost(m){
 }
 export function busy(sid){return [...pending,...RUNS.values()].some(r=>r.sessionId===sid);}
 export async function routeQueue(req,res,u,p){
-  if(req.method!=='POST'||!['/api/perm/answer','/api/interrupted/dismiss','/api/chat','/api/abort','/api/queue/remove','/api/queue/clear','/api/queue/promote'].includes(p))return NEXT;
+  if(req.method!=='POST'||!['/api/task/stop','/api/perm/answer','/api/interrupted/dismiss','/api/chat','/api/abort','/api/queue/remove','/api/queue/clear','/api/queue/promote'].includes(p))return NEXT;
   const scope=identity.scope;
   const b=await readJsonObj(req,res,1<<20); if(!b)return;
   if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化'});
@@ -229,6 +254,12 @@ export async function routeQueue(req,res,u,p){
     q.sending=true;
     command({op:'answer',id:r.id,token:q.id,...(b.behavior==='allow'?{answers}:{})});
     return sendJson(res,200,{ok:true});
+  }
+  if(p==='/api/task/stop'){
+    const r=RUNS.get(b.runId);
+    if(!r||!exclusive(r.permMode)||r.sessionId!==b.sessionId||!r.bgList?.some(x=>x.id===b.taskId))return sendJson(res,409,{message:'任务已结束或不属于这个会话'});
+    const result=await hostRequest('stopTerminal',{scope,runId:r.id,sessionId:r.sessionId,taskId:b.taskId});
+    return sendJson(res,result.ok?200:409,result);
   }
   if(p==='/api/abort'){
     const r=RUNS.get(b.id); if(!r)return sendJson(res,404,{error:'本轮已结束'});

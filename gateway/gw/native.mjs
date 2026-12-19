@@ -629,7 +629,7 @@ export async function routeNative(req, res, u, p) {
     return sendJson(res,200,{id:sid,title:record.title,cwd:record.cwd,schemaEpoch:epoch,blocks,
       lastRunDurationMs:last?.durationMs,lastRunOutputTokens:last?.outputTokens,
       contextTokens:live?.context??last?.contextTokens,contextWindow:live?.window??last?.contextWindow,
-      cursor:`${start}:0`,hasMore:start>0,size:record.turns.length,liveRunId,busBoot,busSeq,toolResults:{},tasks:[]});
+      cursor:`${start}:0`,hasMore:start>0,size:record.turns.length,liveRunId,busBoot,busSeq,toolResults:{},tasks:live?.tasks||record.tasks||[]});
   }
   // 原生增量事件流：GET /api/native/events
   if (req.method === "GET" && p === "/api/native/events") {
