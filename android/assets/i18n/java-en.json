@@ -3641,5 +3641,19 @@
   "按日期和模型查看用量。": "Usage by date and model.",
   "应用 CPU 时间与整机电量变化。": "App CPU time and device battery changes.",
   "此接口未提供额度信息。": "No quota data from this provider.",
-  "正在同步订阅额度，暂时显示本机用量。": "Syncing subscription limits. Showing local usage for now."
+  "正在同步订阅额度，暂时显示本机用量。": "Syncing subscription limits. Showing local usage for now.",
+  "Codex 内置技能": "Bundled Codex skills",
+  "内置生图工具": "Image generation tool",
+  "ChatGPT 应用与连接器": "ChatGPT apps and connectors",
+  "自动发现": "Auto-discover",
+  "仅列名称": "Name only",
+  "导入技能": "Import skills",
+  "仅手动调用": "Manual only",
+  "修改后建议新建会话，已加载的线程可能保留旧能力。": "Start a new chat after making changes. Loaded threads can retain prior capabilities.",
+  "开启的本机技能供 Codex 按描述选择。也可使用 /skill 名称 任务，含空格的目录名加双引号。": "Codex can select enabled skills by description. Use /skill name task, quoting directory names with spaces.",
+  "自动发现不保证调用。仅列名称不加载正文；仅手动调用需明确指定。": "Discovery does not guarantee selection. Name only omits content. Manual skills require explicit selection.",
+  "与 imagegen 技能分开控制，模型与接口需支持生图。": "Independent of the imagegen skill. Requires a compatible model and provider.",
+  "关闭后不加载官方随附的技能，不影响本机导入。": "Turn off bundled skills without disabling local imports.",
+  "关闭官方 Apps MCP 入口。不影响下方自行配置的服务，插件请在插件区单独管理。": "Controls the Apps MCP connection, not custom servers. Manage plugins separately.",
+  "尚未导入本机技能。支持 SKILL.md 和技能压缩包。": "No local skills. Import SKILL.md or a skill archive."
 }

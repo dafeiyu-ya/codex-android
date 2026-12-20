@@ -108,6 +108,11 @@ public final class NativeChatClient {
             String err = DevBridgeClient.refreshAndProve(ctx);
             if (err != null) return new BytesResult(false, null, 0, err);
         }
+        if(filePath.startsWith("/.pocket-images/")||filePath.contains("/.codex/generated_images/")){
+            byte[] bytes=NativeHostBridge.generatedImage(ctx,filePath,cap);
+            if(bytes!=null)return new BytesResult(true,bytes,200,null);
+            if(filePath.startsWith("/.pocket-images/"))return new BytesResult(false,null,404,"图片已不存在或当前接口无权查看");
+        }
         return fetchLocalImageWith(() -> doGetBytes(path, cap), () -> DevBridgeClient.refreshAndProve(ctx));
     }
 

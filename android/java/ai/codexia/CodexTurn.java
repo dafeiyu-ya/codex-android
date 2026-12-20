@@ -19,7 +19,7 @@ final class CodexTurn {
     final boolean scheduled,planOnly,reviewOnly;
     String deviceSource="";
     final String mode;
-    final JSONObject mcp;
+    final JSONObject mcp,skill;
     final String serverNames,extraDirs,installedTools,serverKey;
     boolean projectScope;
     final boolean knownExec;
@@ -61,7 +61,9 @@ final class CodexTurn {
         mcp=fullAccess()&&m.optJSONObject("mcp")!=null?m.optJSONObject("mcp"):new JSONObject();
         extraDirs=fullAccess()&&m.optJSONArray("dirs")!=null&&m.optJSONArray("dirs").length()>0?m.optJSONArray("dirs").toString():"";
         installedTools=fullAccess()&&m.optJSONArray("installedTools")!=null?m.optJSONArray("installedTools").toString():"[]";
-        serverKey=serverFingerprint(mcp.toString()+"\n"+extraDirs);
+        skill=fullAccess()?m.optJSONObject("skill"):null;
+        org.json.JSONArray roots=skill==null?null:skill.optJSONArray("roots");
+        serverKey=serverFingerprint(mcp.toString()+"\n"+extraDirs+(roots==null||roots.length()==0?"":"\nskills:"+roots));
         serverNames=mcp.length()==0?"":mcp.names().toString();
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
         id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");

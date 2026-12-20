@@ -9,7 +9,7 @@ import {activeServers} from './codex-extensions.mjs';
 import {currentMode,modes,permissionKey} from './document-modes.mjs';
 import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
-import { expandSkill } from './extensions.mjs';
+import { parseSkill,skillPlan,clearSkillDiscovery,noteSkillDiscovery } from './extensions.mjs';
 // The Java owner multiplexes workspace threads over one official stdio connection.
 import {checkpoint,restoreQueue,interrupted} from './checkpoint.mjs';
 export const parallelLimit=()=>Number.isInteger(SETTINGS.maxParallel)?Math.max(1,Math.min(4,SETTINGS.maxParallel)):1;
@@ -94,8 +94,16 @@ function begin(){
     }
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
-    command({op:'turn',reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
-      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||defaults(identity,SETTINGS).model||'',effort:s.effort||(!s.model?defaults(identity,SETTINGS).effort:'')});
+    let skill=null;
+    if(exclusive(r.permMode)&&!SETTINGS.safeMode&&r.text!=='/compact'){
+      try{skill=skillPlan(r.text,r.skill);if(skill.skipped)note(r,'有技能文件不满足安全检查，已跳过 '+skill.skipped+' 个。');}
+      catch(e){end(r,{error:e.message});return;}
+    }else if(r.skill){end(r,{error:'当前工作方式不加载所选技能，请重新发送'});return;}
+    r.skillRoots=skill?.roots||[];
+    const delivery={op:'turn',skill,reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
+      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||defaults(identity,SETTINGS).model||'',effort:s.effort||(!s.model?defaults(identity,SETTINGS).effort:'')};
+    if(JSON.stringify(delivery).length>175000){end(r,{error:'任务配置过大，请减少技能、MCP 或附件后重试'});return;}
+    command(delivery);
   }
 }
 function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
@@ -149,7 +157,7 @@ export function onHost(m){
   }
   if(m.op==='identity'){
     if(m.scope!==identity.scope){
-      resetMcp();
+      resetMcp();clearSkillDiscovery();
       identity.ready=false;
       if(RUNS.size){ for(const r of RUNS.values())end(r,{aborted:true,disconnected:true}); }
       identity.limits=null;pending.length=0;idem.clear();follows.clear();dropAccountReplay();setScope(m.scope||'');restoreQueue(pending,idem);
@@ -163,6 +171,7 @@ export function onHost(m){
   if(m.op==='limits'&&identity.loggedIn){identity.limits=m.limits;publish({type:'quota'});return;}
   const r=RUNS.get(m.id);if(!r)return;
   const s=getSession(r.sessionId);
+  if(m.op==='skillDiscovery'){noteSkillDiscovery(r.skillRoots,m.found);return;}
   if(m.op==='mcpStatus'){
     if(m.state&&noteMcp(r,{...m.state,name:m.name})){
       // Never persist raw RPC messages or server-provided error strings in session history.
@@ -185,6 +194,13 @@ export function onHost(m){
     else if(prior?.model===r.model&&prior?.contextWindow>0)r.window=prior.contextWindow;
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
+  }
+  if(m.op==='generatedImage'){
+    const path=String(m.path||'');
+    if(!/^\/\.pocket-images\/[a-f0-9]{32}\.(png|jpg|webp|gif)$/.test(path)||r.answer.includes(path))return;
+    flushPend(r);
+    const text=`\n\n![生成的图片](${path})\n\n`;
+    r.answer+=text;emit(r,{type:'delta',text});checkpoint(pending,true);return;
   }
   if(m.op==='delta'){
     const text=String(m.text||'');if(!text)return;
@@ -344,8 +360,13 @@ export async function routeQueue(req,res,u,p){
   const cwd=s?.cwd||project?.path||CFG.workspace;
 
   if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
-  if(text.startsWith('/')&&!planOnly&&!reviewOnly&&!SETTINGS.safeMode){
-    try{text=expandSkill(text)??expandCustomCommand(text,cwd).text;}
+  let skill=null;
+  if(/^\/skill(?:\s|$)/.test(text)||text.startsWith('$')){
+    try{skill=parseSkill(text);}catch(e){return sendJson(res,400,{error:e.message});}
+    if(skill&&(SETTINGS.safeMode||['inject','interrupt'].includes(b.mode)))return sendJson(res,409,{error:'请在开发模式下作为独立任务调用技能'});
+  }
+  if(!skill&&text.startsWith('/')&&!planOnly&&!reviewOnly&&!SETTINGS.safeMode){
+    try{text=expandCustomCommand(text,cwd).text;}
     catch(e){return sendJson(res,400,{error:e.message});}
     if(!text||text.length>12000)return sendJson(res,400,{error:'指令展开后超出单条消息长度'});
   }
@@ -371,7 +392,7 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,attachments,planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,skill,attachments,planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
   const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||(planOnly||reviewOnly||SETTINGS.safeMode))&&![...RUNS.values()].some(r=>r.sessionId===sid||exclusive(r.permMode)),injected:false};

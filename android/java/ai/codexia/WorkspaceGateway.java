@@ -116,7 +116,7 @@ final class WorkspaceGateway {
         actions=new WorkbenchActions(app,env);
         reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
-        session=new Session(runtime,true,this::update);session.providers(new ProviderVault(app));session.access=new DeviceAccess(app);session.basic=new DeviceTools(app);
+        session=new Session(runtime,true,this::update);session.workbenchHome=env.home;session.providers(new ProviderVault(app));session.access=new DeviceAccess(app);session.basic=new DeviceTools(app);
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
@@ -198,7 +198,9 @@ final class WorkspaceGateway {
                 JSONObject m=new JSONObject(line.substring(8));
                 switch(m.optString("op")) {
                     case "native":
-                        if("codexPlugins".equals(m.optString("action")))session.pluginAction(m);
+                        if("recoverImages".equals(m.optString("action")))session.restoreImages(m);
+                        else if("codexCatalog".equals(m.optString("action")))session.catalogAction(m);
+                        else if("codexPlugins".equals(m.optString("action")))session.pluginAction(m);
                         else if("stopTerminal".equals(m.optString("action")))session.terminalStop(m);
                         else if("mcpRefresh".equals(m.optString("action")))session.refreshMcpStatus(m);
                         else actions.handle(m,this::write);
@@ -233,6 +235,10 @@ final class WorkspaceGateway {
     private volatile String providerTicket;
     private volatile CountDownLatch providerReply;
     private volatile boolean providerGranted;
+    static String mediaScope(){
+        WorkspaceGateway g=current;Session.View state=g==null||g.closing?null:g.view;
+        return state!=null&&state.loggedIn?state.scope:"";
+    }
     static String providerEvidence(String id){
         WorkspaceGateway g=current;return g==null?"":g.session.evidence(id);
     }

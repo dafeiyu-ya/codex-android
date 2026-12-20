@@ -183,6 +183,26 @@ public final class NativeExtClient {
 
     // ── 技能与单遍暂存流式导入（≤ 64 MB） ────────────────────────────────
 
+    public record Builtin(String name,String description,boolean enabled){}
+    public record Catalog(Boolean bundled,Boolean apps,Boolean images,List<Builtin> skills,String error){}
+    public static Catalog codexCatalog(Context ctx){
+        var res=DevBridgeClient.getJsonWithAutoRefresh(ctx,"/api/ext/codex",TIMEOUT_STD_MS);
+        if(!res.ok())return new Catalog(null,null,null,List.of(),safeErr(res.error()));
+        try{
+            var m=MiniJson.asObj(MiniJson.parse(res.body()));
+            if(!MiniJson.bool(m,"ok",false))return new Catalog(null,null,null,List.of(),MiniJson.str(m,"message","无法读取官方配置"));
+            var rows=new java.util.ArrayList<Builtin>();
+            for(Object value:MiniJson.asArr(m.get("system"))){
+                var row=MiniJson.asObj(value);String name=MiniJson.str(row,"name","");
+                if(!name.isBlank())rows.add(new Builtin(name,MiniJson.str(row,"description",""),MiniJson.bool(row,"enabled",false)));
+            }
+            return new Catalog(m.get("bundled") instanceof Boolean v?v:null,m.get("apps") instanceof Boolean v?v:null,
+                m.get("image_generation") instanceof Boolean v?v:null,List.copyOf(rows),"");
+        }catch(Exception bad){return new Catalog(null,null,null,List.of(),"官方配置格式异常");}
+    }
+    public static OpResult changeCodex(Context ctx,String action,String name,boolean enabled){
+        return parseOp(DevBridgeClient.postJsonWithAutoRefresh(ctx,"/api/ext/codex",Map.of("action",action,"name",name,"enabled",enabled),TIMEOUT_STD_MS));
+    }
     public static SkillsResult fetchSkills(Context ctx) {
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/ext/skills", TIMEOUT_STD_MS);
         if (!res.ok()) return new SkillsResult(false, List.of(), safeErr(res.error()));

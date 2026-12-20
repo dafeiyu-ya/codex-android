@@ -7,6 +7,18 @@ json=${ANDROID_JSON_JAR:-/usr/share/java/com.android.json.jar}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 src=android/java/ai/codexia
+if [[ ${1:-} == --skills-media ]]; then
+    # Only local discovery, configuration and read-only image fixtures. Never sends a model request.
+    cp="out/work/classes:$json${ANDROID_JAR:+:$ANDROID_JAR}"
+    node tests/skills-media-contract.mjs
+    if [[ ${2:-} == --live ]]; then
+        expected=$(python3 -c 'import json;print(json.load(open("scripts/codex-pins.json"))["files"]["codex"][1])')
+        printf '%s  out/work/codex\n' "$expected" | sha256sum -c -
+        javac --release 17 -encoding UTF-8 -cp "$cp" -d "$d" tests/{ProviderContract,SkillsMediaContract}.java
+        timeout 40 java -cp "$d:$cp" ai.codexia.SkillsMediaContract out/work/codex "$d"
+    fi
+    exit 0
+fi
 if [[ ${1:-} == --providers ]]; then
     # Run after a build. Only the explicit --live mode starts the pinned local binary. No model turn.
     cp="out/work/classes:$json"

@@ -2,7 +2,7 @@
 
 由 `python3 scripts/prompts.py index` 生成。请修改对应的 Markdown，不要直接改此表。见 [维护说明](README.md)。
 
-共 **76** 份，含翻译：生效 60，兼容路径 15，仅测试 1。不是单次请求的注入数量。
+共 **77** 份，含翻译：生效 61，兼容路径 15，仅测试 1。不是单次请求的注入数量。
 
 ## 会话组合顺序
 
@@ -75,6 +75,7 @@
 |---|---|---|---|---|---|---|
 | [extensions.custom-command](extensions/custom-command.md) | 自定义指令补参 | `gateway-template` | commands | command_body, arguments_text | [commands.mjs](../gateway/gw/commands.mjs) | 生效 |
 | [extensions.skill-injection](extensions/skill-injection.md) | Skills 参考内容 | `gateway-template` | extensions | user_request, skill_name, skill_content | [extensions.mjs](../gateway/gw/extensions.mjs) | 生效 |
+| [extensions.skill-names](extensions/skill-names.md) | 仅按名称展示的技能 | `developer-supplement` | full-access, insane | skill_names | [Session.java](../android/java/ai/codexia/Session.java) | 生效 |
 
 ## feedback
 

@@ -89,11 +89,13 @@ export async function routeSessionApi(req,res,u,p){
     if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化，请刷新'});
     const tools=toolsForMode(session,mode,identity.documents,device);
     const deny=[];
-    const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
-    const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||CFG.workspace)).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
+    const packages=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off'&&!/["\\\x00-\x1f]/.test(x.dir));
+    const skills=packages.map(x=>x.dir);
+    const shortcuts=packages.map(x=>({name:'skill '+(/\s/.test(x.dir)?'"'+x.dir+'"':x.dir),cat:'技能',desc:x.name,hint:x.description.slice(0,100)}));
+    const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||CFG.workspace)).map(([name,c])=>({name,desc:c.desc,hint:c.hint,custom:true,cat:'常用指令'}));
     return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:pid,model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
       rules:{allow:[],ask:tools,deny},
-       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name})),...custom]});
+       slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name,cat:'内置命令'})),...custom,...shortcuts]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){
     const scope=identity.scope,input=await readJsonObj(req,res,4096);if(!input)return;

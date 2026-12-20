@@ -127,6 +127,14 @@ public final class NativeHostBridge {
     public static String gatewayHost() { return Env.host(); }
     public static int gatewayPort() { return Env.port(); }
     public static boolean hasGatewayCredentials() { return !Env.token().isEmpty() && !Env.spawnKey().isEmpty(); }
+    public static byte[] generatedImage(Context ctx,String path,int limit){
+        String scope=WorkspaceGateway.mediaScope();
+        if(scope.isEmpty())return null;
+        try{
+            byte[] bytes=GeneratedMedia.read(ctx.getNoBackupFilesDir(),scope,path,limit);
+            return scope.equals(WorkspaceGateway.mediaScope())?bytes:null;
+        }catch(Exception ignored){return null;}
+    }
     public static boolean hasProvedGatewayCredentials() {
         synchronized (BRIDGE_PROOF_LOCK) {
             return hasGatewayCredentials() && !Env.currentCookie().isEmpty() && bridgeProvedGen == bridgeCredGen;

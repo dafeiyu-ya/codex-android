@@ -31,6 +31,7 @@ ARGS = {
     'feedback.filesystem.saved-batch': ('file_count',),
     'drafts.git.commit-selected-files': ('repo_path', 'selected_files'),
     'drafts.git.resolve-divergence': ('target',),
+    'extensions.skill-names': ('skill_names',),
     'extensions.skill-injection': ('user_request', 'skill_name', 'skill_content'),
     'extensions.custom-command': ('command_body', 'arguments_text'),
 }
@@ -39,10 +40,11 @@ EXAMPLES = {
     'additional_directories': '["/example/android","/example/shared docs"]',
     'file_path': 'demo/readme.txt', 'page_count': '2', 'file_size': '24 MB', 'file_content': 'example\n{{device_source}}',
     'file_count': '3', 'repo_path': '/example/demo', 'selected_files': 'a.txt、b.txt', 'target': '/example/demo',
-    'user_request': '示例请求', 'skill_name': 'example', 'skill_content': 'Example {{user_request}}',
+    'skill_names': '["example"]', 'user_request': '示例请求', 'skill_name': 'example', 'skill_content': 'Example {{user_request}}',
     'command_body': '示例指令', 'arguments_text': 'example {{command_body}}',
 }
 INJECTION = {
+    'developer-supplement': ('thread/start | thread/resume','developerInstructions','append'),
     'developer-instructions': ('thread/start | thread/resume','developerInstructions','replace'),
     'tool-description': ('thread/start','dynamicTools[].description','replace'),
     'tool-feedback': ('item/tool/call','result.contentItems[].text','replace'),

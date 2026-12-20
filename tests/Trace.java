@@ -14,7 +14,8 @@ final class RuntimeFiles {
     void prepare() { /* fixture */ }
     boolean verifiedHost() { return true; }
     int androidRoots() { throw new AssertionError(); }
-    ProcessBuilder command(String... ignored) { return new ProcessBuilder("python3", "-u", "tests/frames.py").redirectError(ProcessBuilder.Redirect.INHERIT); }
+    ProcessBuilder command(String... ignored) { ProcessBuilder pb=new ProcessBuilder("python3", "-u", "tests/frames.py").redirectError(ProcessBuilder.Redirect.INHERIT);
+        pb.environment().put("CODEX_HOME",new File(base,".codex").getAbsolutePath());return pb; }
 }
 
 public final class Trace {
@@ -68,10 +69,16 @@ public final class Trace {
                     if("end".equals(ev.optString("op")))ends++;
                 }
                 if(bound.isEmpty()||ends!=1||!"原生工作台".contentEquals(output))throw new AssertionError("Codex relay");
+                int pictures=0;
+                for(var e:wire)if(id.equals(e.optString("id"))&&"generatedImage".equals(e.optString("op"))){
+                    pictures++;if(GeneratedMedia.read(dir,complete.scope,e.getString("path"),1024).length<16)throw new AssertionError("missing result");
+                }
+                if(pictures!=(i<3?1:0)||wire.toString().contains("iVBORw0KGgo"))throw new AssertionError("media routing");
                 if(i==1)original=bound;
                 if(i==2&&original.equals(bound))throw new AssertionError("cross-session reuse");
                 if(i==3&&!original.equals(bound))throw new AssertionError("resume failed");
             }
+            System.out.println("PASS protocol image event, deferred original read, deduplication, no stale image or raw payload on gateway");
             java.util.concurrent.LinkedBlockingQueue<WorkspaceFiles.Change> previews=new java.util.concurrent.LinkedBlockingQueue<>();
             s.reviewWith(new ProjectReview.Ui(){
                 public void ask(String t,String d,java.util.function.Consumer<Boolean> cb){cb.accept(true);}

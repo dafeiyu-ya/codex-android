@@ -17,6 +17,7 @@ import { APP } from "./appfiles.mjs";
 import { NEXT, sendJson, writePaced } from "./http.mjs";
 import { BOOT, beginNativeReplay, currentSeq, finishNativeReplay, flushAllPending, getBusReplay, onPublish, registerNativeClient, unregisterNativeClient, writeNativeClient } from "./bus.mjs";
 import { runOfSession, getSession, identity } from './runs.mjs';
+import {hostRequest} from './native-actions.mjs';
 const WITH_DEV_BRIDGE = process.env.CCAPP_WITH_DEV_BRIDGE === "1";
 const HOT_CHECK_INTERVAL_MS = 500;
 const SANDBOX_TIMEOUT_MS = 50;
@@ -570,6 +571,29 @@ function writeSseBatch(res, list, seq) {
   }
 }
 
+// Only actual assistant image blocks referencing the same authenticated thread can be recovered.
+// No general private-directory file route and no network requests for historical URLs.
+export async function recoverGenerated(record,blocks,owner=hostRequest){
+  const thread=record?.threadId,scope=identity.scope;
+  if(!scope||!identity.loggedIn||record.imported||record.deleted||!/^[-A-Za-z0-9_]{8,128}$/.test(thread||''))return;
+  const paths=[];
+  for(const b of blocks){
+    if(b.role!=='assistant'||b.type!=='image'||!b.path||typeof b.path!=='string'||b.path.length>2048)continue;
+    const m=/^\/[^\r\n]*\/\.codex\/generated_images\/([-A-Za-z0-9_]+)\/[-A-Za-z0-9_]+\.(?:png|gif|webp|jpg|jpeg)$/.exec(b.path);
+    if(m&&m[1]===thread&&!paths.includes(b.path))paths.push(b.path);
+    if(paths.length>=8)break;
+  }
+  if(!paths.length)return;
+  const r=await owner('recoverImages',{scope,thread,paths});
+  if(!r?.ok||identity.scope!==scope||thread!==record.threadId||record.deleted)return;
+  for(const b of blocks){
+    if(b.role!=='assistant'||b.type!=='image')continue;
+    const i=paths.indexOf(b.path);if(i<0)continue;
+    const ref=r.refs?.[i];
+    if(/^\/\.pocket-images\/[a-f0-9]{32}\.(png|jpg|webp|gif)$/.test(ref||''))b.path=ref;
+    else b.missing=true;
+  }
+}
 export async function routeNative(req, res, u, p) {
   if (!p.startsWith("/api/native/")) return NEXT;
 
@@ -619,6 +643,9 @@ export async function routeNative(req, res, u, p) {
     }
     const built = mod.itemsToBlocks(history, {pageKey:sid+':'+start,cwd:record.cwd,mergeProse:true});
     let blocks = built.blocks;
+    const scope=identity.scope;
+    await recoverGenerated(record,blocks);
+    if(scope!==identity.scope||getSession(sid)!==record||record.deleted)return sendJson(res,409,{error:'会话或账号已变化'});
     if(liveLogSnap) {
       const st=mod.createLiveTurnState(live.id,sid,epoch,{mergeProse:true,compactToolPatches:true,cwd:record.cwd});
       let doc={schemaEpoch:epoch,blocks:[]};

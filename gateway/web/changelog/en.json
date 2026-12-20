@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.29.0",
+    "date": "2026-12-20",
+    "title": "Native skills, Codex controls and generated images",
+    "md": "- Register enabled local skills with Codex, invoke by name or quoted folder, and distinguish discovery from use.\n- Control bundled and individual system skills, image generation, and ChatGPT Apps separately from custom MCP servers. Start a new chat after changes.\n- Display actual generated images in chat and history. Attempt scoped recovery of older local image references without exposing private directories."
+  },
+  {
     "v": "0.28.0",
     "date": "2026-12-20",
     "title": "Simpler sign-in and clearer settings",

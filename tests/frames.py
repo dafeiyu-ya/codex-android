@@ -5,6 +5,7 @@ def emit(**v): print(json.dumps(v),flush=True)
 def note(method, **p): emit(method=method,params=p)
 def answer(**r): emit(id=m['id'],result=r)
 
+thumbnail='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 signed=False
 attempt=3
 thread=0
@@ -67,6 +68,9 @@ for line in sys.stdin:
             note('account/login/completed',loginId='8',success=True)
     elif method=='account/login/cancel': answer(status='canceled')
     elif method=='thread/unsubscribe': answer(status='unsubscribed')
+    elif method=='thread/images/read':
+        assert p==dict(threadId=tid,turnId='work-2',itemId='ig',index=0)
+        answer(result=thumbnail)
     elif method=='turn/steer':
         assert p['threadId']==lanes['task-A'] and p['expectedTurnId']=='task-A' and p['input'][0]['text']=='steer me'
         answer(turnId='task-A');continue
@@ -90,6 +94,11 @@ for line in sys.stdin:
             if prompt.endswith(':auto'):assert not names
             turn=prompt.split(':')[1]
             answer(turn={'id':turn})
+            if turn in ('work-1','work-2'):
+                image=dict(id='ig',type='imageGeneration',status='completed',result=thumbnail if turn=='work-1' else '')
+                note('item/completed',threadId=tid,turnId='unrelated',item=image)
+                note('item/completed',threadId=tid,turnId=turn,item=image)
+                note('item/completed',threadId=tid,turnId=turn,item=image)
             note('item/agentMessage/delta',threadId=tid,turnId=turn,itemId='row',delta='原生')
             note('item/completed',threadId=tid,turnId=turn,item={'id':'row','type':'agentMessage','text':'原生工作台'})
             note('turn/completed',threadId=tid,turn={'id':turn,'status':'completed'})

@@ -34,6 +34,9 @@ final class Session implements Closeable {
     private interface Action { void run() throws Exception; }
     private final ScheduledThreadPoolExecutor loop = new ScheduledThreadPoolExecutor(1);
     private final RuntimeFiles files;
+    java.io.File workbenchHome;
+    private java.io.File engineHome;
+    private boolean rootsActive,catalogWriting;
     private final boolean android;
     private final Consumer<View> observer;
     private final Map<Integer, Reply> pending = new HashMap<>();
@@ -87,7 +90,7 @@ final class Session implements Closeable {
     // The gateway holds its queue admission lock until this serialized state transition completes.
     void replaceProviders(ProviderVaultChange change,boolean restart,Consumer<String> done){
         action(()->{
-            if(!running.isEmpty()||phase!=Phase.READY&&phase!=Phase.FAILED){done.accept("请先结束任务或授权操作");return;}
+            if(catalogWriting||!running.isEmpty()||phase!=Phase.READY&&phase!=Phase.FAILED){done.accept("请先结束任务或授权操作");return;}
             try{change.commit();available=ProviderConfig.summaries(source.read());}
             catch(Exception e){done.accept(e instanceof ProviderConfig.Invalid?e.getMessage():"未能安全保存提供商配置");return;}
             if(restart){
@@ -133,6 +136,7 @@ final class Session implements Closeable {
             if(android)files.androidRoots();
             ProcessBuilder pb = files.command("app-server", "--stdio");
             try{configure(pb);}catch(Exception unavailable){fail("提供商配置或密钥不可用，未自动切换。请检查接口设置");return;}
+            engineHome=new java.io.File(pb.environment().get("CODEX_HOME"));rootsActive=catalogWriting=false;
             Process p = pb.start(); proc = p;
             int current = ++generation;
             input = new BufferedWriter(new OutputStreamWriter(p.getOutputStream(), StandardCharsets.UTF_8));
@@ -164,16 +168,19 @@ final class Session implements Closeable {
     }
     private void read(Process p, int gen) {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-            StringBuilder line = new StringBuilder(); int c;
-            while ((c = reader.read()) != -1 && !closed) {
-                if (c != '\n') {
-                    if (line.length() > 4 * 1024 * 1024) throw new IOException("oversize");
-                    line.append((char)c); continue;
+            // An inline generated image can exceed the old 4 MiB line budget. Read in chunks and
+            // discard the large buffer immediately instead of holding it for the life of the engine.
+            StringBuilder line=new StringBuilder();char[] chunk=new char[16384];int n;
+            while(!closed&&(n=reader.read(chunk))!=-1){
+                for(int offset=0;offset<n;){
+                    int stop=offset;while(stop<n&&chunk[stop]!='\n')stop++;
+                    if(line.length()+stop-offset>18*1024*1024)throw new IOException("oversize");
+                    line.append(chunk,offset,stop-offset);offset=stop+1;
+                    if(stop==n||line.length()==0)continue;
+                    JSONObject msg=new JSONObject(line.toString());
+                    if(line.capacity()>1048576)line=new StringBuilder();else line.setLength(0);
+                    loop.submit(()->{if(!closed&&generation==gen)receive(msg);return null;}).get();
                 }
-                if (line.length() == 0) continue;
-                JSONObject msg = new JSONObject(line.toString()); line.setLength(0);
-                // Back-pressure: one decoded frame at a time, no unlimited UI queue.
-                loop.submit(() -> { if (!closed && generation == gen) receive(msg); return null; }).get();
             }
             String exit = p.waitFor(800, TimeUnit.MILLISECONDS) ? " · rc=" + p.exitValue() : "";
             action(() -> { if (gen == generation) fail("CLI 已断开" + exit); });
@@ -188,6 +195,9 @@ final class Session implements Closeable {
         final int id = ++nextId;
         pending.put(id, reply);
         timers.put(id, loop.schedule(() -> {
+            if(method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")||method.equals("config/read")||method.equals("config/value/write")){
+                timers.remove(id);Reply cb=pending.remove(id);if(cb!=null)try{cb.take(null,"timeout");}catch(Exception err){fail("官方服务响应超时");}return;
+            }
             if(method.equals("mcpServerStatus/list")){
                 timers.remove(id);Reply cb=pending.remove(id);
                 if(cb!=null)try{cb.take(null,"timeout");}catch(Exception ignored){}return;
@@ -202,7 +212,7 @@ final class Session implements Closeable {
                 timers.remove(id); pending.remove(id);return;
             }
             if (pending.containsKey(id)) fail(method + " · 等待超时");
-        }, method.equals("mcpServerStatus/list")?26:45, TimeUnit.SECONDS));
+        }, method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")?10:method.equals("mcpServerStatus/list")?26:45, TimeUnit.SECONDS));
         send(obj("method", method, "params", params, "id", id));
         return id;
     }
@@ -543,7 +553,8 @@ final class Session implements Closeable {
             nativeConsent=reviewFactory.create(run.session,run.id,run.cwd);
             step(Phase.SENDING,"等待本机执行授权…");
             String title=run.insane()?"开启疯狂模式？":"为本会话开启完全访问？";
-            String detail="起始目录："+run.cwd+(run.serverNames.isEmpty()?"":"\n已启用 MCP："+run.serverNames)+
+            String detail="起始目录："+run.cwd+
+                (run.skill==null||run.skill.optJSONArray("roots")==null||run.skill.optJSONArray("roots").length()==0?"":"\n登记本机技能："+run.skill.optJSONArray("roots").length()+" 个")+(run.serverNames.isEmpty()?"":"\n已启用 MCP："+run.serverNames)+
                 "\n\n允许直接修改、删除文件、运行命令和联网，不限此目录。当前应用中的其他项目和账号凭据也可能被读取或外传。直接写入不能保证通过 /undo 恢复。";
             if(run.insane())detail+="\n\n执行身份："+device.source()+"。基础查询可直接执行。其余系统命令逐条确认，结果会发送给模型并保存在会话中。普通项目命令仍使用应用身份。";
             boolean legacy=run.insane()&&!run.knownExec&&!run.thread.isEmpty()&&!run.text.equals("/compact")&&hostReady;
@@ -613,10 +624,39 @@ final class Session implements Closeable {
             });
             new Thread(attachmentJob,"codex-input").start();
         }
-        boolean opening,sawModelOutput;
+        boolean opening,sawModelOutput,skillReady;
+        CodexSkills skills;
+        void prepareSkills()throws Exception{
+            if(run.fullAccess()&&!nativeAllowed()){end("执行授权已失效",true);return;}
+            try{if(run.skill!=null)skills=new CodexSkills(workbenchHome,run.skill);}
+            catch(Exception bad){end("技能文件发生变化或目录无效，请检查后重试",false);return;}
+            org.json.JSONArray roots=skills==null?new org.json.JSONArray():skills.roots;
+            if(roots.length()==0&&!rootsActive){verifySkills();return;}
+            // Extra roots belong to the App Server. Only an exclusive development lane can add roots.
+            rootsActive=true;
+            rpc("skills/extraRoots/set",obj("extraRoots",roots),(reply,error)->{
+                if(!live()||run.cancelled)return;
+                if(error!=null){end("Codex 未确认技能目录更新，任务未发送",false);return;}
+                rootsActive=roots.length()>0;verifySkills();
+            });
+        }
+        void verifySkills()throws Exception{
+            if(skills==null||skills.roots.length()==0&&skills.selected==null){skillReady=true;open();return;}
+            rpc("skills/list",obj("cwds",new org.json.JSONArray().put(run.cwd),"forceReload",true),(reply,err)->{
+                if(!live()||run.cancelled)return;
+                if(err!=null){end("无法核对 Codex 技能目录，任务未发送",false);return;}
+                try{skills.match(reply);}catch(Exception notLoaded){
+                    relay.accept(obj("op","skillDiscovery","id",run.id,"found",new org.json.JSONArray(skills.found)));
+                    end("所选技能未被 Codex 识别或已停用。请检查名称和 SKILL.md 的 name、description。",false);return;}
+                relay.accept(obj("op","skillDiscovery","id",run.id,"found",new org.json.JSONArray(skills.found)));
+                if(skills.missing>0)run.notice("Codex 未识别或停用了 "+skills.missing+" 个本机技能，请在扩展中检查。");
+                skillReady=true;open();
+            });
+        }
         boolean live(){return running.get(run.id)==this&&!ending;}
         void open()throws Exception{
             if(run.cancelled){end("",true);return;}
+            if(!skillReady&&(rootsActive||run.skill!=null)){prepareSkills();return;}
             boolean resume=!run.renewThread&&!run.thread.isEmpty();
             if(resume&&releaseUncertain.contains(run.thread)){
                 rpc("thread/unsubscribe",obj("threadId",run.thread),(reply,err)->{
@@ -665,6 +705,7 @@ final class Session implements Closeable {
                     }
                 }
             }
+            if(skills!=null&&!skills.names.isEmpty())params.put("developerInstructions",params.optString("developerInstructions")+"\n"+Prompts.extensionsSkillNames(skills.names));
             bindProvider(params,run.model);
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
@@ -702,10 +743,13 @@ final class Session implements Closeable {
                     });return;
                 }
                 JSONObject prompt=run.prompt(tid);
+                if(skills!=null)skills.addInput(prompt);
                 if(run.fullAccess())prompt.put("sandboxPolicy",obj("type","dangerFullAccess")).put("approvalPolicy","never");
                 rpc("turn/start",prompt,(reply,error)->{
                     if(!live())return;
                     if(error!=null){end("发送失败 · "+error,false);return;}
+                    if(skills!=null&&skills.input!=null)run.notice("已向 Codex 指定技能 · "+Wire.clip(skills.input.optString("name"),120));
+                    if(skills!=null&&!skills.legacy.isEmpty())run.notice("旧技能缺少官方元数据，本轮仅附加参考文档。");
                     adoptTurn(reply.getJSONObject("turn").getString("id"));
                 });
             });
@@ -824,6 +868,40 @@ final class Session implements Closeable {
                 });
             }),delay,TimeUnit.MILLISECONDS);
         }
+        private final java.util.Set<String> imageIds=new java.util.HashSet<>();
+        private final java.util.LinkedHashMap<String,String> generated=new java.util.LinkedHashMap<>();
+        private final java.util.LinkedHashSet<String> deferredImages=new java.util.LinkedHashSet<>();
+        private boolean finalizingImages;
+        void imageItem(JSONObject item,boolean done){
+            if(run.cancelled||!accountScope.equals(run.scope))return;
+            String key=item.optString("id","");if(key.isEmpty()||key.length()>220)return;
+            if(!done){if(imageIds.add(key))run.notice("正在生成图片…");return;}
+            if(generated.containsKey(key))return;
+            if(!item.isNull("failure")||!java.util.Set.of("completed","success","succeeded").contains(item.optString("status"))){
+                if(imageIds.add("failed:"+key))run.notice("图片生成未完成，未收到有效结果。");deferredImages.remove(key);return;
+            }
+            if(generated.size()>=8){if(imageIds.add("limit"))run.notice("本轮图片数量超出预览上限。");return;}
+            try{
+                generated.put(key,GeneratedMedia.store(files.base,run.scope,engineHome,tid,item));deferredImages.remove(key);
+            }catch(Exception unavailable){if(deferredImages.size()<8)deferredImages.add(key);}
+        }
+        void finishImages(String error,boolean stopped)throws Exception{
+            if(!live())return;
+            if(stopped||run.cancelled||!accountScope.equals(run.scope)){end(error,true);return;}
+            if(!deferredImages.isEmpty()&&generated.size()<8){
+                String key=deferredImages.iterator().next();deferredImages.remove(key);
+                rpc("thread/images/read",obj("threadId",tid,"turnId",turnId,"itemId",key,"index",0),(r,e)->{
+                    if(!live()||run.cancelled||!accountScope.equals(run.scope)){if(live())end("",true);return;}
+                    try{
+                        if(e!=null||r==null)throw new IOException();
+                        generated.put(key,GeneratedMedia.store(files.base,run.scope,engineHome,tid,r));
+                    }catch(Exception invalid){run.notice("未能取得可预览的图片。文件可能缺失、格式不支持或超过 12 MiB。");}
+                    finishImages(error,false);
+                });return;
+            }
+            for(String path:generated.values())relay.accept(obj("op","generatedImage","id",run.id,"path",path));
+            end(error,false);
+        }
         void event(String method,JSONObject p)throws Exception{
             if(!live())return;
             if(method.equals("mcpServer/startupStatus/updated")){
@@ -850,9 +928,18 @@ final class Session implements Closeable {
                     String chosen=run.model.isEmpty()?defaultModel:run.model;
                     modelEvidence=chosen+" · "+(state.equals("completed")&&sawModelOutput?"已收到回复":error!=null?Wire.category(error.optString("message")):"未确认回复");
                 }
-                end(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
+                if(finalizingImages)return;
+                finalizingImages=true;
+                org.json.JSONArray output=result.optJSONArray("items");
+                for(int i=0;output!=null&&i<output.length();i++){
+                    JSONObject it=output.optJSONObject(i);if(it!=null&&"imageGeneration".equals(it.optString("type")))imageItem(it,true);
+                }
+                finishImages(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
             }else if(turnId.equals(p.optString("turnId"))){
                 JSONObject item=p.optJSONObject("item");
+                if(item!=null&&"imageGeneration".equals(item.optString("type"))&&(method.equals("item/started")||method.equals("item/completed"))){
+                    imageItem(item,method.equals("item/completed"));return;
+                }
                 if(api()&&item!=null&&method.equals("item/completed")){
                     String type=item.optString("type");
                     if(type.equals("agentMessage")&&!item.optString("text").isBlank())sawModelOutput=true;
@@ -879,7 +966,7 @@ final class Session implements Closeable {
         void stopRun()throws Exception{
             if(!live()||run.cancelled)return;
             run.cancelled=true;
-            if(!opening){end("",true);return;}
+            if(!opening||finalizingImages){end("",true);return;}
             for(DeviceCall c:deviceQueue)send(WorkspaceFiles.reply(c.id(),false,"Cancelled"));
             cancelConsent();clearApprovals(true);
             if(review!=null)review.close(false,true);
@@ -974,10 +1061,69 @@ final class Session implements Closeable {
             });
         });
     }
+    // A history request is limited to rendered assistant image blocks in the owning local session.
+    void restoreImages(JSONObject message){
+        action(()->{
+            String id=message.optString("id");JSONObject args=message.optJSONObject("args");
+            if(args==null||!sameAccount(args.optString("scope"))||engineHome==null){pluginReply(id,obj("ok",false));return;}
+            org.json.JSONArray paths=args.optJSONArray("paths"),refs=new org.json.JSONArray();String thread=args.optString("thread");
+            for(int i=0;paths!=null&&i<Math.min(paths.length(),8);i++){
+                try{refs.put(GeneratedMedia.restore(files.base,accountScope,engineHome,thread,paths.getString(i)));}
+                catch(Exception bad){refs.put("");}
+            }
+            pluginReply(id,obj("ok",true,"refs",refs));
+        });
+    }
+    private boolean sameAccount(String scope){return proc!=null&&loggedIn&&!scope.isEmpty()&&scope.equals(accountScope);}
+    private void catalogFailure(String id){pluginReply(id,obj("ok",false,"message","Codex 配置不可用或账户已变化，请刷新"));}
+    private void catalogWriteDone(String id,String scope,boolean ok){
+        catalogWriting=false;
+        if(!sameAccount(scope)||!ok){catalogFailure(id);return;}
+        nativeGrants.clear();pluginReply(id,obj("ok",true,"message","已保存。新会话生效，已有上下文不会被删除。"));
+    }
+    void catalogAction(JSONObject message){
+        action(()->{
+            String id=message.optString("id");JSONObject args=message.optJSONObject("args");
+            if(args==null||!sameAccount(args.optString("scope"))||catalogWriting){catalogFailure(id);return;}
+            String scope=accountScope,op=args.optString("operation");
+            JSONObject query=obj("cwds",new org.json.JSONArray().put(files.cwd.getCanonicalPath()),"forceReload",true);
+            if(op.equals("list")){
+                rpc("config/read",obj("includeLayers",false),(cfg,e)->{
+                    if(e!=null||!sameAccount(scope)){catalogFailure(id);return;}
+                    rpc("experimentalFeature/list",obj("limit",500),(flags,f)->{
+                        if(f!=null||!sameAccount(scope)){catalogFailure(id);return;}
+                        rpc("skills/list",query,(rows,x)->{
+                            if(x!=null||!sameAccount(scope)){catalogFailure(id);return;}
+                            try{pluginReply(id,CodexSkills.catalog(cfg,flags,rows));}catch(Exception invalid){catalogFailure(id);}
+                        });
+                    });
+                });return;
+            }
+            if(!running.isEmpty()||phase!=Phase.READY||!(args.opt("enabled") instanceof Boolean)){
+                pluginReply(id,obj("ok",false,"message","请等待任务结束后再修改"));return;
+            }
+            boolean enabled=args.getBoolean("enabled");
+            if(op.equals("system")){
+                catalogWriting=true;
+                rpc("skills/list",query,(rows,x)->{
+                    JSONObject entry=null;
+                    try{if(x==null)entry=CodexSkills.findSystem(rows,args.optString("name"));}catch(Exception ignored){}
+                    if(entry==null||!sameAccount(scope)||!running.isEmpty()||phase!=Phase.READY){catalogWriteDone(id,scope,false);return;}
+                    rpc("skills/config/write",obj("path",entry.getString("path"),"enabled",enabled),(r,e)->
+                        catalogWriteDone(id,scope,e==null&&r!=null&&r.optBoolean("effectiveEnabled",!enabled)==enabled));
+                });return;
+            }
+            String key=switch(op){case "bundled"->"skills.bundled.enabled";case "apps"->"features.apps";case "image_generation"->"features.image_generation";default->"";};
+            if(key.isEmpty()){catalogFailure(id);return;}
+            catalogWriting=true;
+            rpc("config/value/write",obj("keyPath",key,"value",enabled,"mergeStrategy","replace"),(r,e)->
+                catalogWriteDone(id,scope,e==null&&r!=null&&"ok".equals(r.optString("status"))));
+        });
+    }
     void workspaceTurn(JSONObject m,java.io.File root){
         action(()->{
             CodexTurn next=new CodexTurn(m,relay);
-            if(!loggedIn||phase!=Phase.READY&&running.isEmpty()||next.id.isEmpty()||running.size()>=4||running.containsKey(next.id)
+            if(catalogWriting||!loggedIn||phase!=Phase.READY&&running.isEmpty()||next.id.isEmpty()||running.size()>=4||running.containsKey(next.id)
                  ||next.text.isBlank()||next.text.length()>12000||!accountScope.equals(next.scope)){
                 next.complete("Codex 当前不可用，请检查登录和运行状态","",false);return;
             }

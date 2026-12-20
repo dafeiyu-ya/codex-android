@@ -55,7 +55,11 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
     private final PageShellKit.BarStrip storageBar; private final WrapRow storageLegend; private final TextView nextTurnTip;
     private final PageShellKit.SectionHeader pluginHeader, skillHeader;
     private final PageShellKit.FilterChipStrip pluginFilterStrip, skillFilterStrip;
-    private final PageShellKit.CardList pluginList, skillList;
+    private final PageShellKit.CardList pluginList,skillList,officialSkills,officialApps;
+    private NativeExtClient.Catalog catalog;
+    private boolean changingCatalog,showBuiltins;
+    private int catalogSeq;
+    private String changingSkill="";
     private final ExtModulesComponentsSection modCompSec; private final ExtMcpCmdsSection mcpCmdsSec;
     private final View[] secViews = new View[7]; private final int[] secTops = new int[7];
     private final Set<String> pluginBusy = new HashSet<>(), skillBusy = new HashSet<>();
@@ -116,7 +120,12 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         skillRoot = vBox(ctx); skillHeader = new PageShellKit.SectionHeader(ctx, theme, "ic_spark", 0xFF3D7A2A, "", null);
         skillFilterStrip = new PageShellKit.FilterChipStrip(ctx, theme); skillFilterStrip.setVisibility(GONE); skillFilterStrip.setOnSelect(id -> { skillFilter = id; renderSkills(); });
         skillList = new PageShellKit.CardList(ctx, theme);
-        skillRoot.addView(skillHeader); skillRoot.addView(skillFilterStrip, llp(MP, WC, 0, 0, 0, theme.dp(10))); skillRoot.addView(skillList, new LinearLayout.LayoutParams(MP, WC));
+        officialSkills=new PageShellKit.CardList(ctx,theme).asPreferences();
+        officialApps=new PageShellKit.CardList(ctx,theme).asPreferences();
+        mcpCmdsSec.mcpRoot().addView(officialApps,1,llp(MP,WC,0,0,0,theme.dp(10)));
+        skillRoot.addView(skillHeader);
+        skillRoot.addView(officialSkills,llp(MP,WC,0,0,0,theme.dp(12)));
+        skillRoot.addView(skillFilterStrip, llp(MP, WC, 0, 0, 0, theme.dp(10))); skillRoot.addView(skillList, new LinearLayout.LayoutParams(MP, WC));
         body.addView(skillRoot, new LinearLayout.LayoutParams(MP, WC)); body.addView(mcpCmdsSec.mcpRoot(), new LinearLayout.LayoutParams(MP, WC));
         secViews[0] = modCompSec.modulesRoot(); secViews[1] = modCompSec.componentsRoot(); secViews[2] = modCompSec.ghStandaloneRoot();
         secViews[3] = pluginRoot; secViews[4] = mcpCmdsSec.commandsRoot(); secViews[5] = skillRoot; secViews[6] = mcpCmdsSec.mcpRoot();
@@ -149,6 +158,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         pageWrap.applyTheme(next); PageShellKit.applyCardChrome(storageBox, next, storageBg, 14, 12);
         styleTv(nextTurnTip, next, 12.5f, false, next.tokens.fg3Decor);
         pluginHeader.setIcon("ic_puzzle", next.accent); pluginHeader.applyTheme(next); pluginFilterStrip.applyTheme(next); pluginList.applyTheme(next);
+        officialSkills.applyTheme(next);officialApps.applyTheme(next);renderCatalog();
         skillHeader.setIcon("ic_spark", 0xFF3D7A2A); skillHeader.applyTheme(next); skillFilterStrip.applyTheme(next); skillList.applyTheme(next);
         modCompSec.applyTheme(next); mcpCmdsSec.applyTheme(next); renderPlugins(); renderSkills(); syncSummaryAndChrome();
     }
@@ -165,12 +175,66 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         dismissDialog(); ui.removeCallbacksAndMessages(null); io.shutdownNow();
     }
 
-    private void loadAll() { modCompSec.loadAllOnEnter(); loadPlugins(); loadSkills(); mcpCmdsSec.loadAllOnEnter(); }
+    private void loadAll() { loadCatalog(); modCompSec.loadAllOnEnter(); loadPlugins(); loadSkills(); mcpCmdsSec.loadAllOnEnter(); }
     private void syncStaticCopy() {
-        nextTurnTip.setText(NativeTheme.t("修改自下条消息生效。")); pluginHeader.setTitle(NativeTheme.t("插件"));
-        skillHeader.setTitle(NativeTheme.t("技能"));skillHeader.setSubtitle(NativeTheme.t("使用 /skill 目录名 任务内容；目录名含空格时用双引号包围。技能不会自动加载。")); skillHeader.setAction(NativeTheme.t("从 zip 安装技能"), this::startImportSkills);
+        nextTurnTip.setText(NativeTheme.t("修改后建议新建会话，已加载的线程可能保留旧能力。")); pluginHeader.setTitle(NativeTheme.t("插件"));
+        skillHeader.setTitle(NativeTheme.t("技能"));skillHeader.setSubtitle(NativeTheme.t("开启的本机技能供 Codex 按描述选择。也可使用 /skill 名称 任务，含空格的目录名加双引号。")); skillHeader.setAction(NativeTheme.t("导入技能"), this::startImportSkills);
     }
 
+    private void loadCatalog(){
+        if(!visible||destroyed||changingCatalog)return;
+        int ticket=++catalogSeq;
+        runIo(()->{
+            var next=NativeExtClient.codexCatalog(appCtx);
+            postUi(()->{if(visible&&ticket==catalogSeq){catalog=next;renderCatalog();}});
+        },null);
+    }
+    private void setOfficial(String field,String name,boolean on){
+        if(changingCatalog||!visible)return;
+        changingCatalog=true;catalogSeq++;renderCatalog();
+        runIo(()->{
+            var result=NativeExtClient.changeCodex(appCtx,field,name,on);
+            var next=NativeExtClient.codexCatalog(appCtx);
+            postUi(()->{
+                changingCatalog=false;catalog=next;renderCatalog();if(!visible)return;
+                boolean matches=switch(field){
+                    case "bundled"->Boolean.valueOf(on).equals(next.bundled());
+                    case "apps"->Boolean.valueOf(on).equals(next.apps());
+                    case "image_generation"->Boolean.valueOf(on).equals(next.images());
+                    default->next.skills().stream().anyMatch(v->v.name().equals(name)&&v.enabled()==on);
+                };
+                if(!result.ok())toast(result.message());
+                else if(!matches)toast("未确认生效，请刷新或检查官方策略");
+                else {toast("官方配置已更新，建议新建会话");onMutated("/api/ext/codex");}
+            });
+        },()->{changingCatalog=false;renderCatalog();});
+    }
+    private void control(PageShellKit.CardList card,String label,String desc,String field,String name,Boolean active){
+        var toggle=new FormControlsKit.ToggleSwitch(getContext(),theme);
+        if(!field.equals("system")){label=NativeTheme.t(label);desc=NativeTheme.t(desc);}
+        toggle.setChecked(Boolean.TRUE.equals(active),false);toggle.setEnabled(active!=null&&!changingCatalog);
+        toggle.setContentDescription(label);
+        toggle.setOnCheckedChange(on->{toggle.setChecked(!on,false);setOfficial(field,name,on);});
+        var row=new FormControlsKit.SettingRow(getContext(),theme,label,active==null?"未取得官方状态":desc,toggle).asPreference();
+        row.setClampDescription(true);card.addRow(row);
+    }
+    private void renderCatalog(){
+        officialSkills.clearRows();officialApps.clearRows();
+        if(catalog==null||!catalog.error().isEmpty()){
+            for(var card:new PageShellKit.CardList[]{officialSkills,officialApps}){
+                if(catalog==null)addNoticeRow(card,getContext(),theme,"正在读取 Codex 能力…");
+                else card.addRow(makeErrRow(getContext(),catalog.error(),this::loadCatalog));
+            }return;
+        }
+        control(officialApps,"ChatGPT 应用与连接器","关闭官方 Apps MCP 入口。不影响下方自行配置的服务，插件请在插件区单独管理。","apps","",catalog.apps());
+        control(officialSkills,"内置生图工具","与 imagegen 技能分开控制，模型与接口需支持生图。","image_generation","",catalog.images());
+        control(officialSkills,"Codex 内置技能","关闭后不加载官方随附的技能，不影响本机导入。","bundled","",catalog.bundled());
+        if(Boolean.TRUE.equals(catalog.bundled())){
+            TextView toggle=PageShellKit.StyledButton.makeButton(getContext(),theme,showBuiltins?"收起":"展开","ghost",true,()->{showBuiltins=!showBuiltins;renderCatalog();});
+            var row=new FormControlsKit.SettingRow(getContext(),theme,"官方技能 · "+catalog.skills().size(),"可单独关闭，不删除文件。",toggle).asPreference();row.setCompactControl(true);officialSkills.addRow(row);
+            if(showBuiltins)for(var item:catalog.skills())control(officialSkills,item.name(),item.name().equals("imagegen")?"官方图片创作指引。停用不等于禁用生图工具。":item.description(),"system",item.name(),item.enabled());
+        }
+    }
     private void loadPlugins() {
         if (!visible || destroyed) return;
         final int seq = ++pluginSeq;
@@ -241,27 +305,34 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
             WrapRow head = new WrapRow(ctx, theme.dp(6), theme.dp(4)); head.addView(tv(ctx, theme, 14.5f, true, theme.fg, s.name()));
             String mode = s.normalizedMode();
             if (!"on".equals(mode)) head.addView(new PageShellKit.StatusPill(ctx, theme, "off".equals(mode) ? "warn" : "acc", skillModeLabel(mode), false));
+            if(s.source().equals("上次已发现")||s.source().equals("上次未发现"))head.addView(new PageShellKit.StatusPill(ctx,theme,s.source().equals("上次已发现")?"ok":"warn",s.source(),false));
+            if("仅兼容手动调用".equals(s.source()))head.addView(new PageShellKit.StatusPill(ctx,theme,"warn","缺少元数据 · 仅手动",false));
             if (s.readonly()) head.addView(new PageShellKit.StatusPill(ctx, theme, "neutral", s.source().isEmpty() ? NativeTheme.t("只读") : s.source(), false));
             row.addView(head, new LinearLayout.LayoutParams(MP, WC));
             String desc = s.orphan() ? NativeTheme.t("这个文件夹里没有 SKILL.md（可能是以前导入到一半失败留下的），可以删掉。") : s.effectiveDesc(zh);
             if (!desc.isEmpty()) { TextView dv = addLine(row, theme, 12.5f, theme.fgSub, desc, 3); dv.setMaxLines(3); dv.setEllipsize(TextUtils.TruncateAt.END); }
-            if(!s.orphan()&&!"off".equals(mode)&&!s.dir().equals(s.name()))
+            if(!s.orphan()&&!"off".equals(mode))
                 addLine(row,theme,12f,theme.fgMuted,"/skill "+(s.dir().contains(" ")?"\""+s.dir()+"\"":s.dir()),3);
             if (!s.readonly()) {
                 WrapRow acts = new WrapRow(ctx, theme.dp(6), theme.dp(6)); boolean dis = skillBusy.contains(s.dir());
-                if (!s.orphan()) addActBtn(acts, ctx, theme, skillModeLabel(mode) + " ▾", "ghost", !dis, () -> openSkillModeDialog(s));
+                boolean expanded=s.dir().equals(changingSkill);
+                if (!s.orphan()) addActBtn(acts,ctx,theme,skillModeLabel(mode)+(expanded?"  ▴":"  ▾"),"ghost",!dis,()->{
+                    changingSkill=expanded?"":s.dir();renderSkills();
+                });
                 addActBtn(acts, ctx, theme, NativeTheme.t("删除"), "ghost", !dis, () -> showConfirm(NativeTheme.t("删除"), NativeTheme.f("删除技能 {0}？文件夹会被整个删掉。", s.dir()), NativeTheme.t("删除"), "danger", () -> runSkillOp(s.dir(), null)));
                 row.addView(acts, llp(MP, WC, 0, theme.dp(6), 0, 0));
+                if(expanded&&!s.orphan()){
+                    WrapRow options=new WrapRow(ctx,theme.dp(6),theme.dp(6));
+                    for(String choice:ExtCoreModels.SKILL_MODES)addActBtn(options,ctx,theme,skillModeLabel(choice),choice.equals(mode)?"primary":"subtle",!dis,()->{
+                        changingSkill="";if(!choice.equals(mode))runSkillOp(s.dir(),choice);else renderSkills();
+                    });
+                    row.addView(options,llp(MP,WC,0,theme.dp(8),0,0));
+                    addLine(row,theme,12f,theme.fgMuted,NativeTheme.t("自动发现不保证调用。仅列名称不加载正文；仅手动调用需明确指定。"),6);
+                }
             }
             skillList.addRow(row);
         }
-        if (shown == 0) addNoticeRow(skillList, ctx, theme, NativeTheme.t("还没有技能，可导入包含 SKILL.md 的 ZIP。"));
-    }
-    private void openSkillModeDialog(ExtCoreModels.SkillItem s) {
-        FormControlsKit.GoldenDialog d = new FormControlsKit.GoldenDialog(getContext(), theme, NativeTheme.t("技能模式") + " · " + s.name());
-        String cur = s.normalizedMode();
-        for (String m : ExtCoreModels.SKILL_MODES) d.body().addView(PageShellKit.StyledButton.makeButton(getContext(), theme, skillModeLabel(m), m.equals(cur) ? "primary" : "ghost", false, () -> { d.dismiss(); if (!m.equals(cur)) runSkillOp(s.dir(), m); }), llp(MP, WC, 0, theme.dp(6), 0, 0));
-        showDialog(d);
+        if (shown == 0) addNoticeRow(skillList, ctx, theme, NativeTheme.t("尚未导入本机技能。支持 SKILL.md 和技能压缩包。"));
     }
     private void runSkillOp(String dir, String nextModeOrNull) {
         if (!skillBusy.add(dir)) return;
@@ -392,7 +463,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         strip.setVisibility(VISIBLE); if (!specs.equals(prev)) strip.setChips(specs);
         if (!next.equals(strip.getActiveId())) strip.setActive(next); return next;
     }
-    static String skillModeLabel(String mode) { return switch (mode == null ? "on" : mode) { case "name-only" -> NativeTheme.t("只露名字"); case "user-invocable-only" -> NativeTheme.t("仅手动调用"); case "off" -> NativeTheme.t("关"); default -> NativeTheme.t("开"); }; }
+    static String skillModeLabel(String mode) { return switch (mode == null ? "on" : mode) { case "name-only" -> NativeTheme.t("仅列名称"); case "user-invocable-only" -> NativeTheme.t("仅手动调用"); case "off" -> NativeTheme.t("停用"); default -> NativeTheme.t("自动发现"); }; }
     static String offTip() { return NativeTheme.t("停用不会删除命令文件，也不是系统执行限制。"); }
     static String joinList(List<String> items) { return String.join(NativeTheme.t("、"), items); }
     static LinearLayout vBox(Context ctx) { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.VERTICAL); return l; }

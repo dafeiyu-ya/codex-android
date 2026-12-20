@@ -1,4 +1,7 @@
 import * as prompts from './prompts.generated.mjs';
+import {hostRequest} from './native-actions.mjs';
+import {identity,RUNS} from './runs.mjs';
+import {SETTINGS} from './settings-store.mjs';
 import {extensionAction,registerComponent,unregisterComponent,ownerChanged} from './codex-extensions.mjs';
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -59,7 +62,7 @@ function readSettingsFile(file) {
 export const SKILLS_DIR = path.join(CFG.home, ".pocket", "skills");
 // SKILL.md 开头的 YAML：只取顶层的单个键；支持 description: > / | 这类多行块
 function fmField(md, k) {
-  const fm = String(md).replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
+  const fm = String(md).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
   if (!fm) return "";
   const lines = fm[1].split("\n"), i = lines.findIndex((l) => l.startsWith(k + ":"));
   if (i < 0) return "";
@@ -146,7 +149,7 @@ export function listSkills() {
   const seen = new Set();
   const items = [];
   for (const d of ents) {
-    if (!d.isDirectory() && !d.isSymbolicLink()) continue;
+    if (!d.isDirectory() || d.isSymbolicLink()) continue;
     seen.add(d.name);
     const m = skillMeta(path.join(SKILLS_DIR, d.name));
     // 组件技能的 SKILL.md 是中文写的（给模型看的触发说明）：非中文界面显示组件索引里的英文简介
@@ -242,7 +245,9 @@ function deleteSkill(dir) {
 function skillDirName(text, fallback) {
   const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   const nm = fm && (/^name:\s*(.+?)\s*$/m.exec(fm[1]) || [])[1];
-  return String(nm || fallback || "skill").trim().replace(/^["']|["']$/g, "").replace(/[^A-Za-z0-9._-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  const raw=fmField(text,'name')||nm||fallback||'skill';
+  const dir=String(raw).trim().replace(/^["']|["']$/g,"").replace(/[^A-Za-z0-9._-]/g,"-").replace(/^-+|-+$/g,"").slice(0,64);
+  return dir||'skill-'+crypto.createHash('sha256').update(raw).digest('hex').slice(0,12);
 }
 /** 压缩包目录尾记录（EOCD）里写的条目总数；不是 zip / 找不到目录尾返回 -1。
  *  目录尾只可能在最后 22+65535 字节里，扫法和 zipcore.mjs 的 zipReadCore 相同 */
@@ -332,13 +337,24 @@ export async function routeExtensions(req, res, u, p) {
     }
     try {
 
+      if(p==='/api/ext/codex'){
+        if(!identity.scope||!identity.loggedIn)throw Error('请先连接提供商');
+        const op=req.method==='GET'?'list':String(body?.action||'');
+        if(!['list','bundled','apps','image_generation','system'].includes(op))throw Error('未知的官方能力');
+        if(op!=='list'&&(RUNS.size||SETTINGS.safeMode||typeof body?.enabled!=='boolean'))throw Error('请在任务结束并关闭安全模式后更改');
+        const scope=identity.scope;
+        const result=await hostRequest('codexCatalog',{scope,operation:op,enabled:body?.enabled===true,name:String(body?.name||'').slice(0,140)});
+        if(scope!==identity.scope)throw Error('接口已切换，请刷新');
+        return sendJson(res,200,result);
+      }
       if(/^\/api\/ext\/(mcp|plugins)(\/|$)/.test(p))return sendJson(res,200,await extensionAction(req,u,p,body));
       if (req.method === "POST" && p === "/api/ext/skills/mode") return sendJson(res, 200, await setSkillMode(String(body.dir || ""), String(body.mode || "")));
       if (req.method === "GET" && p === "/api/ext/off") { const o = extOff(); return sendJson(res, 200, { comp: o.comp, mod: o.mod }); }
       if (req.method === "POST" && p === "/api/ext/off") return sendJson(res, 200, await setOff(String(body.kind || ""), String(body.id || ""), !!body.on));
       if (req.method === "GET" && p === "/api/ext/skills") {
         if (PREFIX) await compIndex(false).catch(() => {});   // 组件技能的英文简介来自索引（有缓存，一般不联网）
-        return sendJson(res, 200, { items: listSkills(), dir: SKILLS_DIR, sealed: false });
+        const items=listSkills().map(x=>({...x,source:discoveryLabel(x)}));
+        return sendJson(res, 200, { items, dir: SKILLS_DIR, sealed: false });
       }
       if (req.method === "POST" && p === "/api/ext/skills/delete") return sendJson(res, 200, deleteSkill(String(body.dir || "")));
       if (req.method === "POST" && p === "/api/ext/skills/import") return sendJson(res, 200, await importSkill(await readBodyBuf(req, 64 * 1024 * 1024)));
@@ -348,16 +364,80 @@ export async function routeExtensions(req, res, u, p) {
   return NEXT;
 }
 
-// A skill is user-selected reference text, never an executable hook.
-export function expandSkill(text){
+// A package is only registered as an individual, non-linked skill root. Never scan a user-supplied path.
+let discovered=new Map();
+export function clearSkillDiscovery(){discovered.clear();}
+export function noteSkillDiscovery(roots,found){
+  const enabled=new Set(Array.isArray(found)?found:[]);discovered.clear();
+  for(const {dir,stamp} of roots||[])discovered.set(dir,{stamp,enabled:enabled.has(dir),scope:identity.scope});
+}
+function discoveryLabel(x){
+  if(x.orphan)return '无效';
+  if(!x.description||!nativeMetadata(x))return '仅兼容手动调用';
+  const state=discovered.get(x.dir);
+  if(!state||state.scope!==identity.scope||x.mode==='off')return 'codex';
+  try{if(state.stamp===skillStamp(x.dir))return state.enabled?'上次已发现':'上次未发现';}catch{}
+  return 'codex';
+}
+function nativeMetadata(x){
+  const meta=skillMeta(path.join(SKILLS_DIR,x.dir));
+  return !!meta?.name&&!!meta?.description;
+}
+function skillStamp(dir){
+  const root=path.join(SKILLS_DIR,dir),doc=path.join(root,'SKILL.md');
+  const expected=path.join(fs.realpathSync(CFG.home),'.pocket','skills',dir);
+  if(fs.realpathSync(root)!==expected||!fs.lstatSync(root).isDirectory())throw Error('技能目录不是受管目录');
+  const stat=fs.lstatSync(doc);
+  if(!stat.isFile()||stat.nlink!==1||stat.size>1024*1024)throw Error('技能文件无效或超过 1 MiB');
+  const content=readSmallFile(doc,1024*1024,null);if(!content)throw Error('技能文件不可读');
+  return crypto.createHash('sha256').update(content).digest('hex');
+}
+export function parseSkill(text,items=listSkills()){
   const m=/^\/skill\s+(?:"([^"\r\n]+)"|([^\s"]+))(?:\s+([\s\S]*))?$/.exec(text);
-  if(!m){if(/^\/skill(?:\s|$)/.test(text))throw Error('请指定已启用的技能目录名，含空格时用双引号包围');return null;}
-  const name=m[1]||m[2];
-  const skill=listSkills().find(s=>s.dir===name && s.mode!=='off'&&!s.orphan);
-  if(!skill||!skillDirOk(skill.dir,listEditableSkillDirs()))throw Error('未找到已启用的技能');
-  const dir=path.join(SKILLS_DIR,skill.dir);
-  if(!fs.lstatSync(dir).isDirectory())throw Error('技能目录不能是链接');
-  const body=readSmallFile(path.join(dir,'SKILL.md'),36000);
-  if(!body)throw Error('无法读取技能文档或文档过大');
-  return prompts.extensionsSkillInjection(m[3]||'',skill.dir,body);
+  const named=/^\$([\w.-]+)(?:\s+([\s\S]*))?$/.exec(text);
+  if(!m&&!named){if(/^\/skill(?:\s|$)/.test(text))throw Error('请指定技能，含空格时用双引号包围');return null;}
+  const key=m?m[1]||m[2]:named[1],request=(m?m[3]:named[2])||'';
+  const system=key.startsWith('system:');
+  const exact=items.find(x=>x.dir===key);
+  const matches=system?[]:exact?[exact]:items.filter(x=>x.name===key);
+  if(matches.length>1)throw Error('有同名技能，请指定目录名');
+  if(!matches.length){
+    if(named)return null; // Keep unrelated shell variables and official $mentions intact.
+    const name=system?key.slice(7):key;
+    if(!/^[A-Za-z0-9_.-]{1,120}$/.test(name))throw Error('未找到此技能');
+    return {system:name,request};
+  }
+  const x=matches[0];if(x.orphan||x.mode==='off')throw Error('技能已停用或缺少 SKILL.md');
+  if(!skillDirOk(x.dir,listEditableSkillDirs()))throw Error('无效的技能目录');
+  return {dir:x.dir,name:x.name,request,stamp:skillStamp(x.dir),mode:x.mode,legacy:!nativeMetadata(x)};
+}
+export function expandSkill(text){
+  const picked=parseSkill(text);if(!picked)return null;
+  if(!picked.legacy)return picked.request||'$'+(picked.name||picked.system);
+  const body=readSmallFile(path.join(SKILLS_DIR,picked.dir,'SKILL.md'),36000);
+  if(!body)throw Error('旧技能文档不可读或过大，请补充 name 和 description');
+  return prompts.extensionsSkillInjection(picked.request,picked.dir,body);
+}
+export function skillPlan(text,intake){
+  const prefs=readSettingsFile(USER_SETTINGS());
+  if(prefs.error||prefs.j?.skillOverrides!=null&&(!prefs.j.skillOverrides||typeof prefs.j.skillOverrides!=='object'||Array.isArray(prefs.j.skillOverrides)))throw Error('技能配置不可读，请检查 .pocket/settings.json');
+  const items=listSkills(),roots=[],names=[];let skipped=0;
+  const selected=intake?parseSkill(text,items):null;
+  if(intake&&JSON.stringify(selected)!==JSON.stringify(intake))throw Error('技能配置或文件已变化，请重新发送');
+  for(const x of items){
+    if(x.orphan||x.mode==='off')continue;
+    if(!skillDirOk(x.dir,[x.dir])||/[\x00-\x1f]/.test(x.dir)){skipped++;continue;}
+    if(x.mode==='name-only'&&selected?.dir!==x.dir&&/^[\p{L}\p{N}._ -]{1,120}$/u.test(x.name))names.push(x.name);
+    if(x.mode!=='on'&&selected?.dir!==x.dir)continue;
+    try{
+      if(!nativeMetadata(x))continue;
+      const stamp=skillStamp(x.dir);if(selected?.dir===x.dir&&stamp!==selected.stamp)throw Error();
+      roots.push({dir:x.dir,stamp});
+    }catch{if(selected?.dir===x.dir)throw Error('所选技能不可用');skipped++;}
+  }
+  if(roots.length>128||names.length>128)throw Error('启用的技能过多，请减少至 128 个以内');
+  roots.sort((a,b)=>a.dir.localeCompare(b.dir));
+  const legacy=selected?.legacy?expandSkill(text):'';
+  if(legacy&&Buffer.byteLength(legacy)>60000)throw Error('旧技能文档过大，请补充 name 和 description');
+  return {roots,skipped,selected:selected?.legacy?null:selected,legacy,names:names.length?JSON.stringify(names):''};
 }

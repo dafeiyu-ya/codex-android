@@ -28,6 +28,7 @@ final class ComposerCompletionController {
     private ComposerModels.CompletionMatch activeMatch;
     private int fileQuerySeq;
     private List<ComposerModels.SlashCommandItem> cachedSlashCmds = List.of();
+    private int slashQuerySeq;
 
     ComposerCompletionController(
         EditText edit,
@@ -53,6 +54,7 @@ final class ComposerCompletionController {
     }
 
     void hide() {
+        cachedSlashCmds=List.of();slashQuerySeq++;
         activeMatch = null;
         view.hide();
     }
@@ -75,6 +77,7 @@ final class ComposerCompletionController {
         }
         int caret = Math.max(0, edit.getSelectionStart());
         ComposerModels.CompletionMatch m = ComposerTextUtil.detectCompletionToken(ed.toString(), caret);
+        if(m==null||!"cmd".equals(m.mode())){cachedSlashCmds=List.of();slashQuerySeq++;}
         activeMatch = m;
         if (m == null) {
             view.hide();
@@ -84,7 +87,9 @@ final class ComposerCompletionController {
             if (!cachedSlashCmds.isEmpty()) {
                 view.showSlashCommands(m.query(), cachedSlashCmds, this::pickSlash, this::openManageCommands);
             } else if (callbacks != null) {
+                final int ticket=++slashQuerySeq;
                 callbacks.onQuerySlashCommands(list -> {
+                    if(ticket!=slashQuerySeq)return;
                     cachedSlashCmds = list == null ? List.of() : list;
                     if (activeMatch != null && "cmd".equals(activeMatch.mode())) {
                         view.showSlashCommands(activeMatch.query(), cachedSlashCmds, this::pickSlash, this::openManageCommands);

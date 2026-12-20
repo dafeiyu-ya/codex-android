@@ -1,7 +1,7 @@
 ---
 id: extensions.skill-injection
 name: Skills 参考内容
-description: 用户明确选择 /skill 后，拼接请求、技能目录和技能正文。
+description: 仅兼容缺少官方必需元数据的旧技能，明确调用时拼接请求和正文，不作为自动发现。
 type: gateway-template
 status: active
 applies_to:
