@@ -112,6 +112,10 @@ final class WorkspaceGateway {
         String loaders=dev.get("CCAPP_LOADER_BIN");
         runtime.nativeTools.put("PATH",(loaders==null?"":loaders+":")+dev.get("PATH"));
         runtime.nativeTools.put("SHELL",loaders==null?dev.get("SHELL"):new File(loaders,"bash").getPath());
+        // Same protected, scoped include as the Git panel and manual terminals. No global trust wildcard.
+        runtime.nativeTools.put("GIT_CONFIG_COUNT","1");
+        runtime.nativeTools.put("GIT_CONFIG_KEY_0","include.path");
+        runtime.nativeTools.put("GIT_CONFIG_VALUE_0",new File(env.files,"pocket-git-projects.conf").getPath());
         File cert=new File(env.usr,"etc/tls/cert.pem");
         if(cert.isFile())for(String key:new String[]{"SSL_CERT_FILE","GIT_SSL_CAINFO","CURL_CA_BUNDLE"})runtime.nativeTools.put(key,cert.getPath());
         actions=new WorkbenchActions(app,env);

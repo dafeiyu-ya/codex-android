@@ -205,12 +205,14 @@ public final class WorkspaceGitPanel extends LinearLayout {
         branchPill.setText("⎇ " + (status.branch().isEmpty() ? "HEAD" : status.branch()));
         boolean stFlag = status.merging() || status.rebasing() || status.detached(); statePill.setVisibility(stFlag ? VISIBLE : GONE);
         if (stFlag) statePill.setStatus(status.merging() || status.rebasing() ? "err" : "warn", status.merging() ? "MERGE" : (status.rebasing() ? "REBASE" : "HEAD"));
-        upstreamTv.setText((status.upstream().isEmpty() ? NativeTheme.t("还没关联远端分支") : ("→ " + status.upstream())) + (status.ahead() > 0 ? " ↑" + status.ahead() : "") + (status.behind() > 0 ? " ↓" + status.behind() : ""));
+        upstreamTv.setText((status.upstream().isEmpty() ? NativeTheme.t(status.hasRemote()?"还没关联远端分支":"尚未设置远端") : ("→ " + status.upstream())) + (status.ahead() > 0 ? " ↑" + status.ahead() : "") + (status.behind() > 0 ? " ↓" + status.behind() : ""));
         boolean busy = busyOp != null;
         fetchBtn.setText(NativeTheme.t("抓取") + ("fetch".equals(busyOp) ? " …" : ""));
         pullBtn.setText(NativeTheme.t("拉取") + (status.behind() > 0 ? " ↓" + status.behind() : "") + ("pull".equals(busyOp) ? " …" : ""));
         pushBtn.setText(NativeTheme.t("推送") + (status.ahead() > 0 ? " ↑" + status.ahead() : "") + ("push".equals(busyOp) ? " …" : ""));
-        setEnabledVisual(fetchBtn, !busy); setEnabledVisual(pullBtn, !busy && !status.upstream().isEmpty()); setEnabledVisual(pushBtn, !busy);
+        setEnabledVisual(fetchBtn,!busy&&status.hasRemote());
+        setEnabledVisual(pullBtn,!busy&&!status.upstream().isEmpty()&&!status.merging()&&!status.rebasing());
+        setEnabledVisual(pushBtn,!busy&&status.hasRemote()&&!status.detached());
     }
     private void switchTab(String next) { if (next != null && !next.isEmpty()) { activeTab = next; historyFile = ""; pendingOpenFile = ""; closeDiffView(); renderTab(); } }
     private void renderTab() {

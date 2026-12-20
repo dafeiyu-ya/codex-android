@@ -376,7 +376,7 @@ public final class WorkspaceGitDiffView extends LinearLayout {
         if (act == null || act.isFinishing()) return null;
         FormControlsKit.GoldenDialog gd = new FormControlsKit.GoldenDialog(act, theme, NativeTheme.t("保存并提交"), 440);
         gd.body().setFocusableInTouchMode(true);
-        gd.body().addView(bodyTv(act, theme, NativeTheme.t("第一次提交要先告诉 git 你的名字和邮箱（写进提交记录，存在本机）。"), 13f, false, theme.fgSub), lpTop(theme, 0));
+        gd.body().addView(bodyTv(act, theme, NativeTheme.t("Git 署名将写入提交记录，并保存为应用内的全局默认值。"), 13f, false, theme.fgSub), lpTop(theme, 0));
         EditText nameEt = new EditText(act); nameEt.setHint(NativeTheme.t("名字"));
         if (current != null && !current.name().isEmpty()) nameEt.setText(current.name());
         styleInputBox(nameEt, theme, true); nameEt.clearFocus(); gd.body().addView(nameEt, lpTop(theme, 10));

@@ -41,9 +41,12 @@ public final class WorkspaceFiles {
     private WorkspaceFiles() {}
 
     public static String listRequest(String directory) { return listRequest(directory, false); }
-    public static String listRequest(String directory, boolean hidden) {
+    public static String listRequest(String directory, boolean hidden) {return listRequest(directory,hidden,"");}
+    public static String listRequest(String directory,boolean hidden,String filter) {
         String base = "/api/files?path=" + encode(directory.isEmpty() ? "" : requireAbsolute(directory));
-        return hidden ? (base + "&hidden=1") : base;
+        if(hidden)base+="&hidden=1";
+        if(filter!=null&&!filter.isEmpty())base+="&q="+encode(filter);
+        return base;
     }
     public static String fileRequest(String path) { return "/api/file?path=" + encode(requireAbsolute(path)); }
     public static String newFileRequest(String path) { return "/api/file/new?path=" + encode(requireAbsolute(path)); }
@@ -54,11 +57,8 @@ public final class WorkspaceFiles {
     }
     public static String deleteRequest(String path) { return "/api/file/delete?path=" + encode(requireAbsolute(path)); }
     public static String diffRequest(String path) {
-        // Git pathspec magic / glob 若按原样收到，有可能把别的文件也卷进结果；这里不提供这种含糊的单文件预览。
+        // The gateway always passes literal pathspecs after --, including bracketed filenames.
         path = requireAbsolute(path);
-        if (path.indexOf('*') >= 0 || path.indexOf('?') >= 0 || path.indexOf('[') >= 0 || path.indexOf('\\') >= 0) {
-            throw new IllegalArgumentException("Ambiguous Git pathspec");
-        }
         return "/api/git/diff?dir=" + encode(parent(path)) + "&file=" + encode(path);
     }
     public static String parent(String path) { return path.substring(0, Math.max(1, path.lastIndexOf('/'))); }
@@ -87,6 +87,16 @@ public final class WorkspaceFiles {
         return out;
     }
 
+    /** Breadcrumbs never offer parent directories above a visible workspace root. */
+    public static List<Crumb> visibleCrumbs(String folder,List<String> roots){
+        if(folder==null||folder.isEmpty())return List.of();
+        String first=folder;
+        for(String root:roots)if(!root.isEmpty()&&root.length()<first.length()&&folder.startsWith(root+"/"))first=root;
+        List<Crumb> result=new ArrayList<>();
+        for(Crumb crumb:pathSegments(folder))if(crumb.path().equals(first)||crumb.path().startsWith(first+"/"))result.add(crumb);
+        return List.copyOf(result);
+    }
+
     public static String displayRoot(String root) {
         if (root == null) return "";
         if ("/sdcard".equals(root)) return "~";
@@ -106,7 +116,9 @@ public final class WorkspaceFiles {
 
     public static Directory parseDirectory(Map<String, Object> obj) {
         String path = requireAbsolute(MiniJson.str(obj, "path", ""));
-        String up = requireAbsolute(MiniJson.str(obj, "parent", ""));
+        // Earlier gateways represented the workspace boundary with an empty parent.
+        String parent=MiniJson.str(obj,"parent","");
+        String up=parent.isEmpty()?path:requireAbsolute(parent);
         if (!(obj.get("entries") instanceof List<?> rows)) throw new IllegalArgumentException("Missing directory entries");
         List<Entry> entries = new ArrayList<>(Math.min(rows.size(), MAX_ENTRIES));
         for (int i = 0; i < rows.size() && i < MAX_ENTRIES; i++) {

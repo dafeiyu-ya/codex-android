@@ -18,7 +18,10 @@ public final class ProjectModels {
     private static final Pattern HEX_COLOR_RE = Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final Pattern SLUG_BAD_RE = Pattern.compile("[^a-z0-9\\u4e00-\\u9fa5._-]+");
     private static final Pattern SLUG_EDGE_RE = Pattern.compile("^-+|-+$");
-    private static final Pattern GIT_URL_RE = Pattern.compile("^(https?://|git@|ssh://)");
+    private static final Pattern GIT_URL_RE = Pattern.compile(
+        "^(https?|ssh)://(?:([A-Za-z0-9_][A-Za-z0-9_.-]*)@)?([A-Za-z0-9_][A-Za-z0-9_.-]*|\\[[a-fA-F0-9:]+\\])(?::([0-9]{1,5}))?/(.+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern GIT_SCP_RE = Pattern.compile("^git@[a-zA-Z0-9_][a-zA-Z0-9_.-]*:([^:]+)$");
+    private static final Pattern GIT_BAD_RE = Pattern.compile("[\\s\\x00-\\x1f\\x7f\\\\?#]|%(?:00|0a|0d|5c)", Pattern.CASE_INSENSITIVE);
 
     private ProjectModels() {}
 
@@ -189,9 +192,27 @@ public final class ProjectModels {
     }
     public static String slugName(String name) {
         String s = SLUG_EDGE_RE.matcher(SLUG_BAD_RE.matcher(name == null ? "" : name.trim().toLowerCase(Locale.ROOT)).replaceAll("-")).replaceAll("");
-        return s.isEmpty() ? "project" : (s.length() > 40 ? s.substring(0, 40) : s);
+        if(s.length()>40)s=s.substring(0,40);
+        return s.isEmpty()||s.matches("[.]+") ? "project" : s;
     }
-    public static boolean isValidGitUrl(String url) { return url != null && GIT_URL_RE.matcher(url.trim()).find(); }
+    /** Keep in sync with parseCloneTarget. The gateway independently validates every request. */
+    public static boolean isValidGitUrl(String raw) {
+        String url=raw==null?"":raw.trim();
+        if(url.isEmpty()||url.length()>2048||GIT_BAD_RE.matcher(url).find())return false;
+        var scp=GIT_SCP_RE.matcher(url);var remote=GIT_URL_RE.matcher(url);
+        boolean ssh;String repo;
+        if(scp.matches()){ssh=true;repo=scp.group(1);}
+        else if(remote.matches()){
+            ssh="ssh".equalsIgnoreCase(remote.group(1));
+            if(!ssh&&remote.group(2)!=null)return false;
+            if(remote.group(4)!=null){int port=Integer.parseInt(remote.group(4));if(port<1||port>65535)return false;}
+            repo=remote.group(5);
+        }else return false;
+        repo=repo.replaceFirst("^/+","");
+        if(repo.isEmpty()||repo.startsWith("-"))return false;
+        for(String part:repo.split("/"))if(part.equals(".")||part.equals(".."))return false;
+        return !ssh||(repo.matches("[\\p{L}\\p{N}_.+@%~/-]+")&&!Pattern.compile("%(?![a-fA-F0-9]{2})").matcher(repo).find());
+    }
     public static String joinPath(String base, String child) {
         String b = UiBlock.safe(base), c = UiBlock.safe(child);
         if (b.isEmpty()) return c; if (c.isEmpty()) return b;

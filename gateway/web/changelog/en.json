@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.25.0",
+    "date": "2026-12-20",
+    "title": "Git, file operations and terminal replay",
+    "md": "- Clone HTTPS, public HTTP, git@ and ssh:// repositories. Scope Git directory trust to registered project roots without rewriting user settings. Improve author, branch and GitHub sign-in status.\n- Fix workspace root navigation and large-directory filtering. Long press a selected regular file to copy or move files within the workspace, without replacing existing entries.\n- Preserve completed terminal output across tab creation within the running gateway. Report unconfirmed input without replaying it."
+  },
+  {
     "v": "0.24.0",
     "date": "2026-12-20",
     "title": "MCP configuration and live discovery",

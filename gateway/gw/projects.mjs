@@ -1,6 +1,7 @@
 import {mcpNames} from './codex-extensions.mjs';
 import {spawn} from 'node:child_process';
-import {termEnv,killTree} from './terminal.mjs';
+import {termEnv,devkitProgram} from './terminal.mjs';
+import {syncGitProjects,parseCloneTarget,cloneOptions,gitProblem} from './git-projects.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -20,8 +21,8 @@ const SAME = ["", "follow"];   // 「跟随全局」存成空串
 export let PROJECTS = loadState(FILE, { shape: (j) => (Array.isArray(j) ? j.filter((p) => p && typeof p.id === "string" && typeof p.path === "string") : undefined), fallback: () => [] }).data;
 /** 落盘成功 true；失败 false —— 调用方要如实回报，别说「已保存」（0.6.9 审计 195-N.1） */
 function save() {
-  const ok = saveState(FILE, PROJECTS, { mode: 0o644 });
-      // 落盘成功后再同步 git safe.directory（P2-18）
+  const ok = saveState(FILE, PROJECTS, { mode: 0o600 });
+  if(ok)syncGitProjects(PROJECTS);
   return ok;
 }
 const SAVE_FAIL = () => ({ ok: false, error: "save_failed", message: tz("项目清单没保存上（存储满了或不可写），重启后这次改动会丢") });
@@ -174,16 +175,28 @@ function topFiles(p, max = 40) {
 // ── 路由：/api/projects ──
 const CLONING_DIRS = new Set();
 const DELETING_PROJS = new Set();
-function gitClone(url, dest) {
-  return new Promise((resolve, reject) => {
-    // 和面板别处的 git 同口径：不许 ext:: 传输、不跑 fsmonitor；地址前加 --，别被当成选项（v4pro 复核 0.6.10，一致性）
-    const c = spawn("git", ["-c", "protocol.ext.allow=never", "-c", "core.fsmonitor=false", "clone", "--depth", "50", "--", url, dest], { env: { ...termEnv(), GIT_TERMINAL_PROMPT: "0" }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-    c.stdout.resume();
-    let err = "";
-    c.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
-    const t = setTimeout(() => { killTree(c); reject(new Error(tz("克隆超时（5 分钟）"))); }, 5 * 60000);
-    c.on("error", (e) => { clearTimeout(t); reject(e); });
-    c.on("close", (code) => { clearTimeout(t); code === 0 ? resolve() : reject(new Error(err.trim().split("\n").pop() || "git clone " + code)); });
+function gitClone(target, dest) {
+  return new Promise((resolve,reject)=>{
+    const git=devkitProgram('git');
+    if(!git)return reject(Error('Git 程序不可用，请检查基础工具包'));
+    if(target.type==='ssh'&&!devkitProgram('ssh'))return reject(Error('SSH 程序不可用，请检查基础工具包'));
+    const {args,env}=cloneOptions(target,dest,termEnv());
+    let child;
+    try{child=spawn(git,args,{cwd:CFG.workspace,env,detached:true,stdio:['ignore','ignore','pipe']});}
+    catch{return reject(Error('Git 无法启动，请检查基础工具包'))}
+    let err='',timeout=false,failed=false;
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data',chunk=>{err=(err+chunk).slice(-4096)});
+    const timer=setTimeout(()=>{
+      timeout=true;
+      if(child.pid>0)try{process.kill(-child.pid,'SIGKILL')}catch{try{child.kill('SIGKILL')}catch{}}
+    },300000);
+    child.on('error',()=>{failed=true});
+    child.on('close',code=>{
+      clearTimeout(timer);
+      if(!timeout&&!failed&&code===0)return resolve();
+      reject(Error(timeout?'克隆超时（5 分钟）':failed?'Git 启动失败':gitProblem(err)||'克隆失败，请检查地址、网络和仓库访问权限'));
+    });
   });
 }
 
@@ -211,7 +224,8 @@ export async function routeProjects(req, res, u, p) {
     if (!name) return sendJson(res, 400, { error: tz("项目名不能为空") });
     let dir;
     if (b.mode === "dir") {
-      dir = real(String(b.path || ""));
+      if(typeof b.path!=="string"||!path.isAbsolute(b.path))return sendJson(res,400,{error:"请指定工作区中的绝对路径"});
+      dir = real(b.path);
       if (!isDir(dir)) return sendJson(res, 400, { error: tz("目录不存在：{d}", { d: dir }) });
       // 应用私有目录（home、运行时；工作区除外）不能登记成项目：项目页会读写里面的 AGENTS.md，会话也会在里面跑（11-03 审查 L-4，同文件面板的政策）
       // 装着私有目录的上级（应用数据目录、/data/data/<包名> 这类别名、home 的上级）也不行：按目录身份判（0.6.9 审计 P0-2）
@@ -219,14 +233,15 @@ export async function routeProjects(req, res, u, p) {
     } else {
       dir = freeDir(name);
       if (b.mode === 'git') {
-        let addr;try{addr=new URL(String(b.url||''));}catch{return sendJson(res,400,{error:'请输入 HTTPS 仓库地址'});}
-        if(addr.protocol!=='https:'||addr.username||addr.password||addr.search||addr.hash)return sendJson(res,400,{error:'仅支持不含凭据的 HTTPS 仓库地址'});
+        const target=parseCloneTarget(b.url);
+        if(!target)return sendJson(res,400,{error:'请输入有效的 HTTPS、HTTP、git@ 或 ssh:// 仓库地址，地址中不能包含密码或令牌'});
         if(!process.env.POCKET_NATIVE)return sendJson(res,503,{error:'Git 不可用'});
         CLONING_DIRS.add(dir);
-        try{await gitClone(addr.href,dir);}catch{return sendJson(res,409,{error:'Git 克隆失败，请检查网络与仓库访问权限'});}
+        try{await gitClone(target,dir);}catch(e){return sendJson(res,409,{error:e.message});}
         finally{CLONING_DIRS.delete(dir);}
       } else fs.mkdirSync(dir, {recursive:false});
     }
+    if(pathBlocked(dir)||real(dir)!==dir)return sendJson(res,403,{error:'项目目录已改变或不在工作区'});
     if (PROJECTS.some((x) => real(x.path) === real(dir))) return sendJson(res, 409, { error: tz("这个目录已经是一个项目了") });
     const instr = String(b.instr || "").trim();
     const agentsMd = path.join(dir, "AGENTS.md");

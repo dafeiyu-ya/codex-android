@@ -79,7 +79,7 @@ public final class ProjectDialogs {
         List<RadioCardRef> radios = List.of(
             addRadioCard(ctx, t, body, "new", NativeTheme.t("在工作区新建"), whereTv, true),
             addRadioCard(ctx, t, body, "dir", NativeTheme.t("用已有的目录"), subTv(ctx, t, NativeTheme.t("以前在这个目录里开的对话自动归进来")), false),
-            addRadioCard(ctx, t, body, "git", NativeTheme.t("从 git 克隆"), subTv(ctx, t, NativeTheme.t("填仓库地址，克隆到工作区")), false));
+            addRadioCard(ctx, t, body, "git", NativeTheme.t("从 git 克隆"), subTv(ctx, t, NativeTheme.t("HTTPS、git@ 或 ssh://；HTTP 仅限公开仓库，不加密")), false));
 
         EditText dirEt = styledEditText(ctx, t, ws.isEmpty() ? "/sdcard/…" : (ws + "/…"), true, false);
         if (!ws.isEmpty()) dirEt.setText(ws.endsWith("/") ? ws : (ws + "/"));
@@ -107,8 +107,17 @@ public final class ProjectDialogs {
             pendingWhere[0] = () -> whereLoader.load(curName, p -> { if (!dismissed[0] && q == whereSeq[0] && p != null && !p.isEmpty()) whereTv.setText(p); });
             ui.postDelayed(pendingWhere[0], WHERE_DEBOUNCE_MS);
         };
-        for (RadioCardRef rc : radios) rc.box.setOnClickListener(v -> { mode[0] = rc.key; syncMode.run(); });
         watchText(nameEt, ignored -> syncMode.run()); syncMode.run();
+        TextView transportHint=subTv(ctx,t,"");transportHint.setVisibility(View.GONE);
+        body.addView(transportHint,body.indexOfChild(urlEt)+1,llp(MP,WC,0,t.dp(5),0,0));
+        Runnable showHint=()->{
+            String url=textOf(urlEt).trim().toLowerCase(java.util.Locale.ROOT);
+            boolean ssh=url.startsWith("git@")||url.startsWith("ssh://"),plain=url.startsWith("http://");
+            transportHint.setVisibility("git".equals(mode[0])&&(plain||ssh)?View.VISIBLE:View.GONE);
+            transportHint.setText(NativeTheme.t(plain?"HTTP 不加密且不提供认证，建议改用 HTTPS":"SSH 需先在终端核对主机指纹并配置仓库密钥"));
+        };
+        watchText(urlEt, ignored -> showHint.run());
+        for(RadioCardRef rc:radios)rc.box.setOnClickListener(v->{mode[0]=rc.key;syncMode.run();showHint.run();});
 
         boolean[] busy = { false }; TextView[] okBtn = new TextView[1];
         dlg.addFooterButton(NativeTheme.t("取消"), "ghost", dlg::dismiss);
@@ -117,7 +126,7 @@ public final class ProjectDialogs {
             String name = textOf(nameEt).trim(), dir = textOf(dirEt).trim(), url = textOf(urlEt).trim(), instr = textOf(instrEt);
             if (name.isEmpty()) { onToast.accept(NativeTheme.t("项目名不能为空")); return; }
             if ("dir".equals(mode[0]) && dir.isEmpty()) { onToast.accept(NativeTheme.f("目录不存在：{0}", "")); return; }
-            if ("git".equals(mode[0]) && !ProjectModels.isValidGitUrl(url)) { onToast.accept(NativeTheme.t("仓库地址要以 https:// 或 git@ 开头")); return; }
+            if ("git".equals(mode[0]) && !ProjectModels.isValidGitUrl(url)) { onToast.accept(NativeTheme.t("仓库地址格式不正确，请使用 HTTPS、HTTP、git@ 或 ssh://，不要包含密码或令牌")); return; }
             busy[0] = true; okBtn[0].setEnabled(false); okBtn[0].setAlpha(0.5f); okBtn[0].setText(NativeTheme.t("git".equals(mode[0]) ? "正在克隆…" : "创建中…"));
             onCreate.submit(name, mode[0], dir, url, instr, chosenColor[0], () -> { if (!dismissed[0] && dlg.isShowing()) dlg.dismiss(); }, () -> {
                 busy[0] = false; if (!dismissed[0]) { okBtn[0].setEnabled(true); okBtn[0].setAlpha(1f); okBtn[0].setText(NativeTheme.t("创建")); }

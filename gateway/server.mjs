@@ -8,7 +8,8 @@ import {NEXT,sendJson,serveStatic} from './gw/http.mjs';
 import {routeNative} from './gw/native.mjs';
 import {routeBus} from './gw/bus.mjs';
 import {routeQueue,onHost} from './gw/queue.mjs';
-import {routeProjects} from './gw/projects.mjs';
+import {routeProjects,PROJECTS} from './gw/projects.mjs';
+import {syncGitProjects} from './gw/git-projects.mjs';
 import {routeSessionApi} from './gw/session-api.mjs';
 import {routeUi} from './gw/uistore.mjs';
 import {routeFonts} from './gw/fonts.mjs';
@@ -99,6 +100,7 @@ const server = http.createServer(async (req, res) => {
 
 
 fs.mkdirSync(UPLOAD_DIR,{recursive:true,mode:0o700});
+syncGitProjects(PROJECTS);
 server.maxConnections=80;
 server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
 const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
@@ -108,7 +110,13 @@ owner.on('line',line=>{try {const msg=JSON.parse(line);
     maintenance=!checking()&&!moduleBusy()&&!componentBusy()&&!queueBusy();
     process.stdout.write('@pocket '+JSON.stringify({op:'maintenance',ok:maintenance})+'\n');
   }else onHost(msg);}catch {process.exit(2);}});
-function stop(){stopWorkIslandSync();stopTerms();runShutdown();server.close();setTimeout(()=>process.exit(0),250).unref();}
+let stopping=false;
+function stop(){
+  if(stopping)return;stopping=true;
+  stopWorkIslandSync();const closing=stopTerms();runShutdown();server.close();
+  // Keep the event loop alive long enough for the 1.6s terminal descendant cleanup.
+  setTimeout(()=>process.exit(0),closing?2000:250);
+}
 owner.on('close',stop);process.once('SIGTERM',stop);
 if(PREFIX){startWorkIsland();startAutoClean();compRecover().catch(e=>log('组件恢复失败：'+e.message));}
 server.listen(CFG.port,UI_HOST,()=>process.stdout.write('@pocket {"op":"ready"}\n'));

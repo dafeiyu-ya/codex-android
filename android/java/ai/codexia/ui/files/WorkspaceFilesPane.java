@@ -243,8 +243,8 @@ final class WorkspaceFilesPane extends LinearLayout {
                           List<WorkspaceFileListView.RowItem> items, String status,
                           WorkspaceFileTree.Row selected, boolean multi, int pickedCount) {
         if (!previewMode) {
-            chrome.renderCrumbs(folder, actions::root);
             chrome.renderRoots(roots, actions::root);
+            chrome.renderCrumbs(folder, actions::root);
             chrome.updateSelectionBar(items.size(), folder, truncated, selected, multi, pickedCount);
         }
         up.setEnabled(canUp);

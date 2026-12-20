@@ -235,12 +235,14 @@ public final class ShellLayoutHelper {
         return new ai.codexia.ui.files.WorkspaceFilesController.Source() {
             @Override public ai.codexia.ui.model.WorkspaceFiles.Directory list(String p) throws java.io.IOException { return c.list(p); }
             @Override public ai.codexia.ui.model.WorkspaceFiles.Directory list(String p, boolean h) throws java.io.IOException { return c.list(p, h); }
+            @Override public ai.codexia.ui.model.WorkspaceFiles.Directory list(String p,boolean h,String q)throws java.io.IOException{return c.list(p,h,q);}
             @Override public ai.codexia.ui.model.WorkspaceFiles.Document file(String p) throws java.io.IOException { return c.file(p); }
             @Override public ai.codexia.ui.model.WorkspaceFiles.Document diff(String p) throws java.io.IOException { return c.diff(p); }
             @Override public void createFile(String p) throws java.io.IOException { c.createFile(p); }
             @Override public void mkdir(String p) throws java.io.IOException { c.mkdir(p); }
             @Override public void rename(String f, String n) throws java.io.IOException { c.rename(f, n); }
             @Override public void delete(String p) throws java.io.IOException { c.delete(p); }
+            @Override public void transfer(java.util.List<String> paths,String dir,boolean move)throws java.io.IOException{c.transfer(paths,dir,move);}
         };
     }
 

@@ -12,6 +12,7 @@ import ai.codexia.ui.files.WorkspaceViewerBackend;
 import ai.codexia.ui.model.ChatState;
 import ai.codexia.ui.model.ImageBlock;
 import ai.codexia.ui.model.PathTarget;
+import ai.codexia.ui.model.ComposerTextUtil;
 import ai.codexia.ui.model.ToolBrowserPolicy;
 import ai.codexia.ui.model.ToolDocument;
 import ai.codexia.ui.model.WorkspaceFiles;
@@ -80,7 +81,13 @@ public final class NativeWorkspaceTools {
             @Override public void openCodeEditor(String path) { NativeWorkspaceTools.this.openCodeEditor(path, 0); }
             @Override public void insertPath(String path) {
                 if (disposed || path == null || path.isEmpty()) return;
-                try { draft().accept("@" + path); } catch (IllegalStateException ignored) { /* draft() already toasted */ }
+                try { draft().accept(ComposerTextUtil.formatAtPath(path)); } catch (IllegalStateException ignored) { /* draft() already toasted */ }
+            }
+            @Override public void insertPaths(List<String> paths){
+                if(disposed||paths.isEmpty())return;
+                StringBuilder refs=new StringBuilder();
+                for(String path:paths){if(refs.length()>0)refs.append(' ');refs.append(ComposerTextUtil.formatAtPath(path));}
+                try{draft().accept(refs.toString());}catch(IllegalStateException ignored){}
             }
             @Override public void openTerminal(String dir) { if (!disposed && openTerminal != null) openTerminal.accept(dir); }
             @Override public void pickSystemFile() { if (!disposed && pickSystemFileAction != null) pickSystemFileAction.run(); }
@@ -333,7 +340,7 @@ public final class NativeWorkspaceTools {
             @Override public void saveAsFile(String p, String mime) { if (saveAsHandler != null) saveAsHandler.test(p, mime == null ? "" : mime); }
             @Override public void insertPathRef(String p) {
                 if (p == null || p.isEmpty()) return;
-                try { draft().accept("@" + p); } catch (IllegalStateException ignored) { /* draft() already toasted */ }
+                try { draft().accept(ComposerTextUtil.formatAtPath(p)); } catch (IllegalStateException ignored) { /* draft() already toasted */ }
             }
             @Override public void toast(String msg) { if (msg != null && !msg.isEmpty()) UiToast.show(act, theme, msg); }
             @Override public void onFileSaved(String p) { files.reloadVisible(); }

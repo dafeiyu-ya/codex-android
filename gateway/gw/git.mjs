@@ -1,3 +1,4 @@
+import {gitProblem,SSH_BATCH} from './git-projects.mjs';
 import {pathBlocked} from './files.mjs';
 import fs from "node:fs";
 import { holdsPrivate, isPrivate } from "./pathguard.mjs";
@@ -12,7 +13,7 @@ import { termEnv } from "./terminal.mjs";
 // ── git 可视化：改了哪些文件、逐行对比、提交历史、提交 / 撤销 ──────────────
 // 只是 git 命令的薄壳，用终端同一套环境（PATH 里有 git）。仓库位置由前端给（文件面板当前目录 / 编辑器里的文件）
 const GIT_MAX = 768 * 1024;
-// 文件面板一进目录就自动跑 status/diff：仓库自带的配置不能借机执行命令（safe.directory=* 让本地配置一律被信任）。
+// 文件面板一进目录就自动跑 status/diff：仓库自带的配置不能借机执行命令。
 // fsmonitor 全关；只读命令再把属性来源换成空树（仓库 .gitattributes 挂的 clean 过滤器 / diff 驱动不生效），diff 类关外部比较与 textconv。
 // add/commit 是用户点的，不换属性来源——否则 LFS 之类的过滤器在提交时被跳过
 // 光换属性来源不够：.git/info/attributes 与 core.attributesFile 不受 --attr-source 影响，照样能给文件挂上仓库配置里的
@@ -21,8 +22,7 @@ const GIT_MAX = 768 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const EMPTY_TREE_256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 const GIT_RO = new Set(["status", "diff", "show", "log", "for-each-ref", "rev-parse", "remote", "branch"]);
-// safe.directory=*：全局那条已经撤了（P1-10），面板自己的调用照样要能开共享存储上没登记的仓库（/sdcard 上的属主是媒体 uid，
-// git 一律当「属主可疑」拒跑）。放开是安全的：只读命令已经把仓库配置中和掉，会执行仓库配置的操作先过 gitGate 让用户确认
+// Read and write with the same registered-project scope. Configuration risks still go through gitGate.
 const GIT_PRE = ["-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"];
 function gitArgs(args, tree = EMPTY_TREE) {
   if (!GIT_RO.has(args[0])) return [...GIT_PRE, ...args];
@@ -36,8 +36,7 @@ function gitArgs(args, tree = EMPTY_TREE) {
  *  一律记 odd，调用方按「看不懂」处理（DeepSeek 复核 11-03）。读失败 ok=false，同样不能当成「没有配置」 */
 function gitConfigList(cwd) {
   return new Promise((resolve) => {
-    // 也要 safe.directory=*：不带时属主可疑的仓库 config --list 照样退出 0，却一条本地配置都不列——风险检查会当成「没有」漏报（P1-10）
-    execFile("git", ["-c", "safe.directory=*", "config", "--list", "--null", "--show-scope"], { cwd, env: { ...termEnv(), GIT_TERMINAL_PROMPT: "0", LC_ALL: "C.UTF-8" }, timeout: 10000, maxBuffer: 4 << 20, encoding: "utf8" },
+    execFile("git", ["-c", "core.fsmonitor=false", "config", "--list", "--null", "--show-scope"], { cwd, env: { ...termEnv(), GIT_TERMINAL_PROMPT: "0", LC_ALL: "C.UTF-8" }, timeout: 10000, maxBuffer: 4 << 20, encoding: "utf8" },
       (err, out) => {
         const a = String(out || "").split("\0"), list = [];
         let odd = 0;
@@ -68,7 +67,7 @@ async function gitNeutral(cwd) {
   }
   const tree = fmt === "sha256" ? EMPTY_TREE_256 : fmt === "sha1" ? EMPTY_TREE : null;
   if (!tree) return null;
-  const env = {}; let n = 0;
+  const env = {}; let n = process.env.POCKET_NATIVE?1:0; // slot 0 is the managed project include
   for (const nm of names) for (const [k, v] of [["clean", ""], ["smudge", ""], ["process", ""], ["required", "false"]]) {
     env["GIT_CONFIG_KEY_" + n] = `filter.${nm}.${k}`; env["GIT_CONFIG_VALUE_" + n] = v; n++;
   }
@@ -85,7 +84,7 @@ async function gitRisks(root) {
   if (c.odd) { risks.push(`git config: ${c.odd} odd entries`); fp.push(`config-odd:${c.odd}`); }
   for (const e of c.list) {
     if (e.scope !== "local" && e.scope !== "worktree") continue;
-    if (!RISKY_KEY.test(e.key) || LFS_OK.has(e.value.trim())) continue;
+    if (!RISKY_KEY.test(e.key) || LFS_OK.has(e.value.trim()) || (e.key==="credential.helper"&&!e.value)) continue;
     if (/^protocol\./.test(e.key) && /^(never|user)$/i.test(e.value.trim())) continue;
     // 指纹用完整值：界面上仍只展示前 200 字，但改 200 字之后的内容也必须重新确认（审查 11-05）
     const shown = e.value.length > 200
@@ -182,7 +181,7 @@ function gitRun(cwd, args, { input, timeout = 30000, max = GIT_MAX } = {}, extra
  *  （配过的——比如开发端走 443 端口的包装脚本——别用环境变量盖掉它）。 */
 async function gitNet(root, args, { timeout = 180000 } = {}) {
   const sc = await git(root, ["config", "core.sshCommand"]);
-  const env = sc.out.trim() ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20" };
+  const env = sc.out.trim() ? {} : { GIT_SSH_COMMAND: SSH_BATCH };
   return new Promise((resolve) => {
     // 必须用 spawn 而不是 execFile：execFile 忽略 detached（见 L151），超时后 kill(-pid) 会因不同进程组报 ESRCH，
     // pre-push 钩子和 ssh 子进程都会泄漏。新开进程组后超时按 -pid 整组杀掉，等 close 收尾
@@ -206,6 +205,7 @@ async function gitNet(root, args, { timeout = 180000 } = {}) {
 }
 function gitNetHuman(err) {
   const e = String(err || "");
+  const problem=gitProblem(e);if(problem)return problem;
   if (/timeout/i.test(e) && e.length < 20) return tz("三分钟没连上，网络可能不通。");
   if (/could not read Username|Authentication failed|terminal prompts disabled|Invalid username or password|403/i.test(e))
     return tz("远端要登录。GitHub 的仓库：到「扩展 → GitHub」登录一次（会顺便配好 git 的 https 推送）；别的网站请在终端里配好凭据。");
@@ -230,7 +230,7 @@ async function gitRepo(p) {
   try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch {}
   if(gitPrivate(dir))return {error:'forbidden',status:403};
   const r = await git(dir,["rev-parse","--show-toplevel"]);
-  if (r.code) return { error: /not a git repository/i.test(r.err) ? "not_repo" : r.err, notRepo: /not a git repository/i.test(r.err), dir };
+  if (r.code) return { error: /not a git repository/i.test(r.err) ? "not_repo" : (gitProblem(r.err)||r.err), notRepo: /not a git repository/i.test(r.err), dir };
   const root = r.out.trim();
   if (gitPrivate(root)) return { error: "forbidden", status: 403 };
   return { root, dir };
@@ -268,6 +268,14 @@ async function gitStatus(root) {
   if (r.code) return { error: r.err };
   const parts = r.out.split("\0");
   const out = { root, branch: "", upstream: "", ahead: 0, behind: 0, files: [] };
+  // Resolve the per-worktree control directory; .git is not always a directory.
+  const info=await git(root,["rev-parse","--absolute-git-dir"]);
+  const gitDir=info.out.replace(/\n$/,"");
+  if(!info.code&&path.isAbsolute(gitDir)&&!gitPrivate(gitDir)){
+    out.merging=fs.existsSync(path.join(gitDir,"MERGE_HEAD"));
+    out.rebasing=fs.existsSync(path.join(gitDir,"rebase-merge"))||fs.existsSync(path.join(gitDir,"rebase-apply"));
+  }
+  const remote=await git(root,["remote"]);out.hasRemote=!remote.code&&!!remote.out.trim();
   for (let i = 0; i < parts.length; i++) {
     const s = parts[i]; if (!s) continue;
     if (s.startsWith("## ")) {
@@ -287,7 +295,7 @@ async function gitStatus(root) {
       : (x === "D" || y === "D") ? "deleted" : (x === "A") ? "added" : (x === "R") ? "renamed" : "modified";
     f.staged = x !== " " && x !== "?";
     out.files.push(f);
-    if (out.files.length >= 1000) { out.truncated = true; break; }
+    if (out.files.length >= 1000) { out.truncated = !!parts[i+1]; break; }
   }
   // 每个文件的增删行数（工作区对 HEAD；新文件按行数算；-z 下重命名条目为 "<add>\t<del>\t\0<old>\0<new>\0"）
   const ns = await git(root, ["diff", "HEAD", "--numstat", "-z"]);
@@ -353,6 +361,11 @@ async function handleGit(req, res, p, u) {
   const root = repo.root;
 
   if (act === "status") return sendJson(res, 200, await gitStatus(root));
+  if(act==='identity'&&req.method==='GET'){
+    const [name,email]=await Promise.all(['user.name','user.email'].map(key=>git(root,['config','--global','--get',key])));
+    if([name,email].some(x=>x.code!==0&&x.code!==1))return sendJson(res,500,{error:'无法读取 Git 署名'});
+    return sendJson(res,200,{name:name.out.trim(),email:email.out.trim(),global:true});
+  }
 
   if (act === "diff") {
     // file 为空 = 整个工作区；commit 有值 = 那次提交里的改动
@@ -503,7 +516,7 @@ async function handleGit(req, res, p, u) {
     if (r.code) {
       const human = gitNetHuman(r.err + "\n" + r.out);
       const code = /Not possible to fast-forward|diverg/i.test(r.err) ? "diverged" : /\[rejected\]|non-fast-forward|fetch first/i.test(r.err) ? "rejected" : "";
-      return sendJson(res, 500, { error: human || r.err.split("\n").slice(-3).join("\n") || tz("失败"), code, detail: (r.err || r.out).slice(-2000) });
+      return sendJson(res,500,{error:human||'Git 远端操作失败，请检查仓库地址、网络和认证方式',code});
     }
     const after = await gitStatus(root);
     const msg = act === "fetch" ? (after.behind ? tz("已抓取：远端有 {n} 个新提交", { n: after.behind }) : tz("已抓取：没有新提交"))
@@ -546,6 +559,7 @@ async function handleGit(req, res, p, u) {
     // 不给 files（null）= 全部提交；给了就只提交这些：有一项不在仓库里、或一项都没有，都直接拒绝，
     // 不能悄悄退化成全仓提交（#106 07-011）
     let files = null, olds = [];
+    if(body.files!=null&&(!Array.isArray(body.files)||body.files.some(f=>typeof f!=="string")))return sendJson(res,400,{error:"提交文件列表无效"});
     if (Array.isArray(body.files)) {
       files = body.files.map((f) => gitRel(root, String(f)));
       if (!files.length) return sendJson(res, 400, { error: tz("没选要提交的文件") });
@@ -561,12 +575,13 @@ async function handleGit(req, res, p, u) {
     if (st.files.some((f) => f.kind === "conflict")) return sendJson(res, 409, { error: "conflict", message: tz("还有没解决的冲突，先处理完再提交。") });
     // 合并进行中不能带路径提交（git 会拒绝半截提交）。全选时按无路径提交，只选一部分则直接说清楚
     const merging = !(await git(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code;
+    if(st.truncated&&(!files||merging))return sendJson(res,409,{error:'truncated',message:'改动列表未完整显示，请先在终端核对全部改动'});
     if (files && merging) {
       const sel = new Set(files);
       if (st.files.some((f) => !sel.has(f.path))) return sendJson(res, 409, { error: "merge_partial", message: tz("合并还没提交：要么把全部改动一起提交，要么先撤销不想提交的改动。") });
     }
-    const who = await git(root, ["config", "user.email"]);
-    if (!who.out.trim()) return sendJson(res, 409, { error: "no_identity", message: tz("还没设置 git 的名字和邮箱（提交记录里署名用）。") });
+    const [author,who]=await Promise.all(['user.name','user.email'].map(key=>git(root,['config','--get',key])));
+    if (!author.out.trim()||!who.out.trim()) return sendJson(res, 409, { error: "no_identity", message: tz("还没设置 git 的名字和邮箱（提交记录里署名用）。") });
     const add = files ? await git(root, ["add", "-A", "--", ...files]) : await git(root, ["add", "-A"]);
     if (add.code) return sendJson(res, 500, { error: add.err });
     const r = await git(root, ["commit", "-F", "-", ...(files && !merging ? ["--", ...files, ...olds] : [])], { input: msg + "\n" });
@@ -578,10 +593,11 @@ async function handleGit(req, res, p, u) {
 
   if (act === "identity") {
     const name = String(body.name || "").trim(), email = String(body.email || "").trim();
-    if (!name || !/^[^@\s]+@[^@\s]+$/.test(email)) return sendJson(res, 400, { error: tz("名字和邮箱都要填") });
-    const r1 = await git(root, ["config", "--global", "user.name", name]);
+    if (!name || /[\r\n\0]/.test(name+email) || !/^[^@\s]+@[^@\s]+$/.test(email)) return sendJson(res, 400, { error: tz("名字和邮箱都要填") });
+    const scope=body.global===false?'--local':'--global';
+    const r1 = await git(root, ["config", scope, "user.name", name]);
     if (r1.code) return sendJson(res, 500, { error: r1.err || r1.out.trim() || "git config user.name failed" });
-    const r2 = await git(root, ["config", "--global", "user.email", email]);
+    const r2 = await git(root, ["config", scope, "user.email", email]);
     if (r2.code) return sendJson(res, 500, { error: r2.err || r2.out.trim() || "git config user.email failed" });
     return sendJson(res, 200, { ok: true });
   }

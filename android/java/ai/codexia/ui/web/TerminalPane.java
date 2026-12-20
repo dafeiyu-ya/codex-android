@@ -203,7 +203,7 @@ public final class TerminalPane extends FrameLayout implements TerminalCanvas.Li
     private void reconcile(List<Session> remote) {
         Map<String, Session> next = new LinkedHashMap<>();
         for (Session session : remote) {
-            if (session.alive() || sessions.containsKey(session.id())) next.put(session.id(), session);
+            next.put(session.id(),session); // replay completed PTYs after an Activity recreation too
         }
         if (!disposedOnHide) {
             for (Session old : sessions.values()) {
@@ -330,7 +330,7 @@ public final class TerminalPane extends FrameLayout implements TerminalCanvas.Li
                 catch (IOException error) {
                     ui.post(() -> {
                         if (destroyed) return;
-                        if (error instanceof TerminalGatewayClient.Failure rejected && rejected.status == 404) {
+                        if (error instanceof TerminalGatewayClient.Failure rejected && (rejected.status==404||rejected.status==409)) {
                             if (canvas != null) canvas.unavailable(binding);
                         }
                         warnInput();
@@ -419,7 +419,10 @@ public final class TerminalPane extends FrameLayout implements TerminalCanvas.Li
         try {
             worker.execute(() -> {
                 try { work.run(); }
-                catch (IOException error) { ui.post(() -> workFailed(failure)); }
+                catch (IOException error) {
+                    String problem=error instanceof TerminalGatewayClient.Failure f&&!f.detail.isEmpty()?f.detail:failure;
+                    ui.post(()->workFailed(problem));
+                }
             });
         } catch (RejectedExecutionException full) { workFailed(failure); }
     }

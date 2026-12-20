@@ -70,6 +70,22 @@ final class WorkspaceFileDialogs {
         return dlg;
     }
 
+    static AlertDialog showDestination(Context ctx,NativeTheme theme,WorkspaceFiles.Directory dir,
+            int count,boolean move,Consumer<String> browse,Runnable accept){
+        java.util.List<String> paths=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+        if(!dir.parent().equals(dir.path())){paths.add(dir.parent());labels.add("↑  "+NativeTheme.t("上级目录"));}
+        for(var item:dir.entries())if(item.directory()){
+            paths.add(WorkspaceFiles.child(dir.path(),item));labels.add(item.name()+"/");
+        }
+        String title=NativeTheme.f(move?"移动 {0} 个文件到":"复制 {0} 个文件到",count);
+        AlertDialog dlg=ThemeDialogHelper.alertBuilder(ctx,theme)
+            .setTitle(title+"\n"+dir.path()+(dir.truncated()?"\n"+NativeTheme.t("部分目录未显示"):""))
+            .setItems(labels.toArray(new String[0]),(d,i)->browse.accept(paths.get(i)))
+            .setNegativeButton(NativeTheme.t("取消"),null)
+            .setPositiveButton(NativeTheme.t(move?"移动到此处":"复制到此处"),(d,w)->accept.run()).create();
+        ThemeDialogHelper.showZeroAnim(dlg);return dlg;
+    }
+
     static AlertDialog showDeleteConfirm(Context ctx, NativeTheme theme, String path, boolean dir, Runnable onConfirm) {
         String name = WorkspaceFiles.name(path);
         String msg = dir

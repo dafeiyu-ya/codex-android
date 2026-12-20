@@ -55,7 +55,10 @@ public final class WorkspaceFileClient {
     }
 
     public WorkspaceFiles.Directory list(String path, boolean hidden) throws IOException {
-        return WorkspaceFiles.parseDirectory(json(WorkspaceFiles.listRequest(path, hidden)));
+        return list(path,hidden,"");
+    }
+    public WorkspaceFiles.Directory list(String path,boolean hidden,String query)throws IOException{
+        return WorkspaceFiles.parseDirectory(json(WorkspaceFiles.listRequest(path,hidden,query)));
     }
 
     public WorkspaceFiles.Document file(String path) throws IOException {
@@ -267,6 +270,12 @@ public final class WorkspaceFileClient {
     public void mkdir(String path) throws IOException { postMutation(WorkspaceFiles.mkdirRequest(path)); }
     public void rename(String from, String newName) throws IOException { postMutation(WorkspaceFiles.renameRequest(from, newName)); }
     public void delete(String path) throws IOException { postMutation(WorkspaceFiles.deleteRequest(path)); }
+    public void transfer(List<String> paths,String dir,boolean move)throws IOException{
+        String raw=postJson("/api/file/transfer",Map.of("files",paths,"dir",dir,"move",move),120_000);
+        var result=MiniJson.asObj(MiniJson.parse(raw));
+        if(!MiniJson.bool(result,"ok",false)||MiniJson.numInt(result,"completed",0)!=paths.size())
+            throw new IOException(NativeHostBridge.t("操作结果未确认，请刷新目录"));
+    }
 
     private String postJson(String path, Map<String, Object> payload) throws IOException {
         return postJson(path, payload, 20_000);

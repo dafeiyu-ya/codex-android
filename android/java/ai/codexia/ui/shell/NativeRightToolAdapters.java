@@ -83,8 +83,10 @@ final class NativeRightToolAdapters {
                 return WorkspaceViewerClient.fetchFileGitDiff(appCtx, path);
             }
             @Override public SimpleResult installApk(String path) {
-                WorkspaceViewerClient.SimpleResult r = WorkspaceViewerClient.installApk(appCtx, path);
-                return new SimpleResult(r.ok(), r.message(), r.statusCode());
+                // Same user-initiated system route as the file tree. Opening an intent does not confirm installation.
+                if(act.isFinishing()||act.isDestroyed())return new SimpleResult(false,"页面已关闭",0);
+                NativePathRouteHelper.installApk(act,path);
+                return new SimpleResult(true,"",202);
             }
         };
         WorkspaceViewerPanel panel = new WorkspaceViewerPanel(act, theme, backend, callbacks);

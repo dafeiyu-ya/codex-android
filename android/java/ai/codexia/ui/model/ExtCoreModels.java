@@ -88,12 +88,12 @@ public final class ExtCoreModels {
     }
     public record GhAccount(String login, boolean active, boolean ok) {}
     public record GhJob(String state, String userCode, String verificationUri, String error, Boolean gitOk) {
-        public boolean isPolling() { return "starting".equals(state) || "waiting".equals(state); }
+        public boolean isPolling() { return "starting".equals(state) || "waiting".equals(state) || "setup".equals(state); }
         public String effectiveUrl() {
             String u = verificationUri == null ? "" : verificationUri.trim();
             if (u.isEmpty()) return "https://github.com/login/device";
             String lo = u.toLowerCase(Locale.ROOT);
-            return (lo.startsWith("https://") || lo.startsWith("http://")) ? u : "";
+            return "https://github.com/login/device".equals(lo)?lo:"";
         }
     }
     public record GhAuthState(boolean installed, List<GhAccount> accounts, GhJob job, String error) {

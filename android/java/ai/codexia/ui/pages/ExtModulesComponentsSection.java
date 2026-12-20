@@ -371,7 +371,7 @@ final class ExtModulesComponentsSection {
             if (seq != ghSeq || !page.visible) return;
             if (!r.ok() || r.state() == null || !r.state().installed()) { ghStandaloneRoot.setVisibility(View.GONE); return; }
             ghState = r.state(); ghLastAt = System.currentTimeMillis(); ghStandaloneRoot.setVisibility(View.VISIBLE); renderGhInto(ghStandaloneBox); page.syncSummaryAndChrome();
-            if (ghState.job() != null && ghState.job().isPolling()) { ghPolling = true; page.schedulePoll("gh", ExtCoreModels.GH_POLL_MS, () -> loadGhAuth(false)); }
+            ghPolling=ghState.job()!=null&&ghState.job().isPolling();if(ghPolling){ page.schedulePoll("gh", ExtCoreModels.GH_POLL_MS, () -> loadGhAuth(false)); }
         }); }, null);
     }
     void loadGhAuth(boolean force) {
@@ -382,7 +382,7 @@ final class ExtModulesComponentsSection {
         page.runIo(() -> { NativeExtClient.GhAuthResult r = NativeExtClient.fetchGhAuth(page.appCtx); page.postUi(() -> {
             if (seq != ghSeq || !page.visible) return;
             boolean was = ghPolling;
-            if (!r.ok() || r.state() == null) { if (was && activeGhBox() != null) page.schedulePoll("gh", ExtCoreModels.GH_POLL_MS, () -> loadGhAuth(false)); return; }
+            if (!r.ok() || r.state() == null) { ghState=new ExtCoreModels.GhAuthState(true,List.of(),null,NativeTheme.t("暂时无法获取 GitHub 账号状态"));renderGhCard();if (was && activeGhBox() != null) page.schedulePoll("gh", ExtCoreModels.GH_POLL_MS, () -> loadGhAuth(false)); return; }
             ghState = r.state(); ExtCoreModels.GhJob job = ghState.job(); ghPolling = job != null && job.isPolling();
             if (was && job != null && "done".equals(job.state())) page.toast(Boolean.TRUE.equals(job.gitOk()) ? NativeTheme.t("GitHub 已登录，git 推送已配好") : NativeTheme.t("GitHub 已登录，但 git 凭据没配上，可在终端运行 gh auth setup-git"));
             renderGhCard(); if (ghPolling && activeGhBox() != null) page.schedulePoll("gh", ExtCoreModels.GH_POLL_MS, () -> loadGhAuth(false));
@@ -394,6 +394,9 @@ final class ExtModulesComponentsSection {
         box.removeAllViews(); NativeTheme t = page.theme; Context ctx = page.getContext();
         View sep = new View(ctx); sep.setBackgroundColor(t.divider); box.addView(sep, ExtPageView.llp(MP, t.borderPx(1f), 0, 0, 0, t.dp(8)));
         ExtCoreModels.GhJob j = ghState.job();
+        if(j!=null&&"setup".equals(j.state())){
+            ExtPageView.addLine(box,t,12.5f,t.fgSub,NativeTheme.t("GitHub 已登录，正在配置 Git 凭据…"),0);return;
+        }
         if (j != null && "starting".equals(j.state())) {
             ExtPageView.addLine(box, t, 12.5f, t.fgSub, NativeTheme.t("正在向 GitHub 申请一次性码…"), 0);
             ExtPageView.WrapRow acts = new ExtPageView.WrapRow(ctx, t.dp(6), t.dp(6)); ExtPageView.addActBtn(acts, ctx, t, NativeTheme.t("取消"), "ghost", !ghBusy, () -> runGhAction("cancel", ""));
@@ -410,7 +413,9 @@ final class ExtModulesComponentsSection {
             box.addView(acts, new LinearLayout.LayoutParams(MP, WC)); return;
         }
         List<ExtCoreModels.GhAccount> accs = ghState.accounts();
-        if (accs.isEmpty()) ExtPageView.addLine(box, t, 12.5f, t.tokens.fg3Decor, NativeTheme.t("还没登录 GitHub。登录后 gh 和 git 推送都能用。"), 0);
+        if(j!=null&&"done".equals(j.state())&&Boolean.FALSE.equals(j.gitOk()))
+            ExtPageView.addLine(box,t,12.5f,t.warnColor,NativeTheme.t("GitHub 已登录，但 Git 凭据配置失败。可在终端执行 gh auth setup-git -h github.com"),4);
+        if (accs.isEmpty()&&ghState.error().isEmpty()) ExtPageView.addLine(box,t,12.5f,t.tokens.fg3Decor,NativeTheme.t("尚未登录 GitHub。登录后将配置 HTTPS 仓库凭据。"),0);
         else for (ExtCoreModels.GhAccount a : accs) {
             ExtPageView.WrapRow row = new ExtPageView.WrapRow(ctx, t.dp(6), t.dp(4)); row.addView(ExtPageView.tv(ctx, t, 13f, true, t.fg, "@" + a.login()));
             if (a.active() && accs.size() > 1) row.addView(new PageShellKit.StatusPill(ctx, t, "acc", NativeTheme.t("当前"), false));

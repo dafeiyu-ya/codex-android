@@ -217,7 +217,7 @@ final class WorkspaceFilesChromeHelper {
         if (safe.equals(lastCrumbFolder)) return;
         lastCrumbFolder = safe;
         crumbsRow.removeAllViews();
-        List<WorkspaceFiles.Crumb> list = WorkspaceFiles.pathSegments(safe);
+        List<WorkspaceFiles.Crumb> list = WorkspaceFiles.visibleCrumbs(safe,lastRoots==null?List.of():lastRoots);
         for (int i = 0; i < list.size(); i++) {
             if (i > 0) {
                 TextView sep = label(12f);
@@ -243,6 +243,7 @@ final class WorkspaceFilesChromeHelper {
         List<String> safe = roots == null ? List.of() : roots;
         if (safe.equals(lastRoots)) return;
         lastRoots = List.copyOf(safe);
+        lastCrumbFolder=null;
         rootsBox.removeAllViews();
         if (safe.isEmpty()) {
             rootsScroll.setVisibility(View.GONE);

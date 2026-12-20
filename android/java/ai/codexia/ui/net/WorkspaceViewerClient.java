@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -20,14 +19,14 @@ import java.util.function.Supplier;
  * 原生文件查看器/编辑器网关客户端（零 View / WebView 依赖）：
  * - 保留路径末尾空格（绝不对 path 调用 trim）
  * - 二进制安全读取 /api/file（16 MiB + 1B 检测 TOO_LARGE、捕获 X-Mtime 与 Content-Type）
- * - 写操作 /api/file/save 与 /api/app/apk_install 绝不自动重试，解析 409 gone/changed 冲突
+ * - 写操作 /api/file/save 绝不自动重试，解析 409 gone/changed 冲突
  */
 public final class WorkspaceViewerClient {
     private static final byte[] EMPTY_BYTES = new byte[0];
     private static final int ERROR_CAP_BYTES = 64 * 1024;
     private static final int READ_BUF_BYTES = 16 * 1024;
     private static final int STAT_TIMEOUT_MS = 10_000, RAW_TIMEOUT_MS = 30_000;
-    private static final int SAVE_TIMEOUT_MS = 20_000, DIFF_TIMEOUT_MS = 15_000, APK_TIMEOUT_MS = 125_000;
+    private static final int SAVE_TIMEOUT_MS = 20_000, DIFF_TIMEOUT_MS = 15_000;
     private static final String SAVE_CT = "text/plain; charset=utf-8";
 
     public record StatResult(
@@ -111,16 +110,6 @@ public final class WorkspaceViewerClient {
         if (path == null || path.isEmpty()) return "";
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, buildGitDiffUrl(path), DIFF_TIMEOUT_MS);
         return parseGitDiffBody(res.statusCode(), res.body());
-    }
-
-    /** 触发原生 APK 安装确认流：POST /api/app/apk_install { path }（写请求绝不自动重试）。 */
-    public static SimpleResult installApk(Context ctx, String path) {
-        if (path == null || path.isEmpty()) return new SimpleResult(false, "path required", 0);
-        Map<String, Object> body = new LinkedHashMap<>(2);
-        body.put("path", path);
-        DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(
-            ctx, "/api/app/apk_install", body, APK_TIMEOUT_MS);
-        return parseSimpleBody(res.statusCode(), res.body(), res.error());
     }
 
     // ── 纯 JVM 可测路径构造与响应解析 ──

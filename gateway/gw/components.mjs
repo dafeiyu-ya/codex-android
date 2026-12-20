@@ -1736,7 +1736,7 @@ async function compPurgeData(id) {
 // ── gh 登录卡：设备码流程（显示一次性码 → 用户在浏览器里授权 → gh 自己轮询到完成）──
 // 令牌只由 gh 自己存（~/.config/gh/hosts.yml）：网关不读那个文件、不转发、不记 gh 的输出，
 // 对外只给账号名与状态。登录成功后跑 gh auth setup-git，git 走 https 推送就能用
-const GH = { job: null };
+const GH = { job: null, changing:false };
 // cccodroid：gh 组件装在 $PREFIX/bin；开发端没有组件这一层，用终端 PATH 里的 gh（devbin/gh）
 function ghBin() {
   if (PREFIX) return devkitProgram("gh");
@@ -1753,15 +1753,24 @@ function ghKill(job) {
   if (!job.child) return;
   try { process.kill(-job.child.pid, "SIGKILL"); } catch { try { job.child.kill("SIGKILL"); } catch {} }
 }
-async function ghStatus() {
-  const bin = ghBin();
-  if (!bin || !fs.existsSync(bin)) return { installed: false };
-  // 没登录时也是退出码 0、输出 {"hosts":{}}；令牌失效的账号 state 不是 success
-  const r = await ghExec(["auth", "status", "--json", "hosts", "-h", "github.com"]);
-  let accounts = [];
-  try { accounts = (JSON.parse(r.out).hosts["github.com"] || []).map((a) => ({ login: String(a.login || ""), active: !!a.active, ok: a.state === "success" })); } catch {}
-  const j = GH.job;
-  return { installed: true, accounts, job: j ? { state: j.state, code: j.code, url: j.url, error: j.error, git: j.git } : null };
+function ghJobView(){
+  const j=GH.job;if(!j)return null;
+  return {state:j.state,code:j.state==='waiting'?j.code:'',url:j.state==='waiting'?j.url:'',error:j.error,git:j.git};
+}
+export function parseGhAccounts(out){
+  let hosts;try{hosts=JSON.parse(out).hosts}catch{return null}
+  if(!hosts||typeof hosts!=='object'||Array.isArray(hosts))return null;
+  const rows=hosts['github.com']??[];if(!Array.isArray(rows))return null;
+  return rows.filter(a=>a&&typeof a.login==='string'&&GH_USER.test(a.login)).map(a=>({login:a.login,active:a.active===true,ok:a.state==='success'}));
+}
+async function ghStatus(){
+  const bin=ghBin();if(!bin||!fs.existsSync(bin))return {installed:false};
+  // Device login must not wait behind another network check on every poll.
+  if(['starting','waiting','setup'].includes(GH.job?.state))return {installed:true,accounts:[],job:ghJobView()};
+  const r=await ghExec(['auth','status','--json','hosts','-h','github.com'],15000);
+  const accounts=parseGhAccounts(r.out);
+  const error=accounts===null||r.code!==0&&!accounts.length?'无法确认 GitHub 登录状态，请检查网络及 GitHub CLI':'';
+  return {installed:true,accounts:accounts||[],job:ghJobView(),error};
 }
 export function parseGhDeviceOutput(raw) {
   const clean = String(raw || "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
@@ -1789,13 +1798,14 @@ export function ghLoginEnv(base = termEnv()) {
 function ghLogin() {
   const bin = ghBin();
   if (!bin || !fs.existsSync(bin)) return { ok: false, message: tz("gh 没装") };
-  if (GH.job && ["starting", "waiting"].includes(GH.job.state)) return { ok: true };
+  if (GH.job && ["starting", "waiting", "setup"].includes(GH.job.state)) return { ok: true };
   // 没有终端时 gh 不等回车、不开浏览器，只把一次性码和网址打到 stderr；-s workflow 让推 .github/workflows 也行
   const child = spawn(bin, ["auth", "login", "--web", "-h", "github.com", "-p", "https", "-s", "workflow"],
     { env: ghLoginEnv(), stdio: ["ignore", "pipe", "pipe"], detached: true });
   const job = (GH.job = { state: "starting", code: "", url: "", error: "", git: null, child });
   let buf = "";
   const onData = (d) => {
+    if(GH.job!==job||!['starting','waiting'].includes(job.state))return;
     buf = (buf + d).slice(-4000);
     const parsed = parseGhDeviceOutput(buf);
     if (parsed.code && !job.code) { job.code = parsed.code; job.state = "waiting"; }
@@ -1805,9 +1815,9 @@ function ghLogin() {
   child.stdout.on("data", onData);
   child.stderr.on("data", onData);
   // 设备码 15 分钟过期，过了还没授权就收掉
-  const timer = setTimeout(() => { if (job.child) { job.state = "error"; job.error = "timeout"; ghKill(job); } }, 16 * 60000);
+  const timer = setTimeout(() => { if (job.child) { job.state = "error";job.code=job.url=buf="";job.error = "timeout"; ghKill(job); } }, 16 * 60000);
   timer.unref?.();
-  child.on("error", (e) => { clearTimeout(timer); job.child = null; job.state = "error"; job.error = e.message; });
+  child.on("error", (e) => { clearTimeout(timer); job.child = null; job.state = "error";job.code=job.url=buf="";job.error = "GitHub CLI 启动失败"; });
   child.on("close", async (code) => {
     clearTimeout(timer);
     job.child = null;
@@ -1815,13 +1825,12 @@ function ghLogin() {
     job.code='';job.url='';
     if (job.state === "cancelled" || job.error === "timeout") return;
     if (code !== 0) {
-      // 只取最后一行报错给界面（剪贴板那两行提示是 gh 自己复制失败，不算错）
-      const last = buf.split("\n").map((l) => l.trim()).filter((l) => l && !/clipboard|xsel|one-time code|Open this URL/i.test(l)).pop();
-      job.state = "error"; job.error = (last || tz("gh 退出码 {code}", { code })).slice(0, 300);
+      job.state='error';job.error=/timeout|timed out/i.test(buf)?'GitHub 登录连接超时':'GitHub 登录未完成，请检查网络和授权状态';buf='';
       return;
     }
+    buf='';job.state='setup';
+    const s = await ghExec(['auth','setup-git','-h','github.com']);
     if(GH.job!==job)return;
-    const s = await ghExec(["auth", "setup-git", "-h", "github.com"]);
     job.git = s.code === 0;
     job.state = "done";
     log(`[gh] 登录完成${job.git ? "，已配好 git 凭据" : "，setup-git 失败"}`);
@@ -1833,10 +1842,11 @@ async function handleGh(req, res, p) {
   if (req.method !== "POST") return sendJson(res, 405, { error: "method" });
   const body = await readJsonObj(req, res);
   if (!body) return;
+  if(GH.changing||GH.job?.state==='setup')return sendJson(res,409,{ok:false,message:'正在切换账号或配置 Git 凭据，请稍候'});
   if (p === "/api/gh/login") return sendJson(res, 200, ghLogin());
   if (p === "/api/gh/cancel") {
     const j = GH.job;
-    if (j && j.child) { j.state = "cancelled"; ghKill(j); }
+    if (j && j.child) { j.state = "cancelled";j.code=j.url=""; ghKill(j); }
     GH.job = null;
     return sendJson(res, 200, { ok: true });
   }
@@ -1844,13 +1854,17 @@ async function handleGh(req, res, p) {
   if (!GH_USER.test(user)) return sendJson(res, 400, { ok: false, message: "bad user" });
   const args = { "/api/gh/logout": ["auth", "logout", "-h", "github.com", "-u", user], "/api/gh/switch": ["auth", "switch", "-h", "github.com", "-u", user] }[p];
   if (!args) return sendJson(res, 404, { error: "not found" });
-  if (GH.job && GH.job.state !== "starting" && GH.job.state !== "waiting") GH.job = null;
-  const r = await ghExec(args);
-  if(r.code===0&&p==='/api/gh/switch'){
-    const setup=await ghExec(['auth','setup-git','-h','github.com']);
-    if(setup.code!==0)return sendJson(res,200,{ok:false,message:'已切换 GitHub 账号，但 Git 凭据配置未完成，请检查 Git 模块'});
-  }
-  return sendJson(res, 200, r.code === 0 ? { ok: true } : { ok: false, message: (r.err.trim().split("\n").pop() || "").slice(0, 300) });
+  if(GH.job?.child)return sendJson(res,409,{ok:false,message:'请先完成或取消当前登录'});
+  GH.job=null;GH.changing=true;
+  try{
+    const r=await ghExec(args,12000);
+    if(r.code!==0)return sendJson(res,200,{ok:false,message:'GitHub 账号操作未完成，请刷新账号状态'});
+    if(p==='/api/gh/switch'){
+      const setup=await ghExec(['auth','setup-git','-h','github.com'],10000);
+      if(setup.code!==0)return sendJson(res,200,{ok:false,message:'已切换 GitHub 账号，但 Git 凭据配置未完成，请检查 Git 模块'});
+    }
+    return sendJson(res,200,{ok:true});
+  }finally{GH.changing=false}
 }
 
 // ── 组件的路由 ──────────────────────────────────────────────────────

@@ -37,9 +37,11 @@ public final class TerminalGatewayClient {
 
     public static final class Failure extends IOException {
         public final int status;
-        Failure(int status) {
+        public final String detail;
+        Failure(int status) {this(status,"");}
+        Failure(int status,String detail) {
             super("Terminal gateway status " + status);
-            this.status = status;
+            this.status = status;this.detail=detail;
         }
     }
 
@@ -205,7 +207,26 @@ public final class TerminalGatewayClient {
 
     private static void requireSuccess(HttpURLConnection connection) throws IOException {
         int status = connection.getResponseCode();
-        if (status != 200) throw new Failure(status);
+        if(status!=200){
+            String detail="";
+            if(status==400||status==409){
+                try(InputStream in=connection.getErrorStream()){
+                    if(in!=null){
+                        byte[] b=new byte[2048];int n=0;
+                        while(n<b.length){int count=in.read(b,n,b.length-n);if(count<=0)break;n+=count;}
+                        var m=MiniJson.asObj(MiniJson.parse(new String(b,0,n,StandardCharsets.UTF_8)));
+                        String hint=MiniJson.str(m,"error","");
+                        detail=switch(hint){
+                            case "no pty helper (ptyhost / python3)"->"终端组件未就绪";
+                            case "too many terminals (8)"->"打开的终端已达上限";
+                            case "终端工作目录不可用","请选择工作区内的目录","Bash 组件或加载入口不可用，请在扩展中检查","请在 Codex 账号面板登录"->hint;
+                            default->"";
+                        };
+                    }
+                }catch(IOException|RuntimeException ignored){}
+            }
+            throw new Failure(status,detail);
+        }
     }
 
     private static boolean staleCredentials(int status) { return status == 401 || status == 403; }

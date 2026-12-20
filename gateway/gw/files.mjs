@@ -169,7 +169,7 @@ export function fileRoots() {
   const add = (x) => {
     if (!x || seen.has(x)) return;
     seen.add(x);
-    try { if (fs.statSync(x).isDirectory()) out.push(x); } catch {}
+    try { if (fs.statSync(x).isDirectory()&&!pathBlocked(x)) out.push(realpathNative(x)); } catch {}
   };
   add(UPLOAD_DIR);
   add(CFG.workspace);
@@ -198,10 +198,73 @@ function uploadCleanParts() {
 
 // 共享存储授权被撤回时 realpath / stat 报 EACCES：要按 403 说清楚，别让界面以为文件没了（195-C.7 / FIND-029）
 const deniedCode = (e) => /EACCES|EPERM/.test(String((e && e.code) || e || ""));
-const deniedMsg = () => tz("没有读取这个位置的权限（共享存储需要在系统设置里允许「所有文件访问」）");
+const deniedMsg = () => tz("无法读取此位置，请从工作区选择文件或通过系统文件选择器导入");
 
 // ── 路由：/api/file /api/file/stat /api/file/save /api/file/new /api/file/rename /api/file/delete /api/upload /api/screenshot /api/files ──
+// Workspace file manager only. No recursive traversal, implicit overwrites or symlink following.
+function transferPaths(from,dir){
+  if(typeof from!=='string'||typeof dir!=='string'||!path.isAbsolute(from)||!path.isAbsolute(dir)||
+      path.normalize(from)!==from||path.normalize(dir)!==dir||pathBlocked(dir))throw Error('目标目录不可用');
+  const src=safeFilePath(from),dst=safeWritePath(path.join(dir,path.basename(from)));
+  if(src.error||src.file!==from||!fs.lstatSync(from).isFile())throw Error('只能操作工作区中的普通文件');
+  if(dst.error||!dst.fresh||path.dirname(dst.file)!==dir)throw Error('目标已存在或不可写，未覆盖');
+  return {src,to:dst.file};
+}
+function sameTransferFile(file,st){
+  try{const now=fs.lstatSync(file);return now.isFile()&&st.dev===now.dev&&st.ino===now.ino&&now.nlink===1;}
+  catch{return false;}
+}
+async function transferOne({src,to},move){
+  const c=fs.constants;
+  let out,opened,input,done=false;
+  try{
+    if(!sameTransferFile(src.file,src)||pathBlocked(src.file)||pathBlocked(path.dirname(to)))throw Error('changed');
+    input=fs.openSync(src.file,c.O_RDONLY|c.O_NOFOLLOW|c.O_NONBLOCK);
+    const f=fs.fstatSync(input);
+    if(!f.isFile()||f.dev!==src.dev||f.ino!==src.ino||f.size!==src.size||f.mtimeMs!==src.mtime)throw Error('changed');
+    out=fs.openSync(to,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);
+    opened=fs.fstatSync(out);
+    if(realpathNative(to)!==to||!sameTransferFile(to,opened))throw Error('changed');
+    if(move){
+      // The reservation belongs to this request. A failed rename never deletes the source.
+      fs.renameSync(src.file,to);
+    }else{
+      const buf=Buffer.allocUnsafe(128*1024);
+      for(let n=0;n<f.size;){
+        const got=fs.readSync(input,buf,0,Math.min(buf.length,f.size-n),n);
+        if(!got)throw Error('short read');
+        fs.writeFileSync(out,buf.subarray(0,got));n+=got;
+        if(n%(2*1024*1024)===0)await new Promise(resolve=>setImmediate(resolve));
+      }
+      const after=fs.fstatSync(input);
+      if(after.size!==f.size||after.mtimeMs!==f.mtimeMs||after.ctimeMs!==f.ctimeMs||!sameTransferFile(src.file,src)||
+         !sameTransferFile(to,opened)||realpathNative(to)!==to)throw Error('changed');
+      fs.fchmodSync(out,f.mode&0o777);fs.fsyncSync(out);
+    }
+    done=true;
+  }finally{
+    if(input!=null)try{fs.closeSync(input)}catch{}
+    if(out!=null)try{fs.closeSync(out)}catch{}
+    if(!done&&opened&&sameTransferFile(to,opened))try{fs.unlinkSync(to)}catch{}
+  }
+}
+async function transferFiles(req,res){
+  const b=await readJsonObj(req,res,512*1024);if(!b)return;
+  const files=b.files;
+  if(!Array.isArray(files)||!files.length||files.length>1000||typeof b.move!=='boolean'||new Set(files).size!==files.length)
+    return sendJson(res,400,{error:'文件选择无效'});
+  let work;
+  try{work=files.map(file=>transferPaths(file,b.dir))}
+  catch(e){return sendJson(res,409,{error:'transfer_check',message:e.code?'文件或目录不可用':e.message})}
+  if(new Set(work.map(x=>x.to)).size!==files.length)return sendJson(res,409,{error:'exists',message:'所选文件包含重名项'});
+  let completed=0;
+  try{for(const entry of work){if(res.destroyed)break;await transferOne(entry,b.move);completed++;}}
+  catch{return sendJson(res,409,{error:'transfer_failed',completed,message:`已完成 ${completed}/${files.length} 项，文件发生变化或存储不可用，已停止`})}
+  if(!res.destroyed)return sendJson(res,200,{ok:true,completed});
+}
+
 export async function routeFiles(req, res, u, p) {
+  if(req.method==='POST'&&p==='/api/file/transfer')return transferFiles(req,res);
   // ── 取文件内容（消息里的图片、文件预览、下载都走这里）──
   if (req.method === "GET" && p === "/api/file") {
     const r = safeFilePath(u.searchParams.get("path"), { allowBrainRead: true, allowExportRead: true });
@@ -224,7 +287,7 @@ export async function routeFiles(req, res, u, p) {
       // MIG-33：核完路径到打开之间文件被换成另一个 inode（重命名替换）时，fstat 的身份
       // 与核查时的 stat 对不上——不读换进来的内容，让客户端重试。
       if (fst.dev !== r.dev || fst.ino !== r.ino) { fs.closeSync(fd); return sendJson(res, 404, { error: "not found" }); }
-      if (r.readonly && fst.nlink > 1) { fs.closeSync(fd); return sendJson(res, 403, { error: "forbidden" }); }
+      if (fst.nlink > 1) { fs.closeSync(fd); return sendJson(res, 403, { error: "forbidden" }); }
       size = fst.size;
     }
     catch (e) { try { fs.closeSync(fd); } catch {} return sendJson(res, 500, { error: e.message }); }
@@ -296,7 +359,9 @@ export async function routeFiles(req, res, u, p) {
     }
     // 收请求体期间路径可能被换成软链（指向令牌、厂商配置）：重核一遍，结果得和开头一致；写时不跟软链（审查 v0.5.4 B-L1）
     const r2 = safeWritePath(u.searchParams.get("path"));
-    if (r2.error || r2.file !== r.file) return sendJson(res, 409, { error: "path changed" });
+    if (r2.error || r2.file !== r.file || r2.fresh!==r.fresh ||
+        (!r.fresh&&(r.dev!==r2.dev||r.ino!==r2.ino||r.mtime!==r2.mtime||r.size!==r2.size)))
+      return sendJson(res, 409, { error: "changed on disk", message:"保存期间文件已改变，请重新打开核对" });
     try { writeNoFollow(r.file, buf); } catch (e) { return sendJson(res, e.code === "ELOOP" ? 403 : 500, { error: e.code === "ELOOP" ? "forbidden" : e.message }); }
     const st = fs.statSync(r.file);
     log(`[file] 保存 ${r.file} ${buf.length}B`);
@@ -439,9 +504,9 @@ export async function routeFiles(req, res, u, p) {
     const showHidden = u.searchParams.get("hidden") === "1";
     const out = { path: dir, parent: path.dirname(dir), entries: [], roots: fileRoots(), truncated: false };
     try {
-      const real = fs.realpathSync(dir);
+      const real = realpathNative(dir);
       out.path = real;
-      out.parent = real === fs.realpathSync(CFG.workspace) ? "" : path.dirname(real);
+      out.parent = real === fs.realpathSync(CFG.workspace) ? real : path.dirname(real);
       // 列目录也过同一套政策：之前只有读文件把关，列目录能看见 home 下全部文件名（审查 10-30 v0.5.12 低1）
       if (pathBlocked(real)) return sendJson(res, 403, { ...out, error: "forbidden" });
       const items = fs.readdirSync(real, { withFileTypes: true });
@@ -474,7 +539,7 @@ export async function routeFiles(req, res, u, p) {
     } catch (e) {
       // 没给「所有文件访问」时 /sdcard 的 readdir/realpath 报 EACCES：换成能照着做的提示（195-C.7）
       out.error = /EACCES|EPERM/.test(String(e.code || "")) || /EACCES|EPERM/.test(String(e.message || ""))
-        ? tz("没有访问这个目录的权限（共享存储需要在系统设置里允许「所有文件访问」）")
+        ? tz("无法访问该目录，请使用工作区中的路径")
         : e.message;
     }
     return sendJson(res, 200, out);

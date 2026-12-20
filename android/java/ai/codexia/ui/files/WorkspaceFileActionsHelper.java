@@ -22,6 +22,7 @@ final class WorkspaceFileActionsHelper {
         void openFolder(String path);
         void rename(String path, String currentName);
         void delete(String path, boolean dir);
+        void transfer(String path,boolean move);
         void trackDialog(AlertDialog dlg);
     }
 
@@ -80,6 +81,8 @@ final class WorkspaceFileActionsHelper {
         if (dir) {
             addItem(labels, runs, NativeTheme.t("在此打开终端"), () -> host.openTerminal(path));
         } else {
+            addItem(labels,runs,NativeTheme.t("复制到…"),()->ops.transfer(path,false));
+            addItem(labels,runs,NativeTheme.t("移动到…"),()->ops.transfer(path,true));
             addItem(labels, runs, NativeTheme.t("保存到…"), () -> host.saveAsFile(path, mime));
             addItem(labels, runs, NativeTheme.t("分享"), () -> host.shareFile(path, mime));
         }

@@ -1,0 +1,4 @@
+{
+ "valid":["https://example.org/a/repo.git","https://example.org:9443/group/repo","http://127.0.0.1:8080/mirror.git","git@example.org:team/project.git","git@internal-alias:a/b","ssh://git@example.org:2222/project.git","ssh://example.org/org/repo.git","ssh://git@[::1]:22/demo","https://example.org/中文/项目"],
+ "invalid":["", "file:///tmp/local","ext::helper", "--upload-pack=bad", "git@host", "git@host:../bad", "git@bad host:repo", "git@-host:repo", "ssh://git:pass@example.org/repo", "http://name@example.org/repo.git", "https://example.org:65536/org/repo", "https://example.org/", "https://example.org/repo?secret=demo", "https://example.org/repo#fragment", "https://example.org/repo%0dline", "git@example.org:repo;other", "git@example.org:repo\nother", "ssh://host/-bad"]
+}

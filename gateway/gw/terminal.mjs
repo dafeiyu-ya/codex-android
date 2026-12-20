@@ -1,3 +1,4 @@
+import {gitIncludeEnv} from './git-projects.mjs';
 import {pathBlocked} from './files.mjs';
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { CFG, HERE, LAST_LANG, PATHS, PREFIX, log, tz } from "./config.mjs";
-import { NEXT, readBody, readJsonObj, sendJson } from "./http.mjs";
+import { NEXT, readBodyBuf, readJsonObj, sendJson } from "./http.mjs";
 
 // ── 应用内终端 ────────────────────────────────────────────────────────
 // node 没有 pty：cccodroid 自带原生小程序 ptyhost（APK 原生库目录里的 libccptyhost.so，经 CCAPP_PTYHOST 交来；源码 android/native/ptyhost.c）；
@@ -160,7 +161,7 @@ export function termEnv(){
     return {HOME:home,TERM:'xterm-256color',LANG:'C.UTF-8',PATH:'/usr/bin:/bin',SHELL:'/bin/sh',GIT_CONFIG_NOSYSTEM:'1'};
   }
   const bin=ensureLoaderBin();
-  const env={...process.env,HOME:CFG.home,PREFIX,TERM:'xterm-256color',COLORTERM:'truecolor',LANG:'C.UTF-8',
+  const env={...process.env,...gitIncludeEnv(),HOME:CFG.home,PREFIX,TERM:'xterm-256color',COLORTERM:'truecolor',LANG:'C.UTF-8',
     PATH:[bin,path.join(HERE,'pre'),`${PREFIX}/bin`,path.join(CFG.home,'.hachimia/bin'),path.join(CFG.home,'.cccodroid/bin'),path.join(HERE,'bin'),'/system/bin','/system/xbin'].filter(Boolean).join(':'),
     SHELL:bin?path.join(bin,'bash'):`${PREFIX}/bin/bash`,LD_PRELOAD:process.env.CCAPP_BIONIC_PRELOAD,
     TERMINFO_DIRS:`${PREFIX}/share/terminfo`,CCAPP_TERMINAL:'1',
@@ -170,7 +171,12 @@ export function termEnv(){
   return env;
 }
 export function killTree(child){ if(child?.pid>0&&child.exitCode===null){try{process.kill(-child.pid,'SIGTERM');}catch{child.kill('SIGTERM');}} }
-export function stopTerms(){for(const t of TERMS.values())termKill(t);}
+export function stopTerms(){
+  const pending=TERMS.size>0||closingTerms>0;
+  for(const t of TERMS.values())termKill(t);
+  return pending;
+}
+let closingTerms=0;
 export function ensureShell(){return process.env.POCKET_NATIVE?`${PREFIX}/bin/bash`:(process.env.POCKET_FIXTURE==='1'?'/bin/sh':'/system/bin/sh');}
 
 function termInfo(t) {
@@ -192,9 +198,10 @@ export function resolveTermCwd(want) {
 const exitCodeOf = (code, sig) => code ?? (sig ? 128 + (os.constants.signals[sig] || 0) : null);
 
 function termNew({ cols, rows, login, cwd: want } = {}) {
-  for (const [id, t] of TERMS) if (!t.alive) TERMS.delete(id);   // 已退出的不占名额
   // 满了先清掉已退出的（留着只是给用户看最后的输出）
-  if (TERMS.size >= TERM_MAX) for (const [k, x] of TERMS) if (!x.alive && TERMS.size >= TERM_MAX) TERMS.delete(k);
+  if (TERMS.size >= TERM_MAX) for (const x of TERMS.values()) {
+    if(!x.alive){termKill(x);break;}
+  }
   if (TERMS.size >= TERM_MAX) return { error: `too many terminals (${TERM_MAX})` };
   if(login)return {error:'请在 Codex 账号面板登录'};
   const pc = ptyCommand();
@@ -205,7 +212,8 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
   if(!shell)return {error:"Bash 组件或加载入口不可用，请在扩展中检查"};
   // want：从项目页「在终端打开」带来的目录；不是目录就退到工作区（工作区也不可用再退 home），落哪儿会说一声
   const { cwd, note: cwdNote } = resolveTermCwd(want);
-  if(pathBlocked(fs.realpathSync(cwd)))return {error:'请选择工作区内的目录'};
+  try{if(pathBlocked(fs.realpathSync.native(cwd)))return {error:'请选择工作区内的目录'};}
+  catch{return {error:'终端工作目录不可用'}}
   const env = termEnv();
   const seq = nextTermSeq();
   const id = seq.toString(36) + crypto.randomBytes(8).toString("hex");   // 别靠 Math.random 那 20 来位（审查 低20）
@@ -223,7 +231,11 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
   const out = (s) => {
     if (!s) return;
     t.buf += s; t.total += s.length;
-    if (t.buf.length > TERM_RING) t.buf = t.buf.slice(t.buf.length - TERM_RING);
+    if (t.buf.length > TERM_RING) {
+      let start=t.buf.length-TERM_RING;
+      if((t.buf.charCodeAt(start)&0xfc00)===0xdc00)start++; // never split a surrogate pair
+      t.buf=t.buf.slice(start);
+    }
     for (const r of t.subs) sseSend(r, "o", s, t);
   };
   child.stdout.on("data", (d) => out(t.dec.write(d)));
@@ -257,7 +269,7 @@ function sseSend(res, ev, data, t) {
   try {
     if (res.writableLength > SSE_MAX) { if (t) t.subs.delete(res); res.destroy(); return; }
     res.write(Buffer.from(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
-  } catch {}
+  } catch {if(t)t.subs.delete(res);res.destroy();}
 }
 
 /** 这个终端名下还活着的进程（含自己 setsid 跑掉的）：按环境里的 CCAPP_TERM_ID 找。
@@ -276,15 +288,25 @@ function killTermProcs(id) {
   return pids.length;
 }
 function termKill(t) {
-  if (!t) return;
+  if (!t || TERMS.get(t.id)!==t) return;
+  closingTerms++;
   if (t.alive) { try { t.child.stdin.end(); } catch {} setTimeout(() => { if (t.alive) killTree(t.child); }, 1500); }
   TERMS.delete(t.id);
   for (const r of t.subs) { try { r.end(); } catch {} }
   t.subs.clear();
   // ptyhost 退出后，躲在 setsid 里的子孙还在：等它收完再扫一遍（关闭是用户明确要结束这个终端）
-  setTimeout(() => { const n = killTermProcs(t.id); if (n) log(`[term] ${t.id} 关闭时结束了 ${n} 个后代进程`); }, 1600).unref?.();
+  setTimeout(() => { closingTerms--;const n = killTermProcs(t.id); if (n) log(`[term] ${t.id} 关闭时结束了 ${n} 个后代进程`); }, 1600).unref?.();
 }
 
+// Completion means the PTY helper's pipe accepted the input, not that a shell command succeeded.
+function pipeWrite(pipe,data){
+  if(!pipe?.writable||pipe.destroyed||pipe.writableLength>256*1024)return Promise.resolve(false);
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>resolve(false),4000);
+    try{pipe.write(data,err=>{clearTimeout(timer);resolve(!err);});}
+    catch{clearTimeout(timer);resolve(false);}
+  });
+}
 async function handleTerm(req, res, p) {
   if (req.method === "GET" && p === "/api/term/list") {
     return sendJson(res, 200, { terms: [...TERMS.values()].map(termInfo), available: !!ptyCommand() });
@@ -312,24 +334,31 @@ async function handleTerm(req, res, p) {
     sseSend(res, "replay", { data: t.buf, total: t.total });
     if (!t.alive) { sseSend(res, "exit", { code: t.code }); return res.end(); }
     t.subs.add(res);
-    const ka = setInterval(() => { try { res.write(": k\n\n"); } catch {} }, 25000);
-    req.on("close", () => { clearInterval(ka); t.subs.delete(res); });
+    const ka=setInterval(()=>{
+      if(res.destroyed||res.writableEnded||res.writableLength>SSE_MAX){res.destroy();detach();return;}
+      try{res.write(": k\n\n");}catch{detach();}
+    },25000);
+    const detach=()=>{clearInterval(ka);t.subs.delete(res);};
+    res.once('close',detach);res.once('finish',detach);
     return;
   }
   if (req.method !== "POST") return sendJson(res, 405, { error: "method" });
   if (op === "in") {
-    const body = await readBody(req);
+    const body=await readBodyBuf(req,64*1024);
     // 进程已经退出：以前照样回 200，输入被静默吞掉（195-H.5）。现在明确告诉界面
     if (!t.alive) return sendJson(res, 409, { error: "exited", message: tz("终端进程已经退出，输入没有送出去") });
-    try { t.child.stdin.write(body); } catch {}
-    return sendJson(res, 200, { ok: true });
+    if(TERMS.get(t.id)!==t||!t.child.stdin.writable)return sendJson(res,409,{error:'exited'});
+    if(!await pipeWrite(t.child.stdin,body))return sendJson(res,503,{error:'input_unconfirmed'});
+    return sendJson(res,200,{ok:true});
   }
   const b = await readJsonObj(req, res);
   if (!b) return;
   if (op === "resize") {
-    t.cols = Math.max(20, Math.min(500, b.cols | 0 || t.cols));
-    t.rows = Math.max(5, Math.min(300, b.rows | 0 || t.rows));
-    if (t.alive) try { t.child.stdio[3].write(`${t.rows} ${t.cols}\n`); } catch {}
+    if(!t.alive||TERMS.get(t.id)!==t)return sendJson(res,409,{error:'exited'});
+    const cols=Math.max(20,Math.min(500,b.cols|0||t.cols));
+    const rows=Math.max(5,Math.min(300,b.rows|0||t.rows));
+    if(!await pipeWrite(t.child.stdio[3],`${rows} ${cols}\n`))return sendJson(res,503,{error:'resize_unconfirmed'});
+    t.cols=cols;t.rows=rows;
     return sendJson(res, 200, { ok: true });
   }
   if (op === "rename") {
@@ -337,6 +366,7 @@ async function handleTerm(req, res, p) {
     return sendJson(res, 200, { ok: true });
   }
   if (op === "kill") { termKill(t); return sendJson(res, 200, { ok: true }); }
+  return sendJson(res,405,{error:"method"});
 }
 
 // ── 路由：/api/term/ ──
