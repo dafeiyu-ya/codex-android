@@ -1,3 +1,4 @@
+import {apiId,defaults} from './model-providers.mjs';
 import {beginMcp,noteMcp,resetMcp} from './mcp-state.mjs';
 import {bindTools} from './thread-tools.mjs';
 import {checkedAttachments} from './turn-input.mjs';
@@ -25,6 +26,7 @@ import { pathBlocked, safeFilePath } from './files.mjs';
 const redact=v=>v.replace(/(Bearer\s+|(?:token|password|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/gi,'$1[隐藏]').replace(/sk-[A-Za-z0-9_-]{16,}/g,'[隐藏]');
 const exclusive=m=>m==='fullAccess'||m==='insane';
 const queuedMode=q=>q.reviewOnly?'review':q.planOnly||SETTINGS.safeMode?'plan':currentMode(getSession(q.sessionId));
+let providerLock='';
 const pending=[], idem=new Map(), follows=new Map(), steering=new Map();
 function steer(r,text,key){
   const ticket=crypto.randomUUID();
@@ -54,7 +56,7 @@ export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
   const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms,permMode,bgList})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode,bgList:bgList||[]}));
   return {run:runs[0]||null,runs,maxParallel:parallelLimit(),queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
-    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
+    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:identity.provider||'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
 function emit(r,event){
@@ -93,7 +95,7 @@ function begin(){
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
     command({op:'turn',reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
-      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||'',effort:s.effort||''});
+      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||defaults(identity,SETTINGS).model||'',effort:s.effort||(!s.model?defaults(identity,SETTINGS).effort:'')});
   }
 }
 function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
@@ -134,6 +136,12 @@ function end(r,m){
   state();publish({type:'sessions_changed',op:'update',ids:[r.sessionId]});begin();
 }
 export function onHost(m){
+  if(m.op==='providerLock'){
+    const granted=!!m.ticket&&!providerLock&&!queueBusy();
+    if(granted)providerLock=m.ticket;
+    command({op:'providerLock',ticket:m.ticket,ok:granted});return;
+  }
+  if(m.op==='providerUnlock'){if(m.ticket===providerLock)providerLock='';return;}
   if(m.op==='steered'){
     const request=steering.get(m.ticket);
     if(request)request.finish(m.ok===true&&m.id===request.run.id);
@@ -146,6 +154,8 @@ export function onHost(m){
       if(RUNS.size){ for(const r of RUNS.values())end(r,{aborted:true,disconnected:true}); }
       identity.limits=null;pending.length=0;idem.clear();follows.clear();dropAccountReplay();setScope(m.scope||'');restoreQueue(pending,idem);
     }
+    identity.provider=apiId(m.provider)?m.provider:'codex';
+    identity.providers=Array.isArray(m.providers)?m.providers:[];
     identity.documents=!!m.documents;identity.shell=!!m.shell;identity.ready=!!m.ready;identity.loggedIn=!!m.loggedIn&&!!identity.scope;
     identity.model=m.model||'';identity.models=Array.isArray(m.models)?m.models:[];
     state();publish({type:'sessions_changed',op:'refresh'});publish({type:'quota'});begin();return;
@@ -270,6 +280,7 @@ export async function routeQueue(req,res,u,p){
   if(req.method!=='POST'||!['/api/task/stop','/api/perm/answer','/api/interrupted/dismiss','/api/chat','/api/abort','/api/queue/remove','/api/queue/clear','/api/queue/promote'].includes(p))return NEXT;
   const scope=identity.scope;
   const b=await readJsonObj(req,res,1<<20); if(!b)return;
+  if(providerLock)return sendJson(res,409,{error:'正在切换模型提供商'});
   if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化'});
   if(p==='/api/interrupted/dismiss'){
     const i=interrupted.findIndex(e=>e.id===b.id);if(i>=0)interrupted.splice(i,1);
@@ -312,7 +323,7 @@ export async function routeQueue(req,res,u,p){
   }
   let text=String(b.message||'').trim();
   if(!text||text.length>12000)return sendJson(res,400,{error:'消息不能为空，且不超过 12000 个字符'});
-  if(!identity.loggedIn){command({op:'account'});return sendJson(res,409,{error:'请先登录 ChatGPT'});}
+  if(!identity.loggedIn){command({op:'account'});return sendJson(res,409,{error:apiId(identity.provider)?'接口未就绪，请检查提供商配置':'请先登录 ChatGPT 或配置接口'});}
   if(!identity.ready && !RUNS.size)return sendJson(res,409,{error:'Codex 尚未就绪'});
   if(b.idem && idem.has(b.idem))return sendJson(res,200,{...idem.get(b.idem),duplicate:true});
   if(pending.length>=30)return sendJson(res,429,{error:'队列已满'});
@@ -345,11 +356,16 @@ export async function routeQueue(req,res,u,p){
     if(!accepted)return sendJson(res,409,{error:'未获 Codex 插话确认，未自动重发'});
     return sendJson(res,200,{id:active.id,sessionId:sid,started:true,injected:true});
   }
+  if(b.pin?.provider&&b.pin.provider!==(identity.provider||'codex'))return sendJson(res,409,{error:'接口已变化，请重新选择模型'});
+  if(s?.model&&apiId(identity.provider)&&!identity.models.some(m=>m.id===s.model))return sendJson(res,409,{error:'接口不再包含旧型号，请重新选型'});
   if(!s){
+    const fallback=defaults(identity,SETTINGS);
+    if(b.pin?.model&&!identity.models.some(m=>m.id===b.pin.model))return sendJson(res,409,{error:'指定型号不可用，请重新选择'});
     sid=crypto.randomUUID();
-    const chosen=b.pin?.model||project?.model||SETTINGS.model||'';
+    const chosen=b.pin?.model||project?.model||fallback.model||'';
+    if(chosen&&!identity.models.some(v=>v.id===chosen)&&chosen!==identity.model)return sendJson(res,409,{error:'项目型号不在当前接口中，请修改项目设置'});
     const entry=identity.models.find(v=>v.id===(chosen||identity.model));
-    const effort=b.pin?.effort||project?.effort||SETTINGS.effort||'';
+    const effort=b.pin?.effort||project?.effort||fallback.effort||'';
     if(b.pin?.perm&&!modes.includes(b.pin.perm))return sendJson(res,400,{error:'权限模式无效'});
     s={id:sid,docMode:b.pin?.perm||'',title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:entry?chosen:'',effort:entry?.efforts?.includes(effort)?effort:''};
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});

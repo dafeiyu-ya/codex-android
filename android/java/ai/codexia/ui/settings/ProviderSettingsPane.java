@@ -42,9 +42,9 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
     private final PageShellKit.PageWrap pageWrap;
     private final PageShellKit.SectionHeader sectionHeader;
     private final PageShellKit.CardList providerHeadCard,modelCard;
-    private final FormControlsKit.SettingRow providerRow,modelRow,effortRow;
+    private final FormControlsKit.SettingRow providerRow,interfaceRow,modelRow,effortRow;
     private final PickerButton modelBtn;
-    private final TextView account;
+    private final TextView account,manage;
     private final FormControlsKit.SegmentedBar effortBar;
     private final AutoCompactSliderView acSlider;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -65,7 +65,10 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
         providerHeadCard=new PageShellKit.CardList(ctx,t);
         account=PageShellKit.StyledButton.makeButton(ctx,t,NativeTheme.t("账户"),"primary",true,()->NativeHostBridge.openCodex(ctx));
         providerRow=new FormControlsKit.SettingRow(ctx,t,"Codex CLI","ChatGPT",account);
-        providerHeadCard.addRow(providerRow);
+        manage=PageShellKit.StyledButton.makeButton(ctx,t,NativeTheme.t("管理"),"primary",true,
+            ()->ai.codexia.ProviderKeyCard.show(ctx,theme,()->{if(!destroyed&&shown)refresh();}));
+        interfaceRow=new FormControlsKit.SettingRow(ctx,t,NativeTheme.t("模型提供商"),"OpenAI · ChatGPT",manage);
+        providerHeadCard.addRow(interfaceRow);providerHeadCard.addRow(providerRow);
         body.addView(providerHeadCard,ProviderLoginCard.mlp(MP,WC,0,0,0,t.dp(12)));
         modelCard = new PageShellKit.CardList(ctx, t);
         modelBtn = new PickerButton(ctx, t, v -> openModelPicker());
@@ -82,18 +85,18 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
     public View asView(){return this;}
     public void applyTheme(NativeTheme next){
         theme=next;pageWrap.applyTheme(next);sectionHeader.applyTheme(next);
-        providerHeadCard.applyTheme(next);modelCard.applyTheme(next);providerRow.applyTheme(next);
+        providerHeadCard.applyTheme(next);modelCard.applyTheme(next);providerRow.applyTheme(next);interfaceRow.applyTheme(next);PageShellKit.StyledButton.styleButton(manage,next,"primary",true);
         modelBtn.applyTheme(next);modelRow.applyTheme(next);effortBar.applyTheme(next);effortRow.applyTheme(next);
         acSlider.applyTheme(next);PageShellKit.StyledButton.styleButton(account,next,"primary",true);
     }
     public void onLanguageChanged(){
-        sectionHeader.setTitle(NativeTheme.t("账户与型号"));
+        sectionHeader.setTitle(NativeTheme.t("接口与型号"));
         modelRow.setTitle(NativeTheme.t("默认型号"));modelRow.setDescription(NativeTheme.t("新会话使用，已有会话仍可独立选择。"));
         effortRow.setTitle(NativeTheme.t("思考强度"));effortRow.setDescription(NativeTheme.t("显示该型号支持的档位。"));
         acSlider.syncCopy();
     }
     public void onEnter(int visit,boolean login,boolean focus){
-        shown=true;scrollView.scrollTo(0,0);refresh();if(login)NativeHostBridge.openCodex(getContext());
+        shown=true;scrollView.scrollTo(0,0);refresh();if(login)ai.codexia.ProviderKeyCard.show(getContext(),theme,this::refresh);
     }
     public void onResume(int visit){shown=true;refresh();}
     public void onLeave(){shown=false;++generation;dismissPopup();}
@@ -115,14 +118,16 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
         if(destroyed)return;
         int g=++generation;
         io.execute(()->{
-            ModelsCatalog catalog=NativeActionClient.fetchModelsCatalog(getContext(),"","codex");
+            ModelsCatalog catalog=NativeActionClient.fetchModelsCatalog(getContext(),"","");
             var result=SettingsCoreClient.fetchSettings(getContext());
             post(()->{
                 if(destroyed||!shown||g!=generation)return;
                 modelsCatalog=catalog;
                 boolean signedIn=catalog!=null&&!catalog.providers().isEmpty()&&catalog.providers().get(0).usable();
-                providerRow.setDescription(signedIn?"ChatGPT · 已登录":"ChatGPT · 官方客户端授权");
-                account.setText(signedIn?NativeTheme.t("管理账户"):NativeTheme.t("登录账户"));
+                boolean api=catalog!=null&&catalog.provider().startsWith("p_");
+                interfaceRow.setDescription(catalog==null||catalog.providers().isEmpty()?"管理登录与 API 配置":catalog.providers().get(0).label());
+                providerRow.setDescription(api?(signedIn?"Responses API · 本地配置已加载":"Responses API · 未就绪"):signedIn?"ChatGPT · 已登录":"ChatGPT · 官方客户端授权");
+                account.setText(api?"诊断":signedIn?NativeTheme.t("管理账户"):NativeTheme.t("登录账户"));
                 modelBtn.setEnabled(catalog!=null&&signedIn);
                 modelBtn.setLabel(catalog==null||catalog.current().isEmpty()?NativeTheme.t("默认"):catalog.current());
                 if(catalog==null)return;
@@ -137,7 +142,7 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
     private void openModelPicker(){
         if(modelsCatalog==null)return;
         List<PickOpt> opts=new ArrayList<>();
-        opts.add(new PickOpt("",NativeTheme.t("（默认，由 Codex 决定）")));
+        opts.add(new PickOpt("",modelsCatalog.provider().startsWith("p_")?NativeTheme.t("默认")+" · "+modelsCatalog.defaultModel():NativeTheme.t("（默认，由 Codex 决定）")));
         for(ModelItem m:modelsCatalog.models())opts.add(new PickOpt(m.id(),m.id()+(!m.name().isEmpty()&&!m.name().equals(m.id())?" · "+m.name():"")));
         showPicker(modelBtn,opts,modelsCatalog.current(),m->save(Map.of("model",m,"effort","")));
     }

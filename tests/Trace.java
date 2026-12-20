@@ -8,6 +8,8 @@ import java.util.function.Predicate;
 // Compiled in a separate test classpath. No real binary, user profile, network or credentials.
 final class RuntimeFiles {
     final File cwd = new File(System.getProperty("java.io.tmpdir"));
+    final File base=cwd;
+    final java.util.Map<String,String> nativeTools=new java.util.HashMap<>();
     final String shell = "/bin/sh";
     void prepare() { /* fixture */ }
     String hostCheck() { return null; }
@@ -98,7 +100,7 @@ public final class Trace {
             String original="";
             for(int i=1;i<=3;i++){
                 String id="work-"+i;
-                s.workspaceTurn(Wire.obj("id",id,"thread",i==3?original:"","cwd",dir.getPath(),"message","relay-check:"+id),dir);
+                s.workspaceTurn(Wire.obj("scope",complete.scope,"id",id,"thread",i==3?original:"","cwd",dir.getPath(),"message","relay-check:"+id),dir);
                 until(v->v.phase==Session.Phase.SENDING); ready();
                 StringBuilder output=new StringBuilder();String bound="";int ends=0;
                 for(org.json.JSONObject ev:wire){
@@ -119,15 +121,15 @@ public final class Trace {
                 public void preview(java.util.List<WorkspaceFiles.Change> changes){previews.addAll(changes);}
             });
             java.nio.file.Files.writeString(dir.toPath().resolve("trial.txt"),"old input");
-            s.workspaceTurn(Wire.obj("id","edit","thread","","cwd",dir.getPath(),"message","document-fixture"),dir);
+            s.workspaceTurn(Wire.obj("scope",complete.scope,"id","edit","thread","","cwd",dir.getPath(),"message","document-fixture"),dir);
             until(v->v.phase==Session.Phase.SENDING);ready();
             WorkspaceFiles.Change proposal=previews.poll(3,TimeUnit.SECONDS);
             if(proposal==null || !proposal.after.equals("new input")|| !java.nio.file.Files.readString(dir.toPath().resolve("trial.txt")).equals("old input"))throw new AssertionError("workspace proposal");
-            s.workspaceTurn(Wire.obj("id","schedule","thread","","cwd",dir.getPath(),"message","relay-check:auto","scheduled",true),dir);
+            s.workspaceTurn(Wire.obj("scope",complete.scope,"id","schedule","thread","","cwd",dir.getPath(),"message","relay-check:auto","scheduled",true),dir);
             until(v->v.phase==Session.Phase.SENDING);ready();
             System.out.println("PASS: signed workspace bridge callbacks, deferred edit preview and scheduled isolation");
             if(wire.toString().contains("authUrl")||wire.toString().contains("TEST-1234"))throw new AssertionError("login leaked to gateway");
-            for(String name:new String[]{"task-A","task-B"})s.workspaceTurn(Wire.obj("id",name,"sid",name,"cwd",dir.getPath(),"message",name),dir);
+            for(String name:new String[]{"task-A","task-B"})s.workspaceTurn(Wire.obj("scope",complete.scope,"id",name,"sid",name,"cwd",dir.getPath(),"message",name),dir);
             String ticket=take(wire,"question","task-B").getString("token");
             take(wire,"plan","task-A");
             s.workspaceAnswer(Wire.obj("token",ticket,"id","task-A","answers",Wire.obj("Which language?","wrong")));

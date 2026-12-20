@@ -56,12 +56,12 @@ final class CodexAccount {
         if(state==null)return;
         view=state;
         boolean auth=state.phase==Session.Phase.AUTH,ready=state.phase==Session.Phase.READY;
-        status.setText((state.loggedIn?"ChatGPT · 已登录\n":"")+state.status+(state.loginHelp.isEmpty()?"":"\n"+state.loginHelp));
+        status.setText((state.loggedIn&&!state.api?"ChatGPT · 已登录\n":"")+state.status+(state.loginHelp.isEmpty()?"":"\n"+state.loginHelp));
         code.setVisibility(auth&&!state.code.isEmpty()?View.VISIBLE:View.GONE);code.setText(state.code);
-        login.setVisibility(ready&&!state.loggedIn?View.VISIBLE:View.GONE);device.setVisibility(login.getVisibility());
+        login.setVisibility(ready&&!state.api&&!state.loggedIn?View.VISIBLE:View.GONE);device.setVisibility(login.getVisibility());
         open.setVisibility(auth?View.VISIBLE:View.GONE);cancel.setVisibility(open.getVisibility());
-        logout.setVisibility(ready&&state.loggedIn?View.VISIBLE:View.GONE);
-        network.setVisibility(ready||state.phase==Session.Phase.FAILED?View.VISIBLE:View.GONE);
+        logout.setVisibility(ready&&!state.api&&state.loggedIn?View.VISIBLE:View.GONE);
+        network.setVisibility(!state.api&&(ready||state.phase==Session.Phase.FAILED)?View.VISIBLE:View.GONE);
         boolean dns=act.getSharedPreferences("codex",0).getBoolean("dns",false);
         network.setText(freshNetworkLogin(state,dns)?(dns?"恢复直连并重新登录":"使用系统 DNS 登录"):(dns?"网络：系统 DNS · 切换":"网络：直连 · 切换"));
         detail.setText(report());

@@ -1,3 +1,5 @@
+import {selection,defaults,scopedPatch} from './model-providers.mjs';
+import {projectById} from './projects.mjs';
 import {mcpSummary} from './codex-extensions.mjs';
 import {toolsForMode,describeBinding} from './thread-tools.mjs';
 import {hostRequest} from './native-actions.mjs';
@@ -20,8 +22,12 @@ import {SETTINGS as settings,configFile} from './settings-store.mjs';
 const touched = s=>{if(!persist(s))throw Object.assign(new Error('会话未能保存'),{status:507});publish({type:'sessions_changed',ids:[s.id],op:'update'});};
 export async function routeSessionApi(req,res,u,p){
   const get=req.method==='GET';const ok=v=>sendJson(res,200,v);
-  const model=identity.models.some(m=>m.id===settings.model)?settings.model:identity.model;
-  const provider={id:'codex',label:'Codex CLI',group:'codex',login:true,nativeModels:true,defaultModel:model,hasKey:identity.loggedIn,protocol:'codex'};
+  const {model,effort:defaultEffort}=defaults(identity,settings);
+  const {id:pid,chat,active:provider,providers}=selection(identity);
+  const publicSettings=()=>{
+    const {providerDefaults,...safe}=settings;
+    return {...safe,...defaults(identity,settings),provider:pid,permissionMode:currentMode(),maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace};
+  };
   if(get && p==='/api/sessions'){
     const sessions=listSessions();return ok({sessions:sessions.slice(0,Number(u.searchParams.get('limit'))||5000),total:sessions.length,workspace:CFG.workspace});
   }
@@ -36,21 +42,22 @@ export async function routeSessionApi(req,res,u,p){
     return ok({q,results,total:results.length});
   }
   if(get && p==='/api/trash')return ok({items:listSessions(5000,true),keepDays:0});
-  if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:(process.env.POCKET_CLI_VERSION||'0.179.0'),ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:'Codex CLI',keyMode:'login',auth:{loggedIn:identity.loggedIn},workspace:CFG.workspace,provider:'codex',model});
+  if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:(process.env.POCKET_CLI_VERSION||'0.179.0'),ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:provider.label,keyMode:chat||identity.loggedIn?provider.keyMode:'none',auth:{loggedIn:chat&&identity.loggedIn},workspace:CFG.workspace,provider:pid,model});
   if(get && p==='/api/notices')return ok({items:[]});
 
-  if(get && p==='/api/providers')return ok({active:'codex',configFound:true,providers:[provider]});
-  if(get && p==='/api/login/status')return ok({loggedIn:identity.loggedIn,authMethod:identity.loggedIn?'chatgpt':'none',loginMode:true,limits:identity.limits||undefined});
+  if(get && p==='/api/providers')return ok({active:pid,configFound:true,providers});
+  if(get && p==='/api/login/status')return ok({loggedIn:chat&&identity.loggedIn,authMethod:chat?(identity.loggedIn?'chatgpt':'none'):'apiKey',loginMode:chat,limits:chat?identity.limits||undefined:undefined});
   if(get && p==='/api/models') {
     const currentSession=getSession(u.searchParams.get('sid'));
-    const current=currentSession?.model||u.searchParams.get('model')||model;
+    const project=projectById(u.searchParams.get('projectId')||u.searchParams.get('project'));
+    const current=currentSession?.model||u.searchParams.get('model')||project?.model||model;
     const choices=identity.models.length?identity.models:model?[{id:model,name:model}]:[];
-    const effort=currentSession?.effort||u.searchParams.get('effort')||(current===model?settings.effort:'')||'';
+    const effort=currentSession?.effort||u.searchParams.get('effort')||(current===project?.model?project.effort:'')||(current===model?defaultEffort:'')||'';
     const prior=currentSession?.turns.at(-1);
     const contextWindow=(current&&currentSession?.lastWindow?.model===current?currentSession.lastWindow.tokens:0)
       ||(current&&prior?.model===current?prior.contextWindow:0)||choices.find(v=>v.id===current)?.context_window||0;
-    return ok({contextWindow,compactLine:settings.autoCompactWindow>=100000&&settings.autoCompactWindow<=1000000?settings.autoCompactWindow:0,provider:'codex',listProvider:'codex',current,defaultModel:identity.model,effort,nativeModels:true,
-      providers:[{...provider,usable:identity.loggedIn,keyMode:'login'}],models:choices,
+    return ok({contextWindow,compactLine:settings.autoCompactWindow>=100000&&settings.autoCompactWindow<=1000000?settings.autoCompactWindow:0,provider:pid,listProvider:pid,current,defaultModel:identity.model,effort,nativeModels:true,
+      providers,models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
   if(get&&p==='/api/cli/diff'){
@@ -84,7 +91,7 @@ export async function routeSessionApi(req,res,u,p){
     const deny=[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||CFG.workspace)).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:pid,model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
       rules:{allow:[],ask:tools,deny},
        slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name})),...custom]});
   }
@@ -93,7 +100,7 @@ export async function routeSessionApi(req,res,u,p){
     const result=changeMode(input,scope);if(!result.ok)return sendJson(res,400,result);pump();return ok(result);
   }
   if(get && p==='/api/app/status')return ok({items:[]});
-  if(get && p==='/api/settings')return ok({...settings,provider:'codex',model,permissionMode:currentMode(),maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace});
+  if(get && p==='/api/settings')return ok(publicSettings());
   if(req.method==='POST' && p==='/api/safe-mode'){
     const input=await readJsonObj(req,res);if(!input)return;
     const on=input.on===true;
@@ -103,12 +110,16 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/safe-mode')return ok({on:!!settings.safeMode});
   if(get && p==='/api/session-model'){
     const s=getSession(u.searchParams.get('sessionId')||u.searchParams.get('id'));
-    return ok({provider:'codex',model:s?.model||u.searchParams.get('model')||model,defaultModel:model,own:!!s?.model,effort:s?.effort||u.searchParams.get('effort')||'',cwd:s?.cwd||CFG.workspace,permissionMode:currentMode(s,u.searchParams.get('projectId'))});
+    const project=projectById(u.searchParams.get('projectId')||u.searchParams.get('project'));
+    const inherited={provider:pid,model:project?.model||model,effort:project?.effort||defaultEffort};
+    return ok({provider:pid,model:s?.model||u.searchParams.get('model')||inherited.model,defaultModel:model,inherited,own:!!s?.model,effort:s?.effort||u.searchParams.get('effort')||(!s?.model?inherited.effort:''),cwd:s?.cwd||CFG.workspace,permissionMode:currentMode(s,u.searchParams.get('projectId'))});
   }
   if(get)return NEXT;
   const match=p.match(/^\/api\/session\/([0-9a-f-]{36})(?:\/(rename|pin|misc))?$/);
   if(!match&&!['/api/settings','/api/session-model','/api/sessions/trash','/api/trash/restore'].includes(p))return NEXT;
+  const scope=identity.scope;
   const b=await readJsonObj(req,res,1<<20);if(!b)return;
+  if(scope!==identity.scope||pid!==(identity.provider||'codex'))return sendJson(res,409,{error:'账号或接口已变化'});
   if(p==='/api/settings'){
     const changes={};
     if('addDirs' in b){
@@ -139,19 +150,22 @@ export async function routeSessionApi(req,res,u,p){
     }
     for(const k of ['builtinWorkIsland','safeMode','ghProxy'])if(k in changes&&typeof changes[k]!=='boolean')return sendJson(res,400,{error:'设置值无效'});
     if('ghProxy' in changes){const dest=path.join(CFG.runtime,'.gh-proxy');if(changes.ghProxy)fs.writeFileSync(dest,'1',{mode:0o600});else fs.rmSync(dest,{force:true});}
-    if(!saveState(configFile,{...settings,...changes}))return sendJson(res,500,{error:'设置保存失败'});
-    Object.assign(settings,changes);if('safeMode' in changes||'addDirs' in changes){revoke();pump();}
+    const stored=scopedPatch(identity,settings,changes);
+    if(!saveState(configFile,{...settings,...stored}))return sendJson(res,500,{error:'设置保存失败'});
+    Object.assign(settings,stored);if('safeMode' in changes||'addDirs' in changes){revoke();pump();}
     if('maxParallel' in changes)pump();
     if('builtinWorkIsland'in changes)applyWorkIslandSetting();
-    return ok({...settings,provider:'codex',model:settings.model||identity.model,permissionMode:currentMode(),maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace,ok:true});
+    return ok({...publicSettings(),ok:true});
   }
   if(p==='/api/session-model'){
     const s=getSession(b.sessionId||b.id);if(!s)return sendJson(res,404,{error:'会话不存在'});
-    if(b.reset){s.model='';s.effort='';}
-    if(b.model && !identity.models.some(m=>m.id===b.model))return sendJson(res,400,{error:'该模型不在 Codex 列表内'});
-    if(typeof b.model==='string')s.model=b.model;
-    if(typeof b.effort==='string')s.effort=b.effort;
-    touched(s);return ok({ok:true,provider:'codex',model:s.model||model,effort:s.effort});
+    if(b.provider&&b.provider!==pid||busy(s.id))return sendJson(res,409,{error:'当前会话忙或接口已变化'});
+    const chosen=b.reset?'':b.model??s.model??'';
+    const effort=b.reset?'':b.effort??(chosen===s.model?s.effort||'':'');
+    const item=identity.models.find(m=>m.id===(chosen||model));
+    if(typeof chosen!=='string'||chosen&&!item||typeof effort!=='string'||effort&&!item?.efforts?.includes(effort))return sendJson(res,400,{error:'型号或思考强度不可用'});
+    s.model=chosen;s.effort=effort;
+    touched(s);return ok({ok:true,provider:pid,model:s.model||model,effort:s.effort});
   }
   const ids=match?[match[1]]:b.ids,done=[],failed=[],locked=[];
   if(!Array.isArray(ids))return sendJson(res,400,{error:'invalid ids'});

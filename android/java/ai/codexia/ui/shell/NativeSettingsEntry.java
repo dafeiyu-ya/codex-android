@@ -67,7 +67,7 @@ public final class NativeSettingsEntry {
             () -> router.openSettings("", false, false)));
         list.add(new Action("头像与昵称", "ic_tool_edit", false, false, "",
             () -> router.openSettings("general", false, true)));
-        list.add(new Action("Codex 账户", "ic_swap", false, false, "",
+        list.add(new Action("接口与型号", "ic_swap", false, false, "",
             () -> router.openSettings("provider", false, false)));
         list.add(new Action("用量", "ic_usage", false, false, "",
             () -> router.openCenterPage("usage", "")));

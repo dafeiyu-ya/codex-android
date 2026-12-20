@@ -47,7 +47,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
 
     private record CatSpec(String id, String labelKey, String icon) {}
     private static final List<CatSpec> CATS = List.of(
-        new CatSpec("general", "通用", "ic_set_general"), new CatSpec("provider", "账户与型号", "ic_star"), new CatSpec("codex", "Codex 行为", "ic_spark"),
+        new CatSpec("general", "通用", "ic_set_general"), new CatSpec("provider", "接口与型号", "ic_star"), new CatSpec("codex", "Codex 行为", "ic_spark"),
         new CatSpec("run", "后台与并行", "ic_set_run"), new CatSpec("storage", "存储", "ic_storage"), new CatSpec("device", "设备与权限", "ic_device"),
         new CatSpec("update", "更新", "ic_refresh"), new CatSpec("usage", "用量与耗电", "ic_gauge"), new CatSpec("trouble", "排障", "ic_wrench")
     );

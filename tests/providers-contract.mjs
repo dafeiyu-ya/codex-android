@@ -1,0 +1,53 @@
+// Route and persistence checks only. No proxy, account or model traffic.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {Readable} from 'node:stream';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-providers-'));
+const home=path.join(root,'home'),ws=path.join(home,'workspace'),dir=path.join(ws,'project');
+fs.mkdirSync(dir,{recursive:true});
+Object.assign(process.env,{CCAPP_HOME:home,CCAPP_PREFIX:'/usr',HOME:home,CCAPP_RUNTIME:root,CCAPP_WORKSPACE:ws,CCAPP_TEST:'1',POCKET_FIXTURE:'1'});
+const out=process.stdout.write;
+try{
+ const {onHost,routeQueue,QUEUE}=await import('../gateway/gw/queue.mjs');
+ const {getSession,identity,persist}=await import('../gateway/gw/runs.mjs');
+ const {routeSessionApi}=await import('../gateway/gw/session-api.mjs');
+ const {routeProjects,projectById}=await import('../gateway/gw/projects.mjs');
+ const call=async(url,body,status=200,method=body===undefined?'GET':'POST')=>{
+   const u=new URL(url,'http://localhost');let result,code;
+   const req=Readable.from([Buffer.from(JSON.stringify(body||{}))]);req.method=method;req.headers={};
+   const res={writeHead(n){code=n},end(b){result=JSON.parse(b)}};
+   const route=url.startsWith('/api/projects')?routeProjects:url==='/api/chat'?routeQueue:routeSessionApi;
+   await route(req,res,u,u.pathname);assert.equal(code,status,url+': '+result?.error);return result;
+ };
+ const id='p_'+'a'.repeat(32),other='p_'+'b'.repeat(32),models=['one','two'].map(id=>({id,name:id,efforts:['low','high'],context_window:128000}));
+ const providers=[{id,label:'Demo',usable:true,key:'not-for-ui',headers:'not-for-ui',hidden:true},{id:other,usable:true,label:'Other'}];
+ const activate=(provider,account)=>onHost({op:'identity',ready:true,loggedIn:true,scope:account.repeat(64),provider,providers,model:'one',models});
+ activate('codex','e');await call('/api/settings',{model:'two',effort:'high'});
+ const project=(await call('/api/projects',{mode:'dir',path:dir,name:'demo'})).project;
+ const projectPath='/api/projects/'+project.id;
+ await call(projectPath,{model:'two'},200,'PATCH');assert.equal(projectById(project.id).model,'two');
+ const sid='12345678-1234-1234-1234-123456789abc';assert.ok(persist({id:sid,model:'one',turns:[],cwd:dir}));
+ activate(id,'a');assert.equal(getSession(sid),undefined);assert.equal(projectById(project.id).model,'');
+ const catalog=await call('/api/models');assert.equal(catalog.current,'one');assert.equal(catalog.contextWindow,128000);
+ assert.equal(catalog.provider,id);assert.equal(catalog.providers[0].hidden,false);
+ assert.ok(!JSON.stringify(catalog).includes('not-for-ui'));assert.equal((await call('/api/login/status')).loginMode,false);
+ assert.equal((await call('/api/status')).keyMode,'key');
+ await call('/api/settings',{model:'one',effort:'low'});await call(projectPath,{model:'two'},200,'PATCH');
+ assert.equal((await call('/api/models?project='+project.id)).current,'two');
+ assert.equal((await call('/api/session-model?projectId='+project.id)).model,'two');
+ assert.ok(persist({id:sid,model:'one',turns:[],cwd:dir}));
+ await call('/api/session-model',{id:sid,provider:other,model:'two'},409);
+ await call('/api/session-model',{id:sid,model:'bad'},400);
+ await call('/api/session-model',{id:sid,provider:id,model:'two',effort:'high'});assert.equal(getSession(sid).model,'two');
+ await call('/api/chat',{message:'test',pin:{provider:'codex'}},409);
+ let last;process.stdout.write=function(text,...args){if(text.startsWith('@pocket ')){last=JSON.parse(text.slice(8));return true}return out.call(process.stdout,text,...args)};
+ QUEUE.push({});onHost({op:'providerLock',ticket:'a'});assert.equal(last.ok,false);QUEUE.pop();
+ onHost({op:'providerLock',ticket:'b'});assert.equal(last.ok,true);
+ onHost({op:'providerUnlock',ticket:'wrong'});await call('/api/chat',{message:'test'},409);
+ onHost({op:'providerUnlock',ticket:'b'});
+ activate(other,'b');assert.equal(getSession(sid),undefined);assert.equal((await call('/api/models')).effort,'');
+ activate('codex','e');assert.equal(getSession(sid).model,'one');assert.equal((await call('/api/models')).effort,'high');assert.equal(projectById(project.id).model,'two');
+ activate(id,'a');assert.equal(getSession(sid).model,'two');assert.equal((await call('/api/models')).effort,'low');
+ process.stdout.write=out;
+ console.log('PASS: isolated profiles, project defaults, session restoration, active provider, metadata whitelist, queue lock and stale selection rejection');
+}finally{process.stdout.write=out;fs.rmSync(root,{force:true,recursive:true});}

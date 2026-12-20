@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.26.0",
+    "date": "2026-12-20",
+    "title": "Native Responses providers and separate credentials",
+    "md": "- Settings → Provider & model: keep ChatGPT sign-in or add OpenAI API keys and custom Responses endpoints. Choose model IDs manually or request a catalog.\n- Switching is explicit, workspace-wide and blocked by running or queued work. Separate sessions and approvals by provider and credentials. Never replay prior messages on switch.\n- Protect credentials using Android Keystore. Catalog checks are separate from observed model and tool results. No Chat Completions translation."
+  },
+  {
     "v": "0.25.0",
     "date": "2026-12-20",
     "title": "Git, file operations and terminal replay",

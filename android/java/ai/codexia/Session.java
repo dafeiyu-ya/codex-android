@@ -29,9 +29,9 @@ final class Session implements Closeable {
     static final class View {
         final Phase phase;
         final String status, diagnostics, code, authUrl, history, model, loginHelp, scope;
-        final boolean loggedIn, shell, hostReady;
+        final boolean loggedIn, shell, hostReady, api;
         View(Session s) {
-            scope=s.accountScope;phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
+            api=s.api();scope=s.accountScope;phase = s.phase; status = s.status; code = s.code; authUrl = s.authUrl; model = s.model;
             loggedIn = s.loggedIn; shell = s.shell; hostReady = s.hostReady; loginHelp = s.loginHelp;
             diagnostics = s.diag.toString(); history = s.history.toString() + s.items.render();
         }
@@ -63,12 +63,58 @@ final class Session implements Closeable {
     void reviewFactory(ReviewFactory factory){reviewFactory=factory;}
     private SampleRead sample;
     private String accountScope="";
+    private String endpoint="",provider="codex",apiScope="",apiLabel="",defaultModel="";
+    private org.json.JSONArray available=new org.json.JSONArray();
+    private ProviderConfig.Source source;
+    private volatile String verifiedProvider="",modelEvidence="",toolEvidence="";
+    String evidence(String id){
+        if(!id.equals(verifiedProvider))return "未验证推理和工具调用";
+        return "本次连接 · 最近推理："+(modelEvidence.isEmpty()?"未验证":modelEvidence)+"\n最近成功工具："+(toolEvidence.isEmpty()?"未验证":toolEvidence);
+    }
+    void providers(ProviderConfig.Source s){source=s;}
+    private boolean api(){return !ProviderConfig.CHAT.equals(provider);}
+    private String expectedProvider(){return api()?provider:"openai";}
+    private void configure(ProcessBuilder b)throws Exception{
+        verifiedProvider="";modelEvidence="";toolEvidence="";
+        if(source==null)return;
+        JSONObject db=source.read();available=ProviderConfig.summaries(db);provider=db.getString("active");
+        if(!api())return;
+        ProviderConfig selected=new ProviderConfig(db.getJSONObject("profiles").getJSONObject(provider));
+        selected.apply(b,files.base);endpoint=selected.url;apiScope=selected.scope;apiLabel=selected.label;defaultModel=selected.model;models=selected.catalog();
+    }
+    private void bindProvider(JSONObject params,String requested)throws Exception{
+        params.put("modelProvider",expectedProvider());
+        if(!api())return;
+        String chosen=requested.isEmpty()?defaultModel:requested;
+        params.put("model",chosen);
+        JSONObject cfg=params.getJSONObject("config"),policy=cfg.optJSONObject("shell_environment_policy");
+        if(policy==null){policy=obj("inherit","core");cfg.put("shell_environment_policy",policy);}
+        policy.put("exclude",new org.json.JSONArray().put("POCKET_PROVIDER_*"));
+    }
+    private boolean configuredModel(String id){
+        for(int i=0;i<models.length();i++)if(id.equals(models.optJSONObject(i).optString("id")))return true;
+        return false;
+    }
+    // The gateway holds its queue admission lock until this serialized state transition completes.
+    void replaceProviders(ProviderVaultChange change,boolean restart,boolean dns,Consumer<String> done){
+        action(()->{
+            if(!running.isEmpty()||phase!=Phase.READY&&phase!=Phase.FAILED){done.accept("请先结束任务或授权操作");return;}
+            try{change.commit();available=ProviderConfig.summaries(source.read());}
+            catch(Exception e){done.accept(e instanceof ProviderConfig.Invalid?e.getMessage():"未能安全保存提供商配置");return;}
+            if(restart){
+                browserAfterRestart=false;shutdown();loggedIn=false;model="";loginHelp="";
+                step(Phase.STARTING,"正在切换模型提供商…");start(dns);
+            }else signal();
+            done.accept("");
+        });
+    }
+    interface ProviderVaultChange { void commit() throws Exception; }
     private org.json.JSONArray models=new org.json.JSONArray();
     private Consumer<JSONObject> relay;
     void attach(Consumer<JSONObject> sink) { relay=sink; }
     private void signal() {
         if(relay!=null) relay.accept(obj("op","identity","loggedIn",loggedIn,"ready",phase==Phase.READY||!running.isEmpty(),"documents",hostReady&&reviewFactory!=null,"shell",shell,
-            "scope",loggedIn?accountScope:"","model",model,"models",models));
+            "scope",loggedIn?accountScope:"","model",model,"models",models,"provider",provider,"providers",available));
     }
     private Process proc;
     private BufferedWriter input;
@@ -113,6 +159,7 @@ final class Session implements Closeable {
     void start(boolean localDns) {
         action(() -> {
             if (proc != null) return;
+            models=new org.json.JSONArray();
             diag.setLength(0); history.setLength(0); items.clear();
             loggedIn = shell = hostReady = false; code = login = thread = turn = model = "";
             log("Pocket CLI " + Pins.APP_VERSION + "    /    ARM64");
@@ -132,7 +179,8 @@ final class Session implements Closeable {
                 log("✓ Android 系统根证书 · " + files.androidRoots());
             }
             ProcessBuilder pb = files.command("app-server", "--stdio");
-            if (localDns) {
+            try{configure(pb);}catch(Exception unavailable){fail("提供商配置或密钥不可用，未自动切换。请检查接口设置");return;}
+            if (localDns&&!api()) {
                 tunnel = new LocalDnsTunnel();
                 tunnel.apply(pb.environment());
                 log("网络 · 已启用本机 CONNECT（仅指定域名）");
@@ -147,7 +195,18 @@ final class Session implements Closeable {
                 if (e != null) { fail(e); return; }
                 send(obj("method", "initialized", "params", obj()));
                 log("✓ App Server · initialize");
-                readAccount();
+                if(!api()){readAccount();return;}
+                rpc("config/read",obj("includeLayers",false),(reply,problem)->{
+                    JSONObject cfg=reply==null?null:reply.optJSONObject("config");
+                    JSONObject entries=cfg==null?null:cfg.optJSONObject("model_providers");
+                    JSONObject effective=entries==null?null:entries.optJSONObject(provider);
+                    if(problem!=null||effective==null||!provider.equals(cfg.optString("model_provider"))
+                        ||!endpoint.equals(effective.optString("base_url"))||!"responses".equals(effective.optString("wire_api"))
+                        ||effective.optBoolean("requires_openai_auth")){
+                        fail("官方配置返回的服务或协议与选择不符，已停止");return;
+                    }
+                    readAccount();
+                });
             });
         });
     }
@@ -244,7 +303,7 @@ final class Session implements Closeable {
             }
             return;
         }
-        if (method.equals("account/rateLimits/updated") && loggedIn && relay!=null) {
+        if (!api() && method.equals("account/rateLimits/updated") && loggedIn && relay!=null) {
             JSONObject r=params.optJSONObject("rateLimits");
             if(r!=null){
                 JSONObject limits=obj("at",System.currentTimeMillis());
@@ -258,7 +317,7 @@ final class Session implements Closeable {
             }
             return;
         }
-        if (method.equals("account/updated") && loggedIn && params.isNull("authMode") && phase != Phase.STARTING) {
+        if (!api() && method.equals("account/updated") && loggedIn && params.isNull("authMode") && phase != Phase.STARTING) {
             loggedIn = false; fail("授权已失效，请重新连接"); return;
         }
         Lane lane=subscribed.get(params.optString("threadId"));
@@ -309,6 +368,10 @@ final class Session implements Closeable {
     private void readAccount() throws IOException {
         rpc("account/read", obj("refreshToken", false), (r, e) -> {
             if (e != null) { fail("account/read · " + e); return; }
+            if(api()){
+                if(r.optBoolean("requiresOpenaiAuth",true)||r.optJSONObject("account")!=null){fail("提供商与当前认证方式不一致，未发送任务");return;}
+                loggedIn=true;accountScope=apiScope;projectGrants.clear();nativeGrants.clear();resetThread();return;
+            }
             loggedIn = r.optJSONObject("account") != null;
             projectGrants.clear();nativeGrants.clear();accountScope=CodexTurn.scope(r); models=new org.json.JSONArray();
             log("✓ account/read · " + (loggedIn ? "已授权" : "未登录"));
@@ -328,11 +391,16 @@ final class Session implements Closeable {
     private void createThread() throws IOException {
         String cwd = files.cwd.getCanonicalPath();
         JSONObject params = Wire.start(cwd, shell);
+        try{bindProvider(params,"");}catch(Exception e){throw new IOException("接口配置无效");}
         if (!hostReady) params.remove("dynamicTools");
         rpc("thread/start", params, (r, e) -> {
             if (e != null) { fail("thread/start · " + e); return; }
-            try { thread = Wire.checkedThread(r, cwd); }
+            try { thread = Wire.checkedThread(r,cwd,true,expectedProvider());if(api()&&!defaultModel.equals(r.optString("model")))throw new IOException(); }
             catch (Exception ex) { fail("线程目录、权限或服务提供方检查失败"); return; }
+            if(api()){
+                model=defaultModel;verifiedProvider=provider;log("✓ 自定义 Responses 提供商 · 本地线程已核对");
+                step(Phase.READY,apiLabel+" · 配置已加载，服务状态以实际请求为准");return;
+            }
             model = Wire.clip(r.optString("model"), 48);
             log("✓ thread/start · 临时只读 / 不自动批准");
             step(Phase.READY, loggedIn ? "已连接，可以发送" : "已连接，请登录 ChatGPT");
@@ -376,7 +444,7 @@ final class Session implements Closeable {
     }
     void login(LoginMethod mode) {
         action(() -> {
-            if (phase != Phase.READY || loggedIn) return;
+            if (api() || phase != Phase.READY || loggedIn) return;
             loginHelp = ""; loginMode = mode;
             boolean browser = mode == LoginMethod.BROWSER;
             step(Phase.STARTING, browser ? "准备本机浏览器登录…" : "申请设备授权码…");
@@ -415,7 +483,7 @@ final class Session implements Closeable {
     }
     void logout() {
         action(() -> {
-            if (phase != Phase.READY || !loggedIn) return;
+            if (api() || phase != Phase.READY || !loggedIn) return;
             step(Phase.STARTING, "正在退出…");
             rpc("account/logout", null, (r,e) -> {
                 if (e != null) { fail("退出失败 · " + e); return; }
@@ -690,7 +758,7 @@ final class Session implements Closeable {
             });
             new Thread(attachmentJob,"codex-input").start();
         }
-        boolean opening;
+        boolean opening,sawModelOutput;
         boolean live(){return running.get(run.id)==this&&!ending;}
         void open()throws Exception{
             if(run.cancelled){end("",true);return;}
@@ -742,11 +810,13 @@ final class Session implements Closeable {
                     }
                 }
             }
+            bindProvider(params,run.model);
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
                 if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
                 String actual;
-                try{actual=run.fullAccess()?Wire.checkedNativeThread(r,control):Wire.checkedThread(r,control,false);}
+                try{actual=run.fullAccess()?Wire.checkedNativeThread(r,control,expectedProvider()):Wire.checkedThread(r,control,false,expectedProvider());
+                    if(api()&&!(run.model.isEmpty()?defaultModel:run.model).equals(r.optString("model")))throw new IOException();}
                 catch(Exception mismatch){fail("官方线程权限、目录或环境核对不通过，未提交任务");return;}
                 if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)){
                     fail("线程返回了错误的会话标识");return;
@@ -928,9 +998,20 @@ final class Session implements Closeable {
                 String state=result.optString("status");
                 JSONObject error=result.optJSONObject("error");
                 boolean stopped=state.equals("interrupted")||run.cancelled;
+                if(api()&&!stopped&&!run.text.equals("/compact")){
+                    String chosen=run.model.isEmpty()?defaultModel:run.model;
+                    modelEvidence=chosen+" · "+(state.equals("completed")&&sawModelOutput?"已收到回复":error!=null?Wire.category(error.optString("message")):"未确认回复");
+                }
                 end(stopped||state.equals("completed")?"":"本轮失败 · "+(error==null?"未完成":Wire.category(error.optString("message"))),stopped);
             }else if(turnId.equals(p.optString("turnId"))){
                 JSONObject item=p.optJSONObject("item");
+                if(api()&&item!=null&&method.equals("item/completed")){
+                    String type=item.optString("type");
+                    if(type.equals("agentMessage")&&!item.optString("text").isBlank())sawModelOutput=true;
+                    if(type.matches("commandExecution|fileChange|mcpToolCall|dynamicToolCall")&&"completed".equals(item.optString("status"))
+                        &&item.isNull("error")&&item.optBoolean("success",true)&&item.optInt("exitCode",0)==0)
+                        toolEvidence=(run.model.isEmpty()?defaultModel:run.model)+" · "+type;
+                }
                 if(run.fullAccess()&&item!=null&&"commandExecution".equals(item.optString("type"))){
                     if(method.equals("item/started")){executing.add(item.optString("id"));scheduleTerminals(1500);}
                     if(method.equals("item/completed")){executing.remove(item.optString("id"));scheduleTerminals(350);}
@@ -1052,8 +1133,11 @@ final class Session implements Closeable {
         action(()->{
             CodexTurn next=new CodexTurn(m,relay);
             if(!loggedIn||phase!=Phase.READY&&running.isEmpty()||next.id.isEmpty()||running.size()>=4||running.containsKey(next.id)
-                 ||next.text.isBlank()||next.text.length()>12000||!next.scope.isEmpty()&&!accountScope.equals(next.scope)){
+                 ||next.text.isBlank()||next.text.length()>12000||!accountScope.equals(next.scope)){
                 next.complete("Codex 当前不可用，请检查登录和运行状态","",false);return;
+            }
+            if(api()&&!next.model.isEmpty()&&!configuredModel(next.model)){
+                next.complete("当前接口未配置该型号，请重新选择模型","",false);return;
             }
             for(Lane old:running.values())if(next.scheduled||old.run.scheduled||next.fullAccess()||old.run.fullAccess()||old.run.session.equals(next.session)
                  ||!next.thread.isEmpty()&&(next.thread.equals(old.run.thread)||next.thread.equals(old.tid))){

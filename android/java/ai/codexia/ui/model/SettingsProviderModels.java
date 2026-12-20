@@ -57,10 +57,11 @@ public final class SettingsProviderModels {
         List<ProviderEntry> entries=new ArrayList<>();
         for (Object raw: MiniJson.asArr(root.get("providers"))) {
             Map<String,Object> item=MiniJson.asObj(raw);
-            if ("codex".equals(MiniJson.str(item,"id",""))) {
-                entries.add(new ProviderEntry("codex",MiniJson.str(item,"label","Codex"),MiniJson.str(item,"labelEn","")));
+            String id=MiniJson.str(item,"id","");
+            if ("codex".equals(id)||id.matches("p_[a-f0-9]{32}")) {
+                entries.add(new ProviderEntry(id,MiniJson.str(item,"label","Codex"),MiniJson.str(item,"labelEn","")));
             }
         }
-        return new ProvidersData("codex",List.copyOf(entries));
+        return new ProvidersData(MiniJson.str(root,"active","codex"),List.copyOf(entries));
     }
 }

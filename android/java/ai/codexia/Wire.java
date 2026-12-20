@@ -50,12 +50,15 @@ final class Wire {
         return checkedThread(r,cwd,true);
     }
     static String checkedThread(JSONObject r, String cwd, boolean ephemeral) throws Exception {
+        return checkedThread(r,cwd,ephemeral,"openai");
+    }
+    static String checkedThread(JSONObject r,String cwd,boolean ephemeral,String expected)throws Exception{
         JSONObject box = r.getJSONObject("sandbox");
         JSONObject thread = r.getJSONObject("thread");
         if (!"readOnly".equals(box.getString("type")) || box.getBoolean("networkAccess")
                 || !"user".equals(r.getString("approvalsReviewer")) || !"on-request".equals(r.getString("approvalPolicy"))
                 || !cwd.equals(r.getString("cwd")) || thread.getBoolean("ephemeral")!=ephemeral
-                || !"openai".equals(r.getString("modelProvider")) || thread.getString("id").isEmpty())
+                || !expected.equals(r.getString("modelProvider")) || thread.getString("id").isEmpty())
             throw new IOException("线程权限、提供方或目录与请求不符");
         return thread.getString("id");
     }
@@ -65,9 +68,12 @@ final class Wire {
         p.getJSONObject("config").put("shell_environment_policy",obj("inherit","core","set",new JSONObject(tools)));
     }
     static String checkedNativeThread(JSONObject r,String cwd)throws Exception{
+        return checkedNativeThread(r,cwd,"openai");
+    }
+    static String checkedNativeThread(JSONObject r,String cwd,String expected)throws Exception{
         JSONObject t=r.getJSONObject("thread");
         if(!"dangerFullAccess".equals(r.getJSONObject("sandbox").getString("type"))||!"never".equals(r.getString("approvalPolicy"))
-            ||!"openai".equals(r.getString("modelProvider"))||!cwd.equals(r.getString("cwd"))
+            ||!expected.equals(r.getString("modelProvider"))||!cwd.equals(r.getString("cwd"))
             ||t.getBoolean("ephemeral")||t.getString("id").isEmpty())throw new IOException("原生线程权限与请求不符");
         return t.getString("id");
     }
@@ -155,6 +161,9 @@ final class Wire {
         if (s.contains("device code request failed with status 403")) return "申请设备码被拒绝 (403)";
         if (s.contains("status 403") || s.contains("403 forbidden") || s.contains("http 403")) return "服务拒绝请求 (403)";
         if (s.contains("forbidden")) return "服务拒绝请求";
+        if (s.contains("model_not_found")||s.contains("model not found")) return "模型不存在或未授权";
+        if (s.contains("404 not found")||s.contains("status 404")) return "服务路径或模型不存在 (404)";
+        if (s.contains("400 bad request")||s.contains("status 400")) return "请求参数或接口不兼容 (400)";
         if (s.contains("401") || s.contains("unauthorized")) return "需要重新授权 (401)";
         if (s.contains("timed out") || s.contains("timeout")) return "超时";
         if (s.contains("permission denied") || s.contains("error=13")) return "系统拒绝访问";

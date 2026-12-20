@@ -86,6 +86,7 @@ final class ComposerMetaPillHelper {
         if (name.length() > 26) name = name.substring(0, 26) + "…";
         StringBuilder sb = new StringBuilder();
         if (isOpenAiProvider(info)) sb.append("OpenAI · ");
+        else if(info.provider().startsWith("p_"))sb.append("API · ");
         sb.append(name);
         if (!info.effortRun().isEmpty()) sb.append(" · ").append(info.effortRun());
         return sb.toString();
@@ -98,14 +99,15 @@ final class ComposerMetaPillHelper {
         String name = "默认".equals(raw) ? NativeTheme.t("默认") : ComposerModels.prettyModelName(raw);
         if (name.length() > 26) name = name.substring(0, 26) + "…";
         boolean isOpenAi = isOpenAiProvider(info);
-        if (!isOpenAi && info.effortRun().isEmpty()) {
+        boolean custom=info.provider().startsWith("p_");
+        if (!isOpenAi && !custom && info.effortRun().isEmpty()) {
             modelLabel.setText(name);
             return;
         }
         SpannableStringBuilder sb = new SpannableStringBuilder();
-        if (isOpenAi) {
+        if (isOpenAi||custom) {
             int pStart = sb.length();
-            sb.append("OpenAI · ");
+            sb.append(custom?"API · ":"OpenAI · ");
             if (theme != null) {
                 sb.setSpan(new ForegroundColorSpan(theme.tokens.fg3Decor), pStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }

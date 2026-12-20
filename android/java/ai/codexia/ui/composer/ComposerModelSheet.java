@@ -161,7 +161,7 @@ final class ComposerModelSheet {
             String globalProv = (liveInfo[0] != null && !liveInfo[0].inheritedProvider().isEmpty()) ? liveInfo[0].inheritedProvider() : cat.provider();
             List<ComposerModels.ProviderBrief> usable = new ArrayList<>();
             for (ComposerModels.ProviderBrief p : cat.providers()) {
-                if ((p.usable() && !p.hidden())
+                if ((!p.hidden() && (p.usable() || p.id().equals("codex") || p.id().startsWith("p_")))
                     || p.id().equals(browseProv[0]) || p.id().equals(curProv) || p.id().equals(globalProv)) {
                     usable.add(p);
                 }
@@ -176,34 +176,11 @@ final class ComposerModelSheet {
                 for (ComposerModels.ProviderBrief p : usable) {
                     TextView pb = ComposerModelRowFactory.makeProviderSegmentBtn(
                         ctx, theme, ComposerModelSheetHelper.resolveProviderLabel(p),
-                        p.id().equals(browseProv[0]), p.id().equals(curProv), p.usable());
+                        p.id().equals(browseProv[0]), p.id().equals(curProv), true);
                     pb.setOnClickListener(v -> {
-                        if (p.id().equals(browseProv[0]) && (loadingProv[0] || stateCat[0] != null)) return;
-                        browseProv[0] = p.id();
-                        final int reqSeq = ++loadSeq[0];
-                        loadingProv[0] = true;
-                        stateCat[0] = null;
-                        provHint.setVisibility(ComposerModelSheetHelper.shouldShowProviderHint(usable, browseProv[0])
-                            ? View.VISIBLE : View.GONE);
-                        listBox.removeAllViews();
-                        TextView ld = ComposerPopups.makeUiText(
-                            ctx, theme, NativeTheme.t("切换接口清单中…"), 13f, theme.fgMuted, false);
-                        ld.setPadding(theme.dp(4), theme.dp(8), theme.dp(4), theme.dp(8));
-                        listBox.addView(ld);
-                        if (cb != null) {
-                            cb.onLoadModelsCatalog(p.id(), next -> {
-                                if (!alive[0] || reqSeq != loadSeq[0]) return;
-                                loadingProv[0] = false;
-                                if (next == null) {
-                                    listBox.removeAllViews();
-                                    listBox.addView(ComposerPopups.makeUiText(ctx, theme,
-                                        NativeTheme.t("未能拉取模型清单，请检查网关连接。"), 13f, theme.errColor, false));
-                                    return;
-                                }
-                                stateCat[0] = next;
-                                render[0].run();
-                            });
-                        }
+                        if(p.id().equals(cat.provider()))return;
+                        dismiss(alive,dismissRef);
+                        ai.codexia.ProviderKeyCard.choose(ctx,theme,p.id());
                     });
                     provTrough.addView(pb, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -233,7 +210,7 @@ final class ComposerModelSheet {
                 return;
             }
             stateCat[0] = cat;
-            if (browseProv[0].isEmpty()) browseProv[0] = cat.effectiveListProvider();
+            browseProv[0] = cat.effectiveListProvider();
             if (selEff[0].isEmpty() && !cat.effort().isEmpty()) selEff[0] = cat.effort();
             render[0].run();
         });

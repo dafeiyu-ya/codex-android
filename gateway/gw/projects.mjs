@@ -1,3 +1,4 @@
+import {projectView,apiId} from './model-providers.mjs';
 import {mcpNames} from './codex-extensions.mjs';
 import {spawn} from 'node:child_process';
 import {termEnv,devkitProgram} from './terminal.mjs';
@@ -29,7 +30,7 @@ const SAVE_FAIL = () => ({ ok: false, error: "save_failed", message: tz("项目�
 
 const real = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(String(d || "")); } };
 const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
-export const projectById = (id) => PROJECTS.find((p) => p.id === id) || null;
+export const projectById = (id) => projectView(PROJECTS.find((p) => p.id === id),identity.provider);
 /** 目录属于哪个项目：等于项目目录或在它下面（取最深的那个） */
 export function projectOfDir(dir) {
   if (!dir) return null;
@@ -54,7 +55,7 @@ function listProjects() {
     const r = real(p.path);
     const mine = sess.filter((s) => s.cwd && (real(s.cwd) === r || real(s.cwd).startsWith(r + "/")));
     return {
-      ...p,
+      ...projectView(p,identity.provider),
       exists: isDir(p.path),
       sessions: mine.length,
       lastAt: Math.max(p.created || 0, ...mine.map((s) => s.mtime || 0)),
@@ -259,7 +260,7 @@ export async function routeProjects(req, res, u, p) {
 
   const m = p.match(/^\/api\/projects\/([^/]+)(\/[a-z]+)?$/);
   if (!m) return NEXT;
-  const proj = projectById(dec(m[1]));
+  const proj = PROJECTS.find(p=>p.id===dec(m[1]));
   if (!proj) return sendJson(res, 404, { error: tz("项目不存在") });
   if (pathBlocked(real(proj.path))) return sendJson(res,403,{error:'路径不属于工作区'});
   const sub = m[2] || "";
@@ -273,24 +274,32 @@ export async function routeProjects(req, res, u, p) {
       memory: memoryEntries(proj) });
   }
   if (!sub && req.method === "PATCH") {
+    const pid=identity.provider||'codex';
     const b = await readJsonObj(req, res);
     if (!b) return;
-    const before = { name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
-    if('provider' in b&&!['','follow','codex'].includes(b.provider))return sendJson(res,400,{error:'仅支持 Codex'});
+    if(pid!==(identity.provider||'codex'))return sendJson(res,409,{error:'接口已变化'});
+    const current=projectView(proj,pid);
+    const before = { providerDefaults:proj.providerDefaults,name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
+    if('provider' in b&&!['','follow',pid].includes(b.provider))return sendJson(res,400,{error:'请先切换到目标接口'});
     if('perm' in b&&(!['','follow',...modes].includes(b.perm)))return sendJson(res,400,{error:'权限模式无效'});
-    const model='model' in b?(SAME.includes(b.model)?'':b.model):proj.model;
+    const model='model' in b?(SAME.includes(b.model)?'':b.model):current.model;
     const entry=identity.models.find(m=>m.id===(model||identity.model));
     if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});
     if('effort' in b&&!SAME.includes(b.effort)&&!entry?.efforts?.includes(b.effort))return sendJson(res,400,{error:'型号不支持此思考强度'});
-    if('provider'in b)proj.provider=b.provider==='codex'?'codex':'';
-    if('model'in b){proj.model=model;proj.effort='';}
-    if('effort'in b)proj.effort=SAME.includes(b.effort)?'':b.effort;
+    if(apiId(pid)){
+      const effort='effort'in b?(SAME.includes(b.effort)?'':b.effort):'model'in b?'':current.effort;
+      if('model'in b||'effort'in b)proj.providerDefaults={...proj.providerDefaults,[pid]:{model,effort}};
+    }else{
+      if('provider'in b)proj.provider=b.provider==='codex'?'codex':'';
+      if('model'in b){proj.model=model;proj.effort='';}
+      if('effort'in b)proj.effort=SAME.includes(b.effort)?'':b.effort;
+    }
     if ('perm'in b)proj.perm=SAME.includes(b.perm)?'':b.perm;
     if (typeof b.name === "string" && b.name.trim()) proj.name = b.name.trim().slice(0, 60);
     if (typeof b.color === "string" && /^#[0-9a-f]{6}$/i.test(b.color)) proj.color = b.color;
     if (!save()) { Object.assign(proj, before); return sendJson(res, 500, SAVE_FAIL()); }
     if('perm' in b)revoke();
-    return sendJson(res, 200, { ok: true, project: proj });
+    return sendJson(res, 200, { ok: true, project: projectView(proj,pid) });
   }
   if (!sub && req.method === "DELETE") {
     if (DELETING_PROJS.has(proj.id)) return sendJson(res, 409, { error: "busy" });

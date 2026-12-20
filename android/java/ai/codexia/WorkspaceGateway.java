@@ -121,7 +121,7 @@ final class WorkspaceGateway {
         actions=new WorkbenchActions(app,env);
         reviews.journal(new SaveJournal(new File(app.getNoBackupFilesDir(),"approved-recovery").toPath(),workspace.toPath()));
         WorkspaceFiles.platform=new AndroidFileOps();
-        session=new Session(runtime,true,this::update);session.access=new DeviceAccess(app);session.basic=new DeviceTools(app);
+        session=new Session(runtime,true,this::update);session.providers(new ProviderVault(app));session.access=new DeviceAccess(app);session.basic=new DeviceTools(app);
         session.attach(this::write);session.reviewFactory(reviews::forRun);
     }
     private void update(Session.View data) {
@@ -212,6 +212,10 @@ final class WorkspaceGateway {
                         break;
                     case "workIsland": actions.frame(m.optJSONObject("frame"));break;
                     case "taskEnded": if(!visible)actions.notifyTask(false);break;
+                    case "providerLock":
+                        if(m.optString("ticket").equals(providerTicket)){
+                            providerGranted=m.optBoolean("ok");providerReply.countDown();
+                        }break;
                     case "maintenance": canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;
                     case "ready": listening.countDown();break;
                     case "turn": session.workspaceTurn(m,workspace); break;
@@ -232,6 +236,34 @@ final class WorkspaceGateway {
                 MAIN.post(()->{MainActivity a=screen.get();if(current==this && a!=null && !a.isDestroyed())a.gatewayLost();});
             }
         }
+    }
+    private volatile String providerTicket;
+    private volatile CountDownLatch providerReply;
+    private volatile boolean providerGranted;
+    static String providerEvidence(String id){
+        WorkspaceGateway g=current;return g==null?"":g.session.evidence(id);
+    }
+    static void changeProviders(Session.ProviderVaultChange edit,boolean restart,Consumer<String> result){
+        WorkspaceGateway g=current;MainActivity a=visibleActivity();
+        if(g==null||g.closing||a==null||restart&&a.hasDirtyViewer()){
+            result.accept("请先保存编辑内容并等待工作台就绪");return;
+        }
+        BOOT.execute(()->{
+            String ticket=java.util.UUID.randomUUID().toString();
+            Consumer<String> finish=error->{
+                g.write(Wire.obj("op","providerUnlock","ticket",ticket));
+                MAIN.post(()->{if(!a.isDestroyed()&&a==screen.get())result.accept(error);});
+            };
+            try{
+                if(g!=current||g.closing||g.reviews.saving()){finish.accept("请稍后重试");return;}
+                g.providerGranted=false;g.providerReply=new CountDownLatch(1);g.providerTicket=ticket;
+                g.write(Wire.obj("op","providerLock","ticket",ticket));
+                if(!g.providerReply.await(5,TimeUnit.SECONDS)||!g.providerGranted||g.closing||visibleActivity()!=a){
+                    finish.accept("未更改。请等待运行中和排队任务结束，或清空队列");return;
+                }
+                g.session.replaceProviders(edit,restart,a.getSharedPreferences("codex",0).getBoolean("dns",false),finish);
+            }catch(Exception ex){finish.accept("提供商切换未完成");}
+        });
     }
     private volatile boolean canStop;
     static void maintenance(MainActivity a,Runnable run,Consumer<String> error){
