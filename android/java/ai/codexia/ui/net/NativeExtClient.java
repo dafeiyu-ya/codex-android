@@ -291,8 +291,9 @@ public final class NativeExtClient {
 
     // ── MCP 服务器 ────────────────────────────────────────────────────────
 
-    public static McpListResult fetchMcpList(Context ctx) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/ext/mcp", TIMEOUT_MCP_LIST_MS);
+    public static McpListResult fetchMcpList(Context ctx) {return fetchMcpList(ctx,"");}
+    public static McpListResult fetchMcpList(Context ctx,String sid) {
+        DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(ctx, "/api/ext/mcp?sessionId="+Uri.encode(sid==null?"":sid), TIMEOUT_MCP_LIST_MS);
         if (!res.ok()) return new McpListResult(false, List.of(), safeErr(res.error()));
         try {
             ExtManageModels.McpListResponse r = ExtManageModels.parseMcpList(res.body());

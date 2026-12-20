@@ -1,3 +1,4 @@
+import {mcpSummary} from './codex-extensions.mjs';
 import {toolsForMode,describeBinding} from './thread-tools.mjs';
 import {hostRequest} from './native-actions.mjs';
 import {pathBlocked} from './files.mjs';
@@ -82,8 +83,8 @@ export async function routeSessionApi(req,res,u,p){
     const tools=toolsForMode(session,mode,identity.documents,device);
     const deny=[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
-    const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,
+    const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||CFG.workspace)).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
       rules:{allow:[],ask:tools,deny},
        slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name})),...custom]});
   }

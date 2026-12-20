@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,7 +16,7 @@ import java.util.regex.Pattern;
 public final class ExtManageModels {
     public static final int MAX_CMD_BODY_BYTES = 64 * 1024;
     private static final Pattern CMD_NAME_RE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$");
-    private static final Pattern MCP_NAME_RE = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
+    private static final Pattern MCP_NAME_RE = Pattern.compile("^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$");
     private static final Pattern ENV_KV_RE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*=.*");
     private static final Pattern SCHEME_RE = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://");
     private static final Pattern HTTP_URL_RE = Pattern.compile("^https?://\\S+$", Pattern.CASE_INSENSITIVE);
@@ -48,8 +49,11 @@ public final class ExtManageModels {
     }
 
     public record McpItem(
-        String name, String target, boolean ok, String status, boolean cloud, boolean user, String hdr, boolean disabled
+        String name, String target, boolean ok, String status, boolean cloud, boolean user, String hdr, boolean disabled, String state
     ) {
+        public McpItem(String name,String target,boolean ok,String status,boolean cloud,boolean user,String hdr,boolean disabled){
+            this(name,target,ok,status,cloud,user,hdr,disabled,disabled?"disabled":ok?"connected":"unknown");
+        }
         public boolean isRemote() {
             String t = target == null ? "" : target.trim().toLowerCase(Locale.ROOT);
             return t.startsWith("http://") || t.startsWith("https://");
@@ -57,7 +61,8 @@ public final class ExtManageModels {
         public List<String> tags() {
             if (cloud) return List.of("cloud");
             if (disabled) return List.of("off");
-            return List.of(ok ? "ok" : "bad", isRemote() ? "remote" : "local");
+            String tag=switch(state){case "connected"->"ok";case "pending","configured","inactive","starting","notStarted","unknown","stale"->"pending";default->"bad";};
+            return List.of(tag,isRemote()?"remote":"local");
         }
         public boolean matches(String tag, String lowerQuery) {
             if (tag != null && !tag.isEmpty() && !"all".equals(tag) && !tags().contains(tag)) return false;
@@ -141,7 +146,7 @@ public final class ExtManageModels {
             String name = MiniJson.str(m, "name", "");
             if (!name.isEmpty()) out.add(new McpItem(name, MiniJson.str(m, "target", ""), MiniJson.bool(m, "ok", false),
                 MiniJson.str(m, "status", ""), MiniJson.bool(m, "cloud", false), MiniJson.bool(m, "user", false),
-                MiniJson.str(m, "hdr", ""), MiniJson.bool(m, "disabled", false)));
+                MiniJson.str(m, "hdr", ""), MiniJson.bool(m, "disabled", false),MiniJson.str(m,"state","unknown")));
         }
         return new McpListResponse(true, "", List.copyOf(out));
     }
@@ -166,13 +171,13 @@ public final class ExtManageModels {
     /** 环境变量 / 请求头切分：含换行按行切，否则按逗号切，区分 KEY=VAL 与 Header: VAL。 */
     public static ParsedKv parseEnvOrHeaders(String raw) {
         if (raw == null || raw.trim().isEmpty()) return ParsedKv.EMPTY;
-        String[] parts = raw.indexOf('\n') >= 0 ? raw.split("\n") : raw.split(",");
+        String[] parts = raw.indexOf('\n') >= 0 ? raw.split("\n") : raw.split(",(?=\\s*[A-Za-z0-9_-]+\\s*[:=])");
         List<String> envs = new ArrayList<>(), hdrs = new ArrayList<>();
         for (String p : parts) {
             String s = p.trim();
             if (s.isEmpty()) continue;
             if (ENV_KV_RE.matcher(s).matches()) envs.add(s);
-            else if (s.indexOf(':') > 0) hdrs.add(s);
+            else hdrs.add(s); // fail closed on malformed entries rather than silently losing credentials
         }
         return new ParsedKv(List.copyOf(envs), List.copyOf(hdrs));
     }
@@ -212,17 +217,37 @@ public final class ExtManageModels {
     public static McpValidation validateMcpForm(String rawName, String transport, String rawTarget, ParsedKv kv) {
         String name = rawName == null ? "" : rawName.trim();
         if (!MCP_NAME_RE.matcher(name).matches() || name.startsWith("-")) return new McpValidation(false, "名字只能用字母、数字、点、下划线、横线", "");
-        String tr = ("http".equals(transport) || "sse".equals(transport)) ? transport : "stdio";
+        String tr = transport;
         String target = rawTarget == null ? "" : rawTarget.trim();
         if (target.isEmpty()) return new McpValidation(false, "缺少命令或地址", "");
         if (!"stdio".equals(tr) && (target.startsWith("-") || !HTTP_URL_RE.matcher(target).matches())) {
             return new McpValidation(false, "地址要以 http:// 或 https:// 开头", "");
         }
-        String badEnv = firstRemoteEnvViolation(tr, kv);
-        if (!badEnv.isEmpty()) {
-            return new McpValidation(false, "远程 MCP 要填请求头：把 {0} 改成冒号写法，例如 Authorization: Bearer 你的令牌", badEnv);
+        if(!"stdio".equals(tr)&&!"http".equals(tr))return new McpValidation(false,"仅支持 stdio 和 Streamable HTTP","");
+        if("http".equals(tr)&&!target.toLowerCase(Locale.ROOT).startsWith("https://")&&!isLoopbackUrl(target))
+            return new McpValidation(false,"远程地址需使用 HTTPS；本机可使用 HTTP","");
+        if(kv!=null){
+            boolean http="http".equals(tr);
+            if(http&&!kv.envLike().isEmpty())return new McpValidation(false,"HTTP 请求头使用 Header: 值，每行一项","");
+            if(!http&&!kv.hdrLike().isEmpty())return new McpValidation(false,"stdio 环境变量使用 KEY=值，每行一项","");
+            try{fields(http?kv.hdrLike():kv.envLike(),http);}catch(IllegalArgumentException bad){
+                return new McpValidation(false,"参数格式错误、值为空或名称重复，请每行填写一项","");
+            }
         }
         return McpValidation.VALID;
+    }
+
+    private static Map<String,String> fields(List<String> lines,boolean http){
+        Map<String,String> result=new LinkedHashMap<>();Set<String> seen=new LinkedHashSet<>();
+        for(String line:lines){
+            int sep=line.indexOf(http?':':'=');
+            if(sep<=0||line.indexOf('\r')>=0||line.indexOf('\n')>=0||line.indexOf(0)>=0)throw new IllegalArgumentException();
+            String key=line.substring(0,sep).trim(),value=line.substring(sep+1);
+            if(http)value=value.trim();
+            if(value.isBlank()||!key.matches(http?"[A-Za-z0-9_-]+":"[A-Za-z_][A-Za-z0-9_]*")||!seen.add(http?key.toLowerCase(Locale.ROOT):key))throw new IllegalArgumentException();
+            result.put(key,value);
+        }
+        return result;
     }
 
     public static Map<String, Object> buildAddMcpPayload(String name, String transport, String target, ParsedKv kv) {
@@ -232,8 +257,8 @@ public final class ExtManageModels {
         out.put("name", name == null ? "" : name.trim());
         out.put("transport", tr);
         out.put("target", target == null ? "" : target.trim());
-        out.put("env", safe.envLike());
-        out.put("headers", safe.hdrLike());
+        out.put("env", fields(safe.envLike(),false));
+        out.put("headers", fields(safe.hdrLike(),true));
         return out;
     }
 

@@ -123,9 +123,9 @@ export function listCmds(scope, dir) {
 }
 
 /** 能力页 / 斜杠列表用：名字 → 说明（全局 + 工作目录的，后者覆盖前者，项目级优先） */
-export function cmdDescs() {
-  const m = {};
-  for (const s of ["user", "project"]) for (const c of listCmds(s).items) m[c.name] = { desc: c.description, hint: c.hint, scope: s };
+export function cmdDescs(dir=CFG.workspace) {
+  const m = Object.create(null);
+  for (const s of ["user", "project"]) for (const c of listCmds(s,dir).items) if(c.editable) m[c.name] = { desc: c.description, hint: c.hint, scope: s };
   return m;
 }
 

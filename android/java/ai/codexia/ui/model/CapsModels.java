@@ -42,7 +42,7 @@ public final class CapsModels {
     public record McpServer(String name, String status, String type, String target) {
         public McpServer(String name, String status) { this(name, status, "", ""); }
         public McpServer { name = UiBlock.safe(name); status = UiBlock.safe(status); type = UiBlock.safe(type); target = UiBlock.safe(target); }
-        public boolean isHealthy() { return "connected".equalsIgnoreCase(status) || "enabled".equalsIgnoreCase(status); }
+        public boolean isHealthy() { return "connected".equalsIgnoreCase(status); }
         public boolean isAuthNeeded() { return "auth_needed".equalsIgnoreCase(status) || MCP_AUTH_RE.matcher(status).find(); }
         public boolean isFailed() { return "disabled".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status) || MCP_BAD_RE.matcher(status).find(); }
     }
@@ -249,7 +249,7 @@ public final class CapsModels {
                 Map<String, Object> m = MiniJson.asObj(item);
                 String name = MiniJson.str(m, "name", "");
                 if (!name.isEmpty()) out.add(new McpServer(name, MiniJson.str(m, "status", ""),
-                    MiniJson.str(m, "type", ""), MiniJson.str(m, "target", "")));
+                    MiniJson.str(m, "type", ""), MiniJson.str(m, "detail", MiniJson.str(m, "target", ""))));
             }
         }
         return List.copyOf(out);

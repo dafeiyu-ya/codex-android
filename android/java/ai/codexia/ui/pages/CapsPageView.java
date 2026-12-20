@@ -129,12 +129,12 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
         if (destroyed) return;
         visible = true; pendingSub = sub == null ? "" : sub.trim(); updateHeader(); loadAll(false);
     }
-    @Override public void onLeave() { visible = false; mainHandler.removeCallbacks(searchTask); loadGen.incrementAndGet(); mcp.cancelInFlight(); }
+    @Override public void onLeave() { visible = false; mainHandler.removeCallbacks(searchTask); loadGen.incrementAndGet(); mcp.onCapsLoaded(true,true); }
     @Override public void onResume() { if (visible && !destroyed) loadAll(false); }
     @Override public void onStreamEvent(NativeStreamEvent event) {
         if (!visible || destroyed || event == null) return;
         if (event instanceof NativeStreamEvent.CapsUpdated) loadAll(true);
-        else if (event instanceof NativeStreamEvent.PermModeChanged || event instanceof NativeStreamEvent.RunLifecycle) loadAll(false);
+        else if (event instanceof NativeStreamEvent.PermModeChanged || event instanceof NativeStreamEvent.RunLifecycle) loadAll(true);
     }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
@@ -193,6 +193,7 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
         final String sid=host==null||host.currentSessionId()==null?"":host.currentSessionId();
         if(!sid.equals(loadedSession)){
             loadedSession=sid;capsData=null;capsErr="";permState=CapsModels.PermState.DEFAULT;
+            mcp.onCapsLoaded(true,true);
             renderAll();
         }
         final Context appCtx = getContext().getApplicationContext();
@@ -207,7 +208,7 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
                     boolean accepted = cr.ok() && cr.data() != null;
                     if (accepted) { capsData = cr.data(); capsErr = ""; }
                     else capsErr = cr.error() == null || cr.error().isEmpty() ? "?" : cr.error();
-                    mcp.onCapsLoaded(accepted, resetMcp);
+                    mcp.onCapsLoaded(accepted, true);
                     // A session mode or an active plan takes precedence over global permission preferences.
                     permState = CapsModels.mergePermState(capsData, !accepted && pr.ok() ? pr.permState() : null);
                     updateHeader(); renderAll();
@@ -219,15 +220,16 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
 
     private void queryMcpStatus() {
         if (destroyed) return;
+        final String sid=loadedSession;
         final int gen = mcp.beginQuery();
         if (gen < 0) return;
         renderSections();
         final Context appCtx = getContext().getApplicationContext();
         try {
             io.execute(() -> {
-                NativePagesClient.McpStatusResult res = NativePagesClient.fetchMcpListStatus(appCtx);
+                NativePagesClient.McpStatusResult res = NativePagesClient.fetchMcpListStatus(appCtx,sid);
                 mainHandler.post(() -> {
-                    if (!destroyed && mcp.applyQueryResult(gen, res.ok(), res.servers(), res.error())) { renderTiles(); renderSections(); }
+                    if (!destroyed && visible && sid.equals(loadedSession) && mcp.applyQueryResult(gen, res.ok(), res.servers(), res.error())) { renderTiles(); renderSections(); }
                 });
             });
         } catch (RejectedExecutionException ignored) { /* 页面销毁后 executor 已关闭 */ mcp.cancelInFlight(); }
@@ -351,6 +353,17 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
         else if (m.isFailed()) { kind = "err"; label = NativeTheme.t("没连上"); }
         else if ("configured".equalsIgnoreCase(st)) { kind = "neutral"; label = NativeTheme.t("已配置"); }
         else { kind = "neutral"; label = st.isEmpty() ? "—" : st; }
+        if (!m.target().isEmpty()) {
+            LinearLayout box=new LinearLayout(getContext());box.setOrientation(LinearLayout.VERTICAL);
+            if(!m.isHealthy()&&!m.isAuthNeeded()&&!m.isFailed()){
+                kind="neutral";label=switch(st){case "configured"->"待连接";case "pending"->"等待中";case "stale"->"上次已连接";
+                    case "starting"->"正在连接";case "inactive"->"未加载";case "disabled"->"已停用";case "unknown","notStarted"->"待确认";default->"需检查";};
+            }
+            if("disabled".equals(st)){kind="neutral";label="已停用";}
+            box.addView(makeMonoRow(m.name(),new PageShellKit.StatusPill(getContext(),theme,kind,label,m.isHealthy())));
+            TextView detail=makeTv(getContext(),theme,12f,false,theme.fgMuted,5);box.addView(detail);detail.setText(m.target());detail.setPadding(theme.dp(14),0,theme.dp(14),theme.dp(10));
+            return box;
+        }
         return makeMonoRow(m.name(), new PageShellKit.StatusPill(getContext(), theme, kind, label, true));
     }
 

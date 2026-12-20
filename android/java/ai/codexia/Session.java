@@ -183,6 +183,10 @@ final class Session implements Closeable {
         final int id = ++nextId;
         pending.put(id, reply);
         timers.put(id, loop.schedule(() -> {
+            if(method.equals("mcpServerStatus/list")){
+                timers.remove(id);Reply cb=pending.remove(id);
+                if(cb!=null)try{cb.take(null,"timeout");}catch(Exception ignored){}return;
+            }
             if(method.startsWith("thread/backgroundTerminals/")){
                 timers.remove(id);Reply cb=pending.remove(id);if(cb!=null)try{cb.take(null,"后台任务响应超时");}catch(Exception ignored){}return;
             }
@@ -193,7 +197,7 @@ final class Session implements Closeable {
                 timers.remove(id); pending.remove(id);log("模型列表等待超时，保留当前模型");return;
             }
             if (pending.containsKey(id)) fail(method + " · 等待超时");
-        }, 45, TimeUnit.SECONDS));
+        }, method.equals("mcpServerStatus/list")?26:45, TimeUnit.SECONDS));
         send(obj("method", method, "params", params, "id", id));
         return id;
     }
@@ -730,21 +734,12 @@ final class Session implements Closeable {
                     ? Prompts.profileInsane(run.deviceSource,run.installedTools,run.extraDirs)
                     : Prompts.profileFullAccess(run.installedTools,run.extraDirs));
                 if(run.mcp.length()>0){
-                    for(java.util.Iterator<String> it=run.mcp.keys();it.hasNext();){
-                        JSONObject entry=run.mcp.getJSONObject(it.next());
-                        if(!entry.has("command"))continue;
-                        String cmd=entry.getString("command");
-                        String loader=files.nativeTools.get("CCAPP_LOADER_BIN");
-                        if(!cmd.matches("[A-Za-z0-9_][A-Za-z0-9_.+-]*")||loader==null||!new java.io.File(loader,cmd).isFile()){
-                            end("MCP 启动工具未安装，请检查扩展设置",false);return;
-                        }
-                        JSONObject variables=new JSONObject(files.nativeTools),extra=entry.optJSONObject("env");
-                        if(extra!=null)for(java.util.Iterator<String> names=extra.keys();names.hasNext();){
-                            String key=names.next();if(!variables.has(key)&&!key.startsWith("LD_")&&!key.startsWith("CCAPP_"))variables.put(key,extra.getString(key));
-                        }
-                        entry.put("env",variables).put("command",new java.io.File(loader,cmd).getPath()).put("cwd",run.cwd);
+                    try{mcpLoaded=McpRuntime.prepare(run.mcp,files.nativeTools,run.cwd,mcpUnavailable);}
+                    catch(Exception bad){end("MCP 环境变量与本机运行环境冲突，请检查扩展配置",false);return;}
+                    if(mcpLoaded.length()>0){
+                        // The default shared grace is 1 second. Allow the configured per-server startup timeout.
+                        params.getJSONObject("config").put("mcp_servers",mcpLoaded).put("mcp_optional_startup_grace_ms",0);
                     }
-                    params.getJSONObject("config").put("mcp_servers",run.mcp);
                 }
             }
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
@@ -763,6 +758,9 @@ final class Session implements Closeable {
                     if(!nativeAllowed()){end("完全访问授权已撤销，未发送任务",true);return;}
                     nativeGrant=new NativeGrant(accountScope,run.cwd,nativeGrant.directory(),tid,nativeGrant.servers());
                     nativeGrants.put(run.session,nativeGrant);
+                    for(String unavailable:mcpUnavailable)mcpReport(unavailable,obj("phase","unavailable"));
+                    if(!mcpUnavailable.isEmpty())run.notice("部分 MCP 缺少启动程序："+String.join("、",mcpUnavailable)+"。请在扩展中检查工具安装。");
+                    if(!run.text.equals("/compact"))refreshMcp();
                 }
                 if(interactive){
                     ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
@@ -787,6 +785,36 @@ final class Session implements Closeable {
                     adoptTurn(reply.getJSONObject("turn").getString("id"));
                 });
             });
+        }
+        JSONObject mcpLoaded=new JSONObject();
+        final java.util.List<String> mcpUnavailable=new java.util.ArrayList<>();
+        final java.util.Set<String> inspecting=new java.util.HashSet<>();
+        final java.util.ArrayDeque<String> waitingMcp=new java.util.ArrayDeque<>();
+        final Map<String,Integer> mcpRevision=new HashMap<>();
+        final java.util.Set<String> mcpQueried=new java.util.HashSet<>();
+        void mcpReport(String name,JSONObject state){
+            if(!live()||run.cancelled||!run.fullAccess()||!run.mcp.has(name)||relay==null||!nativeAllowed())return;
+            relay.accept(obj("op","mcpStatus","id",run.id,"name",name,"state",state));
+        }
+        void refreshMcp()throws IOException{
+            if(!live()||run.cancelled||tid.isEmpty()||!nativeAllowed())return;
+            for(var it=mcpLoaded.keys();it.hasNext();){
+                String n=it.next();if(!inspecting.contains(n)&&!waitingMcp.contains(n))waitingMcp.add(n);
+            }
+            pumpMcp();
+        }
+        void pumpMcp()throws IOException{
+            while(!waitingMcp.isEmpty()&&inspecting.size()<4&&live()&&!run.cancelled&&nativeAllowed()){
+                String name=waitingMcp.removeFirst();if(!inspecting.add(name))continue;
+                mcpQueried.add(name);int seq=mcpRevision.getOrDefault(name,0);
+                rpc("mcpServerStatus/list",McpRuntime.query(tid,name),(result,error)->{
+                    inspecting.remove(name);if(!live()||run.cancelled||!nativeAllowed())return;
+                    JSONObject snap=McpRuntime.inventory(name,result,error);
+                    if(mcpRevision.getOrDefault(name,0)==seq)mcpReport(name,snap);
+                    else if(!waitingMcp.contains(name))waitingMcp.addLast(name);
+                    pumpMcp();
+                });
+            }
         }
         void adoptTurn(String id)throws Exception{
             if(!live()||!turnId.isEmpty()||id.isEmpty()||finished.contains(tid+":"+id))return;
@@ -880,6 +908,16 @@ final class Session implements Closeable {
         }
         void event(String method,JSONObject p)throws Exception{
             if(!live())return;
+            if(method.equals("mcpServer/startupStatus/updated")){
+                String n=p.optString("name");if(!mcpLoaded.has(n))return;
+                JSONObject state=McpRuntime.startup(p);String phase=state.optString("phase");
+                if(!phase.equals("starting"))mcpRevision.merge(n,1,Integer::sum);
+                mcpReport(n,state);
+                if(phase.equals("connected")&&!mcpQueried.contains(n)&&!waitingMcp.contains(n)&&!inspecting.contains(n)){
+                    waitingMcp.addLast(n);pumpMcp();
+                }
+                return;
+            }
             if(method.equals("serverRequest/resolved")){discardApproval(p.opt("requestId"));resolveDevice(p.opt("requestId"));return;}
             if(method.equals("turn/started")){adoptTurn(p.getJSONObject("turn").getString("id"));return;}
             if(method.equals("thread/closed")){end("线程已关闭",true);return;}
@@ -901,6 +939,10 @@ final class Session implements Closeable {
                     String k=item.optString("id");
                     if(method.equals("item/started")&&fileItems.size()<12&&item.toString().length()<=20000)fileItems.put(k,item);
                     if(method.equals("item/completed"))fileItems.remove(k);
+                }
+                if(method.equals("item/completed")&&item!=null&&"mcpToolCall".equals(item.optString("type"))&&mcpLoaded.has(item.optString("server"))){
+                    boolean success="completed".equals(item.optString("status"))&&item.isNull("error");
+                    mcpReport(item.optString("server"),obj("call",success?"completed":"failed"));
                 }
                 if(check!=null&&method.equals("item/completed"))check.observe(p.optJSONObject("item"));
                 run.event(method,p);
@@ -963,6 +1005,15 @@ final class Session implements Closeable {
     private void pluginReply(String id,JSONObject result){
         if(relay!=null)relay.accept(obj("op","nativeReply","id",id,"result",result));
     }
+    void refreshMcpStatus(JSONObject msg){
+        action(()->{
+            JSONObject args=msg.optJSONObject("args");String id=msg.optString("id");
+            Lane lane=args==null?null:running.get(args.optString("runId"));
+            if(lane==null||!accountScope.equals(args.optString("scope"))||!lane.run.session.equals(args.optString("sid"))
+                    ||!lane.live()||lane.tid.isEmpty()||!lane.nativeAllowed()||lane.run.cancelled){pluginReply(id,obj("ok",false));return;}
+            lane.refreshMcp();pluginReply(id,obj("ok",true));
+        });
+    }
     void pluginAction(JSONObject msg){
         action(()->{
             JSONObject args=msg.optJSONObject("args");String id=msg.optString("id");
@@ -990,6 +1041,7 @@ final class Session implements Closeable {
                 boolean remove=operation.equals("uninstall");
                 JSONObject params=remove?obj("pluginId",target):obj("keyPath","plugins.\""+target+"\".enabled","value",operation.equals("enable"),"mergeStrategy","replace");
                 rpc(remove?"plugin/uninstall":"config/value/write",params,(answer,error)->{
+                    if(!loggedIn||!scope.equals(accountScope)){pluginReply(id,obj("ok",false,"message","账号已变化，请刷新"));return;}
                     if(error==null)nativeGrants.clear();
                     pluginReply(id,obj("ok",error==null,"message",error==null?"已保存":"Codex 未接受此变更"));
                 });

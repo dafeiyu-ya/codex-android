@@ -12,7 +12,7 @@ node tests/turn-input-contract.mjs
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
 fi
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{RuntimeFiles,AndroidCommand,AttachmentLimits,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java tests/DocumentChecks.java tests/ProjectProtocol.java
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{RuntimeFiles,AndroidCommand,AttachmentLimits,McpRuntime,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java tests/DocumentChecks.java tests/ProjectProtocol.java
 java -cp "$d:$json" ai.codexia.DocumentChecks "$d"
 args=()
 if [[ ${1:-} == --live ]]; then
@@ -43,7 +43,7 @@ PYAPK
 fi
 java -cp "$d:$json" ai.codexia.Checks "${args[@]}"
 mkdir -p "$d/trace"
-javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{AndroidCommand,AttachmentLimits,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
+javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{AndroidCommand,AttachmentLimits,McpRuntime,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
 java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" ai.codexia.Trace
 
 if [[ ${1:-} == --live ]]; then

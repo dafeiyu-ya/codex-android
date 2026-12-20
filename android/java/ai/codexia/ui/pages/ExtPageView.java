@@ -124,6 +124,10 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
     }
 
     @Override public String pageId() { return "ext"; }
+    @Override public void onStreamEvent(ai.codexia.ui.model.NativeStreamEvent ev){
+        if(visible&&!destroyed&&!paused&&(ev instanceof ai.codexia.ui.model.NativeStreamEvent.CapsUpdated
+                || ev instanceof ai.codexia.ui.model.NativeStreamEvent.RunLifecycle))mcpCmdsSec.loadMcp();
+    }
     @Override public View asView() { return this; }
     @Override public boolean onBackPressed() { if (mcpCmdsSec.onBackPressed()) return true; if (activeDialog != null && activeDialog.isShowing()) { dismissDialog(); return true; } return false; }
     @Override public void onPause() { paused = true; cancelAllPolls(); }
@@ -164,7 +168,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
     private void loadAll() { modCompSec.loadAllOnEnter(); loadPlugins(); loadSkills(); mcpCmdsSec.loadAllOnEnter(); }
     private void syncStaticCopy() {
         nextTurnTip.setText(NativeTheme.t("修改自下条消息生效。")); pluginHeader.setTitle(NativeTheme.t("插件"));
-        skillHeader.setTitle(NativeTheme.t("技能"));skillHeader.setSubtitle(NativeTheme.t("用 /skill 目录名 任务内容 将所选说明发送给 Codex，不自动加载。")); skillHeader.setAction(NativeTheme.t("从 zip 安装技能"), this::startImportSkills);
+        skillHeader.setTitle(NativeTheme.t("技能"));skillHeader.setSubtitle(NativeTheme.t("使用 /skill 目录名 任务内容；目录名含空格时用双引号包围。技能不会自动加载。")); skillHeader.setAction(NativeTheme.t("从 zip 安装技能"), this::startImportSkills);
     }
 
     private void loadPlugins() {
@@ -172,7 +176,7 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         final int seq = ++pluginSeq;
         runIo(() -> { NativeExtClient.PluginsResult r = NativeExtClient.fetchPlugins(appCtx); postUi(() -> {
             if (seq != pluginSeq || !visible) return;
-            if (!r.ok()) { if (!plugins.isEmpty()) toast(r.error()); else { pluginErr = r.error(); renderPlugins(); } return; }
+            if (!r.ok()) { plugins=List.of();pluginErr = r.error();renderPlugins();syncSummaryAndChrome();return; }
             pluginErr = ""; plugins = r.items(); renderPlugins(); syncSummaryAndChrome();
         }); }, null);
     }
@@ -241,6 +245,8 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
             row.addView(head, new LinearLayout.LayoutParams(MP, WC));
             String desc = s.orphan() ? NativeTheme.t("这个文件夹里没有 SKILL.md（可能是以前导入到一半失败留下的），可以删掉。") : s.effectiveDesc(zh);
             if (!desc.isEmpty()) { TextView dv = addLine(row, theme, 12.5f, theme.fgSub, desc, 3); dv.setMaxLines(3); dv.setEllipsize(TextUtils.TruncateAt.END); }
+            if(!s.orphan()&&!"off".equals(mode)&&!s.dir().equals(s.name()))
+                addLine(row,theme,12f,theme.fgMuted,"/skill "+(s.dir().contains(" ")?"\""+s.dir()+"\"":s.dir()),3);
             if (!s.readonly()) {
                 WrapRow acts = new WrapRow(ctx, theme.dp(6), theme.dp(6)); boolean dis = skillBusy.contains(s.dir());
                 if (!s.orphan()) addActBtn(acts, ctx, theme, skillModeLabel(mode) + " ▾", "ghost", !dis, () -> openSkillModeDialog(s));
@@ -386,8 +392,8 @@ public final class ExtPageView extends FrameLayout implements CenterPageView {
         strip.setVisibility(VISIBLE); if (!specs.equals(prev)) strip.setChips(specs);
         if (!next.equals(strip.getActiveId())) strip.setActive(next); return next;
     }
-    static String skillModeLabel(String mode) { return switch (mode == null ? "on" : mode) { case "name-only" -> NativeTheme.t("只露名字"); case "user-invocable-only" -> NativeTheme.t("只能你调用"); case "off" -> NativeTheme.t("关"); default -> NativeTheme.t("开"); }; }
-    static String offTip() { return NativeTheme.t("停用后 Codex 看不到它，命令文件还在，随时可以启用。"); }
+    static String skillModeLabel(String mode) { return switch (mode == null ? "on" : mode) { case "name-only" -> NativeTheme.t("只露名字"); case "user-invocable-only" -> NativeTheme.t("仅手动调用"); case "off" -> NativeTheme.t("关"); default -> NativeTheme.t("开"); }; }
+    static String offTip() { return NativeTheme.t("停用不会删除命令文件，也不是系统执行限制。"); }
     static String joinList(List<String> items) { return String.join(NativeTheme.t("、"), items); }
     static LinearLayout vBox(Context ctx) { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.VERTICAL); return l; }
     static LinearLayout hBox(Context ctx) { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.HORIZONTAL); l.setBaselineAligned(false); return l; }

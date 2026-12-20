@@ -91,9 +91,10 @@ public final class NativePagesClient {
         return new CapsPermBundle(pair.first(), pair.second());
     }
 
-    public static McpStatusResult fetchMcpListStatus(Context ctx) {
+    public static McpStatusResult fetchMcpListStatus(Context ctx) {return fetchMcpListStatus(ctx,"");}
+    public static McpStatusResult fetchMcpListStatus(Context ctx,String sid) {
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(
-            ctx, "/api/cli?cmd=" + Uri.encode("mcp list"), TIMEOUT_MCP_CLI_MS);
+            ctx, "/api/cli?cmd=" + Uri.encode("mcp list")+"&sessionId="+Uri.encode(sid==null?"":sid), TIMEOUT_MCP_CLI_MS);
         return res.ok() ? parseMcpListBody(res.body()) : new McpStatusResult(false, List.of(), "", res.error());
     }
 
@@ -120,7 +121,9 @@ public final class NativePagesClient {
     public static McpStatusResult parseMcpListBody(String body) {
         try {
             CapsModels.CliOutput cli = CapsModels.parseCliOutput(body);
-            List<CapsModels.McpServer> servers = CapsModels.parseMcpListOutput(cli.out());
+            Map<String,Object> bodyMap=MiniJson.asObj(MiniJson.parse(body));
+            List<CapsModels.McpServer> servers = bodyMap.get("mcpServers") instanceof List<?>
+                ? CapsModels.parseCapabilities(body).mcpServers() : CapsModels.parseMcpListOutput(cli.out());
             if ((cli.code() != 0 || cli.timeout()) && servers.isEmpty()) {
                 String outTrim = cli.out().trim();
                 if (outTrim.length() > 200) outTrim = outTrim.substring(0, 200) + "…";

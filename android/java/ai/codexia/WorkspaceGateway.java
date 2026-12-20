@@ -203,6 +203,7 @@ final class WorkspaceGateway {
                     case "native":
                         if("codexPlugins".equals(m.optString("action")))session.pluginAction(m);
                         else if("stopTerminal".equals(m.optString("action")))session.terminalStop(m);
+                        else if("mcpRefresh".equals(m.optString("action")))session.refreshMcpStatus(m);
                         else actions.handle(m,this::write);
                         break;
                     case "workIsland": actions.frame(m.optJSONObject("frame"));break;

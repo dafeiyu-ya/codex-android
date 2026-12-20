@@ -1,3 +1,4 @@
+import {beginMcp,noteMcp,resetMcp} from './mcp-state.mjs';
 import {bindTools} from './thread-tools.mjs';
 import {checkedAttachments} from './turn-input.mjs';
 import {ensureLoaderBin} from './terminal.mjs';
@@ -81,9 +82,13 @@ function begin(){
     publish({type:"tasks",sessionId:s.id,tasks:[]});
     emit(r,{type:'run_start',text:r.text,cid:r.cid,startedAt:r.startedAt,cwd:s.cwd,follow:r.follow});
     emit(r,{type:'session_created',cwd:s.cwd});state();
-    let mcp={};
+    let mcp={};const mcpIssues=[];
     if(exclusive(r.permMode)&&!SETTINGS.safeMode){
-      try{ensureLoaderBin();mcp=activeServers()}catch{end(r,{error:'MCP 或工具配置不可用，请在扩展中检查'});return}
+      try{ensureLoaderBin();mcp=activeServers(mcpIssues)}catch{end(r,{error:'MCP 或工具配置不可用，请在扩展中检查'});return}
+    }
+    if(exclusive(r.permMode)&&r.text!=='/compact'){
+      beginMcp(r,Object.keys(mcp));
+      if(mcpIssues.length)note(r,'已跳过配置不完整的 MCP：'+mcpIssues.join('、')+'。请在扩展中检查。');
     }
     if(s.imported&&!s.threadId)note(r,'导入记录仅供查看，本次新建 Codex 线程，不自动发送旧聊天。');
     if(s.devThread)note(r,'旧对话记录已保留，本次从新的本机线程开始。');
@@ -120,6 +125,7 @@ function end(r,m){
     if(!persist(s))emit(r,{type:'error',message:'会话视图保存失败'});
   }
   RUNS.delete(r.id);
+  if(r.mcpRefresh)clearTimeout(r.mcpRefresh);
   emit(r,{type:'run_end',outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,aborted:!!m.aborted,failed:!!m.error,durationMs});
   if(process.env.POCKET_NATIVE&&!m.aborted)command({op:'taskEnded'});
   if(m.aborted||m.error)for(const q of pending)if(q.sessionId===r.sessionId)q.held=true;
@@ -135,6 +141,7 @@ export function onHost(m){
   }
   if(m.op==='identity'){
     if(m.scope!==identity.scope){
+      resetMcp();
       identity.ready=false;
       if(RUNS.size){ for(const r of RUNS.values())end(r,{aborted:true,disconnected:true}); }
       identity.limits=null;pending.length=0;idem.clear();follows.clear();dropAccountReplay();setScope(m.scope||'');restoreQueue(pending,idem);
@@ -146,6 +153,13 @@ export function onHost(m){
   if(m.op==='limits'&&identity.loggedIn){identity.limits=m.limits;publish({type:'quota'});return;}
   const r=RUNS.get(m.id);if(!r)return;
   const s=getSession(r.sessionId);
+  if(m.op==='mcpStatus'){
+    if(m.state&&noteMcp(r,{...m.state,name:m.name})){
+      // Never persist raw RPC messages or server-provided error strings in session history.
+      if(!r.mcpRefresh)r.mcpRefresh=setTimeout(()=>{r.mcpRefresh=null;if(RUNS.get(r.id)===r)publish({type:'caps_updated'});},300);
+    }
+    return;
+  }
   if(m.op==='thread') {
     const renew=s?.threadId&&s.threadId===m.replaces&&m.thread!==s.threadId&&r.permMode==='insane'&&m.registeredExec===true;
     if(!s || !m.thread || (!renew&&!s.devThread && s.threadId && s.threadId!==m.thread))return;

@@ -351,7 +351,8 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         addPickRow(ctx, card, proj.id(), NativeTheme.t("思考强度"), proj.effort(), proj.effort().isEmpty() ? follow : proj.effort(), eo, "effort", false);
         List<ProjectDialogs.PickOption> pmo = new ArrayList<>(); pmo.add(new ProjectDialogs.PickOption("", follow)); for (String k : ProjectModels.PERM_MODES) pmo.add(new ProjectDialogs.PickOption(k, NativeTheme.t(ProjectModels.permShortKey(k))));
         addPickRow(ctx, card, proj.id(), NativeTheme.t("权限模式"), proj.perm(), proj.perm().isEmpty() ? follow : NativeTheme.t(ProjectModels.permShortKey(proj.perm())), pmo, "perm", false);
-        String mcpDesc = detail.mcpServers().isEmpty() ? NativeTheme.t("尚未启用服务，可在扩展中配置") : NativeTheme.f("完全访问可用：{0}", String.join(NativeTheme.t("、"), detail.mcpServers()));
+        String mcpDesc = detail.mcpServers().isEmpty() ? NativeTheme.t("尚未启用服务，可在扩展中配置") : NativeTheme.f("已启用配置：{0}", String.join(NativeTheme.t("、"), detail.mcpServers()));
+        if(detail.hasMcpFile())mcpDesc+=" · .mcp.json 仅供查看，服务需在扩展中启用";
         ImageView ch = null; if (detail.hasMcpFile()) { ch = ProjectDialogs.iv(ctx); ThemeIcons.applyTo(ch, "ic_chev_right", theme.tokens.fg3Decor); ch.setLayoutParams(new LinearLayout.LayoutParams(theme.dp(16), theme.dp(16))); }
         LinearLayout mcpRow = ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.t("MCP 服务器"), true, mcpDesc, ch);
         if (detail.hasMcpFile()) ProjectDialogs.clickable(mcpRow).setOnClickListener(v -> { if (host != null) host.openPath(detail.mcpFile()); });

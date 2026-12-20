@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.24.0",
+    "date": "2026-12-20",
+    "title": "MCP configuration and live discovery",
+    "md": "- Preserve named HTTP headers and stdio environment variables, including recognizable legacy entries.\n- Save and enable explicitly, or save without starting a service. Show thread-scoped connection and tool discovery evidence.\n- Honor component disablement and project command scope. Support quoted skill directories."
+  },
+  {
     "v": "0.23.0",
     "date": "2026-12-19",
     "title": "Shorter instructions and session-aware tools",

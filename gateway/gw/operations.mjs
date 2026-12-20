@@ -1,10 +1,10 @@
-import {mcpNames} from './codex-extensions.mjs';
+import {mcpSummary} from './codex-extensions.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {CFG,PREFIX} from './config.mjs';
 import {SETTINGS} from './settings-store.mjs';
 import {NEXT,readJsonObj,sendJson} from './http.mjs';
-import {identity} from './runs.mjs';
+import {identity,runOfSession} from './runs.mjs';
 import {modInstalled,modulesInfo,moduleBusy} from './modules.mjs';
 import {devkitIdentity,compIndex,componentBusy} from './components.mjs';
 import {envFactsStatus,envFactsRerun,devkitVersion} from './envfacts.mjs';
@@ -100,7 +100,15 @@ export async function routeWorkbench(req,res,u,p){
         ...programs.map(n=>(fs.existsSync(path.join(PREFIX,'bin',n))?'✓ ':'– ')+n)].join('\n');
       return ok({ok:true,code:0,out,stdout:out,err:''});
     }
-    if(cmd==='mcp list')return ok({ok:true,code:0,out:mcpNames().join('\n'),err:''});
+    if(cmd==='mcp list'){
+      const sid=u.searchParams.get('sessionId')||'',r=runOfSession(sid),scope=identity.scope;
+      if(!scope)return sendJson(res,409,{error:'请先登录 Codex'});
+      if(r&&['fullAccess','insane'].includes(r.permMode)&&!SETTINGS.safeMode)
+        await hostRequest('mcpRefresh',{scope,sid,runId:r.id});
+      if(scope!==identity.scope)return sendJson(res,409,{error:'账号已切换，请刷新'});
+      const mcpServers=mcpSummary(sid);
+      return ok({ok:true,code:0,mcpServers,out:mcpServers.map(x=>`${x.name} ${x.type} ${x.status} ${x.detail}`).join('\n'),err:''});
+    }
   }
   return NEXT;
 }

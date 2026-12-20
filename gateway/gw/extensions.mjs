@@ -1,5 +1,5 @@
 import * as prompts from './prompts.generated.mjs';
-import {extensionAction,registerComponent,unregisterComponent} from './codex-extensions.mjs';
+import {extensionAction,registerComponent,unregisterComponent,ownerChanged} from './codex-extensions.mjs';
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -135,7 +135,7 @@ export function listSkills() {
     /* ~/.pocket/skills 不存在或不可读时继续扫描外部技能目录 */
   }
   // 哪些是组件带来的：组件的安装记录里有 skill 名（分类索引条分「组件自带 / 自己装的」）
-  const fromComp = new Map(), ov = skillOverrides();
+  const fromComp = new Map(), ov = skillOverrides(), disabled=new Set(extOff().comp);
   try {
     for (const f of fs.readdirSync(COMP_DIR)) {
       if (f.endsWith(".json")) { const r = compRecord(f.slice(0, -5)); if (r && r.skill) fromComp.set(r.skill, f.slice(0, -5)); }
@@ -153,7 +153,7 @@ export function listSkills() {
     const cid = fromComp.get(d.name) || "", ce = cid && compIndexCache.data && compIndexCache.data.components[cid];
     // 没有 SKILL.md 的目录也列出来（orphan）：官方目录里同名安装会提示「已有同名技能」，这里不列就删不掉，
     // 用户在「显示未安装 / 安装说同名」之间打转（195-J.10）
-    const mode = SKILL_MODES.includes(ov[d.name]) ? ov[d.name] : "on";
+    const mode = disabled.has(cid) ? "off" : SKILL_MODES.includes(ov[d.name]) ? ov[d.name] : "on";
     if (!m) items.push({ dir: d.name, name: d.name, description: "", descEn: "", component: cid, official: false, orphan: true, source: "codex", readonly: false, mode });
     else items.push({ dir: d.name, name: m.name || d.name, description: m.description, descEn: (ce && ce.desc && ce.desc.en) || "", component: cid, official: false, source: "codex", readonly: false, mode });
   }
@@ -221,6 +221,7 @@ async function setOff(kind, id, on) {
       return { ok: false, message: e.message || tz("技能开关没写进去") };
     }
   }
+  if(kind==="comp")ownerChanged(id);
   log(`${kind === "comp" ? "组件" : "模块"} ${id} ${on ? "已启用" : "已停用"}`);
   return { ok: true };
 }
@@ -349,13 +350,14 @@ export async function routeExtensions(req, res, u, p) {
 
 // A skill is user-selected reference text, never an executable hook.
 export function expandSkill(text){
-  const m=/^\/skill\s+(\S+)(?:\s+([\s\S]*))?$/.exec(text);
-  if(!m)return null;
-  const skill=listSkills().find(s=>s.dir===m[1] && s.mode!=='off'&&!s.orphan);
+  const m=/^\/skill\s+(?:"([^"\r\n]+)"|([^\s"]+))(?:\s+([\s\S]*))?$/.exec(text);
+  if(!m){if(/^\/skill(?:\s|$)/.test(text))throw Error('请指定已启用的技能目录名，含空格时用双引号包围');return null;}
+  const name=m[1]||m[2];
+  const skill=listSkills().find(s=>s.dir===name && s.mode!=='off'&&!s.orphan);
   if(!skill||!skillDirOk(skill.dir,listEditableSkillDirs()))throw Error('未找到已启用的技能');
   const dir=path.join(SKILLS_DIR,skill.dir);
   if(!fs.lstatSync(dir).isDirectory())throw Error('技能目录不能是链接');
   const body=readSmallFile(path.join(dir,'SKILL.md'),36000);
   if(!body)throw Error('无法读取技能文档或文档过大');
-  return prompts.extensionsSkillInjection(m[2]||'',skill.dir,body);
+  return prompts.extensionsSkillInjection(m[3]||'',skill.dir,body);
 }
