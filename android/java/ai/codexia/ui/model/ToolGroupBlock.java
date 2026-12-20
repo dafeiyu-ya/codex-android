@@ -27,6 +27,20 @@ public record ToolGroupBlock(
 
     @Override public String blockType() { return "tool_group"; }
 
+    /** A new output preview belongs to the detail rows. Keep the collapsed face mounted. */
+    public boolean sameCollapsedFace(ToolGroupBlock b){
+        if(b==null||expanded||b.expanded||!blockId.equals(b.blockId)||!msgId.equals(b.msgId)||!role.equals(b.role)
+            ||!title.equals(b.title)||!summary.equals(b.summary)||!status.equals(b.status)||items.size()!=b.items.size())return false;
+        for(int i=0;i<items.size();i++){
+            ToolEntry old=items.get(i),next=b.items.get(i);
+            if(old==next)continue;
+            if(old.isThinking()||!old.kind().equals(next.kind())||!old.id().equals(next.id())||!old.status().equals(next.status())
+                ||!old.name().equals(next.name())||!old.summary().equals(next.summary())||!old.action().equals(next.action())
+                ||!old.inputPreview().equals(next.inputPreview()))return false;
+        }
+        return true;
+    }
+
     public List<String> toolIds() {
         return toolIds(items);
     }
@@ -100,7 +114,8 @@ public record ToolGroupBlock(
                     presentStr(p, "summary", cur.summary()),
                     presentStr(p, "inputPreview", cur.inputPreview()),
                     presentStr(p, "outputPreview", cur.outputPreview()),
-                    nonEmpty(MiniJson.str(p, "status", ""), cur.status())
+                    nonEmpty(MiniJson.str(p, "status", ""), cur.status()),
+                    presentStr(p,"action",cur.action())
                 );
                 if (!ne.equals(cur)) {
                     updated.set(idx, ne);
@@ -114,7 +129,7 @@ public record ToolGroupBlock(
                     MiniJson.str(p, "summary", ""),
                     MiniJson.str(p, "inputPreview", ""),
                     MiniJson.str(p, "outputPreview", ""),
-                    MiniJson.str(p, "status", "done")
+                    MiniJson.str(p, "status", "done"),MiniJson.str(p,"action","")
                 ));
                 changed = true;
             }
@@ -131,7 +146,7 @@ public record ToolGroupBlock(
             String s = e.status();
             if ("running".equals(s)) anyRunning = true;
             else if ("background".equals(s)) anyBg = true;
-            else if ("error".equals(s) || "failed".equals(s)) anyErr = true;
+            else if ("declined".equals(s)||"error".equals(s) || "failed".equals(s)) anyErr = true;
             else if ("interrupted".equals(s)) anyIntr = true;
             else if ("cancelled".equals(s) || "stopped".equals(s)) anyCancel = true;
             else if ("unknown".equals(s)) anyUnknown = true;

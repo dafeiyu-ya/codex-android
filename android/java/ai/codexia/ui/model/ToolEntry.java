@@ -11,8 +11,12 @@ public record ToolEntry(
     String summary,
     String inputPreview,
     String outputPreview,
-    String status
+    String status,
+    String action
 ) {
+    public ToolEntry(String id,String kind,String name,String summary,String input,String output,String status){
+        this(id,kind,name,summary,input,output,status,"");
+    }
     private static final String[] PATH_KEYS = {
         "Path", "TargetFile", "AbsolutePath", "ScriptPath", "file_path", "notebook_path", "path"
     };
@@ -26,6 +30,7 @@ public record ToolEntry(
         inputPreview = inputPreview == null ? "" : inputPreview;
         outputPreview = outputPreview == null ? "" : outputPreview;
         status = status == null ? "done" : status;
+        action=action==null?"":action;
         if (!"thinking".equals(kind)&&!"think".equals(kind)) {
             if ("{}".equals(inputPreview.trim())) inputPreview="";
             if ("{}".equals(summary.trim()) || summary.equals(name)) summary="";
@@ -34,7 +39,7 @@ public record ToolEntry(
 
     public ToolEntry withResult(boolean ok, boolean cancelled, String output) {
         String st = cancelled ? "cancelled" : (ok ? "done" : "error");
-        return new ToolEntry(id, kind, name, summary, inputPreview, output == null ? "" : output, st);
+        return new ToolEntry(id, kind, name, summary, inputPreview, output == null ? "" : output, st,action);
     }
 
     public boolean isThinking() {
@@ -49,12 +54,17 @@ public record ToolEntry(
 
     public boolean isUnknown() { return "unknown".equals(status); }
 
-    public boolean isError() { return "error".equals(status) || "failed".equals(status); }
+    public boolean isError() { return "declined".equals(status)||"error".equals(status) || "failed".equals(status); }
 
-    public boolean isDone() { return "done".equals(status) || "completed".equals(status); }
+    public boolean isDone() { return "no_match".equals(status)||"done".equals(status) || "completed".equals(status); }
 
     public String category() {
         if (isThinking()) return "thinking";
+        if("Bash".equals(name))switch(action){
+            case "read":return "read";
+            case "search":return "search";
+            case "listFiles":return "directory";
+        }
         String n = name.toLowerCase(Locale.ROOT);
         switch(n){
             case "android_exec", "exec_command", "write_stdin" -> {return "shell";}

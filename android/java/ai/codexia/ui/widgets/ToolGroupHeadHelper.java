@@ -13,7 +13,6 @@ import android.widget.TextView;
 
 import ai.codexia.ui.model.ToolEntry;
 import ai.codexia.ui.model.ToolGroupBlock;
-import ai.codexia.ui.model.ToolPageWindow;
 import ai.codexia.ui.theme.NativeTheme;
 import ai.codexia.ui.theme.SkinRules;
 import ai.codexia.ui.theme.SpinRingDrawable;
@@ -70,11 +69,6 @@ public final class ToolGroupHeadHelper {
         return toolCount;
     }
 
-    public static boolean isSingleToolUnwrap(ToolGroupBlock block) {
-        // Unwrapped groups render every thinking entry in one holder; never unwrap beyond one raw page.
-        return block != null && block.items().size() <= ToolPageWindow.PAGE_SIZE && countTools(block) == 1;
-    }
-
     public static boolean hasRunningChildStep(ToolGroupBlock block) {
         if (block == null) return false;
         for (ToolEntry e : block.items()) {
@@ -97,6 +91,7 @@ public final class ToolGroupHeadHelper {
 
     public static String effectiveGroupStatus(ToolGroupBlock block) {
         if (block == null) return "done";
+        if(block.items().size()==1&&!block.items().get(0).isThinking())return block.items().get(0).status();
         boolean anyRun = false;
         boolean anyBg = false;
         boolean anyErr = "error".equals(block.status());
@@ -137,7 +132,7 @@ public final class ToolGroupHeadHelper {
                 if (!isThinkKind(items.get(i).kind())) { picked = items.get(i); break; }
             }
             if (!isThinkKind(picked.kind())) {
-                String verb = ToolStepViewHelper.toolVerb(picked.name());
+                String verb = ToolStepContentFormatter.actionVerb(picked);
                 String arg = picked.summary();
                 if (!verb.isEmpty() && !arg.startsWith(verb)) {
                     return arg.isEmpty() ? verb : (verb + " · " + arg);
@@ -194,8 +189,12 @@ public final class ToolGroupHeadHelper {
                 }
             }
             if (!isThinkKind(picked.kind())) {
-                String verb = ToolStepViewHelper.toolVerb(picked.name());
+                String verb = ToolStepContentFormatter.actionVerb(picked);
                 String arg = ToolStepContentFormatter.shortToolArg(picked.summary(), cwd);
+                if(arg.startsWith("{")||arg.equals("null"))arg="";
+                if(picked.name().equals("Bash")&&picked.action().isEmpty()&&(arg.isEmpty()||arg.length()>54||arg.contains(" -lc ")||arg.contains(" -c ")))return NativeTheme.t("运行命令");
+                if(picked.name().equals("Edit")&&arg.isEmpty())return NativeTheme.t("编辑文件");
+                if(".".equals(arg))arg=NativeTheme.t("项目根目录");
                 if (!verb.isEmpty() && !arg.startsWith(verb)) {
                     return arg.isEmpty() ? verb : (verb + " · " + arg);
                 }
@@ -230,8 +229,13 @@ public final class ToolGroupHeadHelper {
         thinkBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(12.5f));
         thinkBody.setIncludeFontPadding(false);
 
-        int wantMinH = isThinkOnly ? 0 : theme.dp(38);
+        int wantMinH = isThinkOnly ? 0 : theme.dp(44);
         if (headCard.getMinimumHeight() != wantMinH) headCard.setMinimumHeight(wantMinH);
+        LinearLayout.LayoutParams nameLp=(LinearLayout.LayoutParams)title.getLayoutParams();
+        LinearLayout.LayoutParams countLp=(LinearLayout.LayoutParams)summary.getLayoutParams();
+        nameLp.width=isThinkOnly?-2:0;nameLp.weight=isThinkOnly?0:1;countLp.width=isThinkOnly?0:-2;countLp.weight=isThinkOnly?1:0;
+        title.setLayoutParams(nameLp);summary.setLayoutParams(countLp);
+        statusView.setMinimumWidth(isThinkOnly?0:theme.dp(54));
         if (isThinkOnly) {
             int thinkInk = rules.standaloneThinkTitleInk(theme.tokens, theme.dark);
             chevronBg.configure(thinkInk, theme.dpF(ToggleTriangleDrawable.sideDp(true)));
@@ -250,7 +254,7 @@ public final class ToolGroupHeadHelper {
                 theme.borderPx(1f), rules.toolCardBorderColor(theme.tokens, theme.dark));
             title.setTextColor(theme.fg);
             title.setTypeface(theme.uiBoldTypeface);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(12.5f));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(13.5f));
             summary.setTextColor(theme.tokens.fg3Decor);
             summary.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(11.5f));
             statusView.setVisibility(View.VISIBLE);
@@ -276,7 +280,9 @@ public final class ToolGroupHeadHelper {
                 stColor = theme.tokens.rules.runningStatusInk(theme.tokens);
                 spinning = true;
             }
-            case "error" -> { stText = NativeTheme.t("有失败"); stColor = theme.errColor; }
+            case "no_match" -> {stText=NativeTheme.t("无匹配");stColor=theme.fgMuted;}
+            case "declined" -> {stText=NativeTheme.t("已拒绝");stColor=theme.warnColor;}
+            case "error","failed" -> { stText = NativeTheme.t("失败"); stColor = theme.errColor; }
             case "interrupted" -> { stText = NativeTheme.t("已中断"); stColor = theme.errColor; }
             case "stopped" -> { stText = NativeTheme.t("已停止"); stColor = theme.errColor; }
             case "unknown" -> { stText = NativeTheme.t("状态未知"); stColor = theme.warnColor; }

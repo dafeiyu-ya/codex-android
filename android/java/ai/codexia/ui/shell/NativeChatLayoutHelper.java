@@ -49,15 +49,15 @@ final class NativeChatLayoutHelper {
         if (!destroyed) pagination.updateStickState();
     };
     private final Runnable fallbackScrollBottomTask = () -> {
-        if (!destroyed) pagination.scrollToBottomImmediate();
+        if (!destroyed&&pagination.mayFollowLive()) pagination.scrollToBottomImmediate();
     };
     private final ViewTreeObserver.OnPreDrawListener tailFollowPreDraw = new ViewTreeObserver.OnPreDrawListener() {
         @Override public boolean onPreDraw() {
             removeTailFollowPreDraw();
-            if (destroyed || !pagination.isStickingToBottom()) return true;
+            if (destroyed || !pagination.mayFollowLive()) return true;
             boolean scrolled = ChatStreamRevealer.followStreamingTail(
                 recyclerView, layoutManager, adapter.getItemCount(),
-                true, () -> recyclerView.post(fallbackScrollBottomTask)
+                true, () -> {recyclerView.removeCallbacks(fallbackScrollBottomTask);recyclerView.post(fallbackScrollBottomTask);}
             );
             if (scrolled && recyclerView.isLayoutRequested() && !tailFollowPreDrawRetried) {
                 tailFollowPreDrawRetried = true;
@@ -92,9 +92,11 @@ final class NativeChatLayoutHelper {
         controller.setOnLivenessChanged(() -> liveSync.onStateOrLivenessChanged(controller.store().getState()));
         adapter.setOnBeforePrependCommit(pagination::preparePrependAnchor);
         adapter.setOnBeforeCommitDispatch(pagination::samplePrependAnchorAtCommit);
+        pagination.setLiveFollow(this::postFollowStreamingTail);
         adapter.setOnTailRevealed(this::postFollowStreamingTail);
         adapter.setOnListCommitted(pureTopPrepend -> {
             ChatState st = controller.store().getState();
+            liveSync.onListCommitted(st);
             if (st.hasMoreNewer()) pagination.setHasMoreNewer(true);
             boolean liveNow = isLiveNow();
             pagination.syncLiveHint(liveNow);
@@ -141,6 +143,7 @@ final class NativeChatLayoutHelper {
     }
 
     void resetViewCaches(ShellLayoutHelper.FoldState foldState) {
+        removeTailFollowPreDraw();recyclerView.removeCallbacks(fallbackScrollBottomTask);
         foldState.clear();
         selectionOverlay.clearPointerSelection();
         chrome.resetBannerDebounce();
@@ -189,7 +192,7 @@ final class NativeChatLayoutHelper {
         if (tailFollowPending && (tailFollowVto == null || !tailFollowVto.isAlive())) {
             removeTailFollowPreDraw();
         }
-        if (destroyed || tailFollowPending || !pagination.isStickingToBottom() || !recyclerView.isAttachedToWindow()) return;
+        if (destroyed || tailFollowPending || !pagination.mayFollowLive() || !recyclerView.isAttachedToWindow()) return;
         ViewTreeObserver vto = recyclerView.getViewTreeObserver();
         if (vto == null || !vto.isAlive()) return;
         tailFollowPending = true;

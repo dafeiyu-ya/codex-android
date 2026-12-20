@@ -69,7 +69,12 @@ public final class Trace {
                     if("end".equals(ev.optString("op")))ends++;
                 }
                 if(bound.isEmpty()||ends!=1||!"原生工作台".contentEquals(output))throw new AssertionError("Codex relay");
-                int pictures=0;
+                int pictures=0,starts=0;
+                for(var event:wire)if(id.equals(event.optString("id"))){
+                    if("activity".equals(event.optString("op"))&&"image".equals(event.optString("stage")))starts++;
+                    if("note".equals(event.optString("op"))&&event.optString("text").contains("正在生成图片"))throw new AssertionError("transient image state in chat");
+                }
+                if(starts!=(i<3?1:0))throw new AssertionError("image activity");
                 for(var e:wire)if(id.equals(e.optString("id"))&&"generatedImage".equals(e.optString("op"))){
                     pictures++;if(GeneratedMedia.read(dir,complete.scope,e.getString("path"),1024).length<16)throw new AssertionError("missing result");
                 }

@@ -38,7 +38,17 @@ public final class ChatPaginationController {
     private final int dragUnstickPx;
 
     private boolean stickToBottom = true;
-    private boolean userDragging;
+    private boolean userDragging,readingHistory;
+    private Runnable streamFollow;
+    public void setLiveFollow(Runnable callback){streamFollow=callback;}
+    public boolean mayFollowLive(){
+        return stickToBottom&&!readingHistory&&!userDragging&&!hasMoreNewer&&!hasDroppedFromBottom&&!anchoredInitialMode
+            &&!pendingPrependCommit&&!toggleAnchor.hasPending()&&recyclerView.getScrollState()==RecyclerView.SCROLL_STATE_IDLE;
+    }
+    public void requestLiveFollow(){
+        if(!mayFollowLive())return;
+        if(streamFollow!=null)streamFollow.run();else scrollToBottomImmediate();
+    }
     private boolean pendingInitialScrollToEnd = true;
     private boolean anchoredInitialMode;
     private boolean pendingPrependCommit;
@@ -86,12 +96,14 @@ public final class ChatPaginationController {
                 if (shouldIgnoreLayoutZeroScroll(dx, dy, rv.isInLayout())) return;
                 if (dy < 0 && userDragging) {
                     if (!isCurrentNearBottom(dragUnstickPx)) {
+                        readingHistory=true;
                         if (stickToBottom) {
                             stickToBottom = false;
                             notifyJumpBtn();
                         }
                     }
                 } else if (!userDragging || dy > 0) {
+                    if(dy>0&&isCurrentNearBottom(dragUnstickPx))readingHistory=false;
                     if (ChatExpandAnchorHelper.shouldReleaseExpandHoldOnScroll(
                         toggleAnchor.isUserExpandHold(), dy, isCurrentNearBottom(dragUnstickPx))) {
                         toggleAnchor.releaseUserExpandHold();
@@ -138,6 +150,7 @@ public final class ChatPaginationController {
     }
 
     public void resetForNewSession() {
+        readingHistory=false;
         stickToBottom = true; pendingInitialScrollToEnd = true; anchoredInitialMode = false;
         pendingPrependCommit = false; pendingAnchorBlockId = ""; pendingAnchorTopOffset = 0; anchorPreCommitPos = -1;
         olderLoadRequested = false; olderCooldownUntilMs = 0L;
@@ -335,9 +348,7 @@ public final class ChatPaginationController {
         }
 
         if (decision == PrependDecision.SCROLL_BOTTOM) {
-            if (!userDragging && recyclerView.getScrollState() != RecyclerView.SCROLL_STATE_DRAGGING) {
-                scrollToBottomImmediate();
-            }
+            requestLiveFollow();
         } else {
             updateStickState();
         }
@@ -383,6 +394,7 @@ public final class ChatPaginationController {
     }
 
     public void scrollToBottomImmediate() {
+        readingHistory=false;
         anchoredInitialMode = false;
         toggleAnchor.resetAll();
         recyclerView.stopScroll();
@@ -425,12 +437,13 @@ public final class ChatPaginationController {
             return;
         }
         toggleAnchor.releaseUserExpandHold();
-        stickToBottom = !hasMoreNewer && isNearBottomPx(range, extent, offset, stickThresholdPx, canDown);
+        if(readingHistory&&!recyclerView.canScrollVertically(1)&&!layoutPending&&!userDragging)readingHistory=false;
+        stickToBottom = !readingHistory&&!hasMoreNewer && isNearBottomPx(range, extent, offset, stickThresholdPx, canDown);
         notifyJumpBtn();
     }
 
     private void notifyJumpBtn() {
-        boolean nextVisible = hasDroppedFromBottom || hasMoreNewer || (!stickToBottom && adapter.getBlockCount() > 4);
+        boolean nextVisible = hasDroppedFromBottom || hasMoreNewer || (!stickToBottom && (readingHistory||adapter.getBlockCount() > 4));
         if (nextVisible != lastJumpVisible) {
             lastJumpVisible = nextVisible;
             if (onJumpBottomVisibility != null) {

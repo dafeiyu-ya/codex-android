@@ -413,7 +413,17 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         if (!controller.store().getState().loadingInitial()) layoutHelper.onToolPage(button);
     }
     @Override public void onToggleToolGroup(String blockId) {
-        if (!controller.store().getState().loadingInitial()) layoutHelper.onToggleToolGroup(blockId);
+        if(controller.store().getState().loadingInitial())return;
+        if(!controller.isToolExpanded(blockId)){
+            for(var block:adapter.currentBlocks())if(block instanceof ai.codexia.ui.model.ToolGroupBlock group&&blockId.equals(group.blockId())){
+                if(group.items().size()==1){
+                    var e=group.items().get(0);
+                    if(!e.isThinking())foldState.setToolStepExpanded(ai.codexia.ui.widgets.ToolStepBatchHelper.childStepKey(blockId,0,e),true);
+                }
+                break;
+            }
+        }
+        layoutHelper.onToggleToolGroup(blockId);
     }
 
     @Override public void onLongPressMessage(String msgId) {

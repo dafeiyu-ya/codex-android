@@ -41,6 +41,9 @@ public final class ToolStepBatchHelper {
 
     /** The input may be a page slice. Keys and row positions still refer to the original group. */
     public static List<FoldedStep> foldRuns(List<ToolEntry> items, String groupBlockId, int startIndex) {
+        return foldRuns(items,groupBlockId,startIndex,null);
+    }
+    public static List<FoldedStep> foldRuns(List<ToolEntry> items,String groupBlockId,int startIndex,java.util.function.Predicate<String> isOpen){
         if (items == null || items.isEmpty()) return List.of();
         String gid = groupBlockId == null ? "" : groupBlockId;
         if (countTools(items) < 3) {
@@ -61,7 +64,7 @@ public final class ToolStepBatchHelper {
         for (int i = 0; i < items.size(); i++) {
             ToolEntry e = items.get(i);
             int index = startIndex + i;
-            String cat = foldableCategory(e);
+            String cat = isOpen!=null&&isOpen.test(childStepKey(gid,index,e))?"":foldableCategory(e);
             if (cat.isEmpty()) {
                 flushRun(out, run, runCat, runStart, gid);
                 out.add(new FoldedStep(false, "", false,
@@ -94,7 +97,7 @@ public final class ToolStepBatchHelper {
     }
 
     private static String foldableCategory(ToolEntry e) {
-        if (e == null || e.isThinking() || !e.isDone()) return "";
+        if (e == null || e.isThinking() || !e.isDone() || "no_match".equals(e.status())) return "";
         String cat = e.category();
         return switch (cat) {
             case "read", "edit", "shell", "search" -> cat;

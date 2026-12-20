@@ -3655,5 +3655,13 @@
   "与 imagegen 技能分开控制，模型与接口需支持生图。": "Independent of the imagegen skill. Requires a compatible model and provider.",
   "关闭后不加载官方随附的技能，不影响本机导入。": "Turn off bundled skills without disabling local imports.",
   "关闭官方 Apps MCP 入口。不影响下方自行配置的服务，插件请在插件区单独管理。": "Controls the Apps MCP connection, not custom servers. Manage plugins separately.",
-  "尚未导入本机技能。支持 SKILL.md 和技能压缩包。": "No local skills. Import SKILL.md or a skill archive."
+  "尚未导入本机技能。支持 SKILL.md 和技能压缩包。": "No local skills. Import SKILL.md or a skill archive.",
+  "正在生成图片…": "Generating image…",
+  "正在读取图片…": "Loading image…",
+  "正在整理结果…": "Finishing up…",
+  "无匹配": "No matches",
+  "运行命令": "Run command",
+  "编辑文件": "Edit file",
+  "路径": "Path",
+  "项目根目录": "Project root"
 }

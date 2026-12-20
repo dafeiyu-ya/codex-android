@@ -872,23 +872,31 @@ final class Session implements Closeable {
         private final java.util.LinkedHashMap<String,String> generated=new java.util.LinkedHashMap<>();
         private final java.util.LinkedHashSet<String> deferredImages=new java.util.LinkedHashSet<>();
         private boolean finalizingImages;
+        private final java.util.Set<String> activeImages=new java.util.HashSet<>();
+        private void updateImageState(){
+            run.activity(!activeImages.isEmpty()?"image":!deferredImages.isEmpty()?"imageRead":"");
+        }
         void imageItem(JSONObject item,boolean done){
             if(run.cancelled||!accountScope.equals(run.scope))return;
             String key=item.optString("id","");if(key.isEmpty()||key.length()>220)return;
-            if(!done){if(imageIds.add(key))run.notice("正在生成图片…");return;}
+            if(!done){if(!generated.containsKey(key)&&imageIds.add(key)){activeImages.add(key);updateImageState();}return;}
+            activeImages.remove(key);
             if(generated.containsKey(key))return;
-            if(!item.isNull("failure")||!java.util.Set.of("completed","success","succeeded").contains(item.optString("status"))){
-                if(imageIds.add("failed:"+key))run.notice("图片生成未完成，未收到有效结果。");deferredImages.remove(key);return;
-            }
-            if(generated.size()>=8){if(imageIds.add("limit"))run.notice("本轮图片数量超出预览上限。");return;}
             try{
-                generated.put(key,GeneratedMedia.store(files.base,run.scope,engineHome,tid,item));deferredImages.remove(key);
-            }catch(Exception unavailable){if(deferredImages.size()<8)deferredImages.add(key);}
+                if(!item.isNull("failure")||!java.util.Set.of("completed","success","succeeded").contains(item.optString("status"))){
+                    if(imageIds.add("failed:"+key))run.notice("图片生成未完成，未收到有效结果。");deferredImages.remove(key);return;
+                }
+                if(generated.size()>=8){if(imageIds.add("limit"))run.notice("本轮图片数量超出预览上限。");return;}
+                try{
+                    generated.put(key,GeneratedMedia.store(files.base,run.scope,engineHome,tid,item));deferredImages.remove(key);
+                }catch(Exception unavailable){if(deferredImages.size()<8)deferredImages.add(key);}
+            }finally{updateImageState();}
         }
         void finishImages(String error,boolean stopped)throws Exception{
             if(!live())return;
             if(stopped||run.cancelled||!accountScope.equals(run.scope)){end(error,true);return;}
             if(!deferredImages.isEmpty()&&generated.size()<8){
+                run.activity("imageRead");
                 String key=deferredImages.iterator().next();deferredImages.remove(key);
                 rpc("thread/images/read",obj("threadId",tid,"turnId",turnId,"itemId",key,"index",0),(r,e)->{
                     if(!live()||run.cancelled||!accountScope.equals(run.scope)){if(live())end("",true);return;}
@@ -899,6 +907,7 @@ final class Session implements Closeable {
                     finishImages(error,false);
                 });return;
             }
+            run.activity("");
             for(String path:generated.values())relay.accept(obj("op","generatedImage","id",run.id,"path",path));
             end(error,false);
         }
@@ -988,6 +997,7 @@ final class Session implements Closeable {
             if(!turnId.isEmpty()){
                 finished.add(tid+":"+turnId);if(finished.size()>128)finished.remove(finished.iterator().next());
             }
+            if(!stopped&&!tid.isEmpty())run.activity("finishing");
             releaseThread(error,"",stopped);
         }
         boolean unsubscribed(JSONObject result,String error){

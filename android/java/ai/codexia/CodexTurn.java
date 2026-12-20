@@ -88,6 +88,7 @@ final class CodexTurn {
         out.accept(obj("op","end","id",id,"error",error,"note",note,"aborted",aborted));
     }
     private void delta(String text) { if(!text.isEmpty())out.accept(obj("op","delta","id",id,"text",text)); }
+    void activity(String stage){if(!ended)out.accept(obj("op","activity","id",id,"stage",stage));}
     void notice(String message){if(!ended)out.accept(obj("op","note","id",id,"text",message));}
     private final Map<String,String> docs=new HashMap<>();
     void documentStart(String key,String name,JSONObject args){
@@ -116,6 +117,50 @@ final class CodexTurn {
     private String previousPlan="";
     private final Map<String,String> tails=new HashMap<>();
     private final Map<String,Long> lastOutput=new HashMap<>();
+    private final Map<String,Long> lastProgress=new HashMap<>();
+    private final Map<String,Integer> updates=new HashMap<>();
+    private static final long OUTPUT_NS=150_000_000L, PROGRESS_NS=200_000_000L;
+    private String relativePath(String path){
+        if(path==null||path.isBlank()||path.indexOf('\n')>=0||path.indexOf('\r')>=0)return "";
+        if(path.startsWith(cwd+"/"))path=path.substring(cwd.length()+1);
+        if(path.equals(cwd)||path.equals("."))return ".";
+        if(java.util.Arrays.stream(path.split("/")).anyMatch(WorkspaceFiles::denied))return "";
+        return Wire.clip(path,240);
+    }
+    // Only use the CLI's explicit classification for a single action. The actual command remains in details.
+    private JSONObject commandInput(JSONObject item){
+        JSONObject input=obj("command",Wire.clip(item.optString("command"),600));
+        org.json.JSONArray actions=item.optJSONArray("commandActions");
+        if(actions==null||actions.length()!=1)return input;
+        JSONObject action=actions.optJSONObject(0);if(action==null)return input;
+        String type=action.optString("type");if(!java.util.Set.of("read","listFiles","search").contains(type))return input;
+        String path=relativePath(action.isNull("path")?"":action.optString("path"));
+        if(path.isEmpty()&&type.equals("read")&&action.isNull("path"))path=relativePath(action.optString("name",""));
+        // Never copy search predicates, credentials or arbitrary MCP output into the collapsed header.
+        try{input.put("action",type);if(!path.isEmpty())input.put("toolSummary",path);}catch(org.json.JSONException impossible){throw new IllegalStateException(impossible);}
+        return input;
+    }
+    private void progress(String method,JSONObject p){
+        String key=p.optString("itemId");boolean mcp=method.equals("item/mcpToolCall/progress");
+        if(key.isEmpty()||!startedItems.contains((mcp?"mcpToolCall:":"fileChange:")+key))return;
+        boolean patch=method.equals("item/fileChange/patchUpdated");
+        long now=System.nanoTime();int n=updates.merge(key,1,Integer::sum);
+        if(!patch&&lastProgress.containsKey(key)&&now-lastProgress.get(key)<PROGRESS_NS)return;
+        lastProgress.put(key,now);
+        String kind="update";JSONObject input=obj();
+        if(patch){
+            org.json.JSONArray changes=p.optJSONArray("changes");if(changes==null||changes.length()==0)return;
+            kind="files";n=changes.length();
+            for(int i=0;i<Math.min(n,48);i++){
+                JSONObject file=changes.optJSONObject(i);if(file==null)continue;
+                String path=relativePath(file.optString("path"));if(!path.isEmpty()){input=obj("path",path);break;}
+            }
+        }else if(mcp){
+            String msg=p.optString("message").trim();
+            if(msg.matches("(?:100|[1-9]?[0-9])%")){kind="percent";n=Integer.parseInt(msg.substring(0,msg.length()-1));}
+        }
+        out.accept(obj("op","progress","id",id,"key",key,"kind",kind,"count",n,"input",input));
+    }
     private final Map<String,Session.ExecResult> deviceResults=new HashMap<>();
     void deviceResult(String key,Session.ExecResult result){
         if(!key.isEmpty()&&deviceResults.size()<128)deviceResults.put(key,result);
@@ -139,11 +184,14 @@ final class CodexTurn {
             String patch=params.optString("diff");
             out.accept(obj("op","diff","id",id,"text",Wire.clip(patch,48000),"limited",patch.length()>48000));return;
         }
+        if(fullAccess()&&(method.equals("item/mcpToolCall/progress")||method.equals("item/fileChange/patchUpdated")||method.equals("item/fileChange/outputDelta"))){
+            progress(method,params);return;
+        }
         if(method.equals("item/commandExecution/outputDelta")&&fullAccess()){
             String key=params.optString("itemId"),chunk=params.optString("delta");
             if(key.isEmpty()||chunk.isEmpty()||!tails.containsKey(key))return;
             String text=tail(tails.get(key)+chunk,12000);tails.put(key,text);
-            long now=System.nanoTime();if(now-lastOutput.getOrDefault(key,0L)>=500000000L){
+            long now=System.nanoTime();if(!lastOutput.containsKey(key)||now-lastOutput.get(key)>=OUTPUT_NS){
                 lastOutput.put(key,now);out.accept(obj("op","output","id",id,"key",key,"text",tail(text,3500)));
             }return;
         }
@@ -170,9 +218,10 @@ final class CodexTurn {
                     "total",counts(usage.optJSONObject("total")),"window",usage.optLong("modelContextWindow",0)));
             return;
         }
-        if(method.equals("item/agentMessage/delta")) {
-            String key=params.optString("itemId"), text=params.optString("delta");
-            if(text.isEmpty()||!key.isEmpty()&&completedItems.contains("agentMessage:"+key))return;
+        if(method.equals("item/agentMessage/delta")||method.equals("item/plan/delta")) {
+            String kind=method.equals("item/plan/delta")?"plan":"agentMessage";
+            String key=kind+":"+params.optString("itemId"),text=params.optString("delta");
+            if(text.isEmpty()||completedItems.contains(key))return;
             activeMessage=key;
             StringBuilder buf=streamed.get(key);
             if(buf==null){buf=new StringBuilder();streamed.put(key,buf);if(!first)delta("\n\n"); first=false;}
@@ -188,7 +237,9 @@ final class CodexTurn {
             if(done){if(!completedItems.add(ident))return;startedItems.remove(ident);}
             else if(completedItems.contains(ident)||!startedItems.add(ident))return;
         }
-        if(kind.equals("agentMessage")&&done){
+        if(done){lastProgress.remove(key);updates.remove(key);}
+        if((kind.equals("agentMessage")||kind.equals("plan"))&&done){
+            key=kind+":"+key;
             StringBuilder buf=streamed.remove(key);
             String text=i.optString("text");
             if(buf==null){if(text.isEmpty())return;activeMessage=key;if(!first)delta("\n\n");first=false;delta(text);}
@@ -201,10 +252,10 @@ final class CodexTurn {
             String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true);
             Session.ExecResult actual=done?deviceResults.remove(key):null;
             if(actual!=null){
-                out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"done",true,"failed",actual.code()!=0,
+                out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"done",true,"failed",actual.code()!=0,"cancelled",actual.code()==-5,
                     "exitCode",actual.code()<0?JSONObject.NULL:actual.code(),"display",excerpt(actual.text()),"text",deviceSource+" · "+(switch(actual.code()){case -1->"授权失效";case -2->"执行超时";case -3->"未授权";case -4->"命令无效";case -5->"已取消";case -6->"启动失败";default->"exit "+actual.code();})));return;
             }
-            out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.cardLabel(command)),"done",done,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
+            out.accept(obj("op","tool","id",id,"key",key,"name",AndroidCommand.NAME,"input",obj("description",AndroidCommand.cardLabel(command)),"done",done,"rawStatus",state,"failed",failed,"text",deviceSource+(failed?" · 未完成":"")));return;
         }
         if(kind.equals("dynamicToolCall")&&(WorkspaceFiles.supports(i.optString("tool"))||TurnQuestion.ASK.equals(i.optString("tool"))))return;
         if(kind.equals("fileChange")){
@@ -223,7 +274,7 @@ final class CodexTurn {
                 patch.append('\n');if(done)patch.append(Wire.clip(change.optString("diff"),8000)).append('\n');
             }
             String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined");
-            out.accept(obj("op","tool","id",id,"key",key,"name","Edit","done",done,"input",obj("path",firstFile),
+            out.accept(obj("op","tool","id",id,"key",key,"name","Edit","done",done,"rawStatus",state,"input",obj("path",firstFile),
                 "text",(failed?"未完成":done?"已处理":"编辑中")+" · "+count+" 个文件","display",Wire.clip(patch.toString(),12000),"failed",failed));return;
         }
         if(kind.equals("collabAgentToolCall")){
@@ -256,11 +307,11 @@ final class CodexTurn {
             boolean empty=done&&!state.equals("declined")&&!i.isNull("aggregatedOutput")&&ShellOutcome.noMatch(i.optString("command"),i.optString("aggregatedOutput"),exit);
             String label=empty?"本机 · 未找到匹配 · exit 1":state.equals("declined")?"本机 · 已拒绝":exit<0?displayState(state):"本机 · exit "+exit;
             out.accept(obj("op","tool","id",id,"key",key,"name","Bash","done",done,"rawStatus",state,"exitCode",exit,
-                "input",obj("command",Wire.clip(i.optString("command"),600)),"display",detail,
+                "input",commandInput(i),"outcome",empty?"no_match":"","display",detail,
                 "text",label,"failed",done&&!empty&&(exit>0||state.equals("failed")||state.equals("declined"))));
             return;
         }
-        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"text",displayState(state),
+        out.accept(obj("op","tool","id",id,"key",key,"name",name,"done",done,"rawStatus",state,"text",displayState(state),
             "failed",state.equals("failed")||state.equals("declined")||!i.optBoolean("success",true)));
     }
     private static JSONObject counts(JSONObject j) {

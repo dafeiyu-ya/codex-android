@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.30.0",
+    "date": "2026-12-20",
+    "title": "Smoother replies and stable tool steps",
+    "md": "- Send the leading text immediately. Show real tool activity while short prose catches up. Keep the pace of long passages and code, with the same expandable header for one or more steps.\n- Use reported command actions, patch late file paths and show sanitized progress. Keep manual scroll position and distinguish no matches, declined actions and interruptions.\n- Keep image generation and finishing status transient. Restore a single reply header, duration and action row in older image conversations while retaining errors and user interjections."
+  },
+  {
     "v": "0.29.0",
     "date": "2026-12-20",
     "title": "Native skills, Codex controls and generated images",

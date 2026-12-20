@@ -72,10 +72,21 @@ public final class ToolStepContentFormatter {
         ToolStepRichBodyHelper.RichBindResult rich = ToolStepRichBodyHelper.bindRichSection(
             rv, entry.name(), entry.inputPreview(), theme, styleDirty);
         String inpStr = rich.remainingInput();
+        String caption=NativeTheme.t("参数");
+        if(inpStr.startsWith("{")&&inpStr.endsWith("}"))try{
+            var fields=ai.codexia.ui.model.MiniJson.asObj(ai.codexia.ui.model.MiniJson.parse(inpStr));
+            if(fields.size()==1){
+                String k=fields.keySet().iterator().next();
+                if(("command".equals(k)||"path".equals(k)||"description".equals(k))&&fields.get(k) instanceof String value){
+                    inpStr=value;caption=NativeTheme.t(k.equals("command")?"命令":k.equals("path")?"路径":"操作");
+                }
+            }
+        }catch(RuntimeException invalid){/* A clipped preview stays a preview. */}
 
         if (!inpStr.isEmpty()) {
+            rv.inpLabel.setText(caption);
             if (rv.inpLabel.getVisibility() != View.VISIBLE) {
-                rv.inpLabel.setText(NativeTheme.t("参数"));
+
                 rv.inpLabel.setVisibility(View.VISIBLE);
             }
             if (!rv.inpVisible) {
@@ -259,7 +270,9 @@ public final class ToolStepContentFormatter {
     }
 
     public static String statusLabel(String status) {
-        if ("running".equals(status)) return NativeTheme.t("在跑");
+        if ("no_match".equals(status)) return NativeTheme.t("无匹配");
+        if ("declined".equals(status)) return NativeTheme.t("已拒绝");
+        if ("running".equals(status)) return NativeTheme.t("运行中");
         if ("background".equals(status)) return "○ " + NativeTheme.t("后台运行");
         if ("interrupted".equals(status)) return NativeTheme.t("中断");
         if ("unknown".equals(status)) return NativeTheme.t("状态未知");
@@ -271,6 +284,8 @@ public final class ToolStepContentFormatter {
     }
 
     public static int statusColor(String status, NativeTheme theme) {
+        if("declined".equals(status))return theme.warnColor;
+        if("no_match".equals(status))return theme.fgMuted;
         if ("running".equals(status) || "background".equals(status)) {
             return theme.tokens.rules.runningStatusInk(theme.tokens);
         }
@@ -380,7 +395,7 @@ public final class ToolStepContentFormatter {
 
     public static CharSequence formatStepHead(ToolEntry entry, NativeTheme theme, String cwd) {
         String ck = entry.isThinking() + "|" + entry.name() + "|" + entry.summary() + "|" + cwd
-            + "|" + ai.codexia.ui.theme.NativeFontLoader.activeFontTag()+"|"+Locale.getDefault()+"|"+toolVerb(entry.name())
+            + "|" + ai.codexia.ui.theme.NativeFontLoader.activeFontTag()+"|"+Locale.getDefault()+"|"+actionVerb(entry)
             + "|" + theme.tokens.toolColor + "|" + theme.tokens.fg3Decor + "|" + theme.dark;
         if (!entry.summary().isEmpty()) {
             synchronized (HEAD_CACHE) { CharSequence hit = HEAD_CACHE.get(ck); if (hit != null) return hit; }
@@ -400,7 +415,7 @@ public final class ToolStepContentFormatter {
             if (!entry.summary().isEmpty()) synchronized (HEAD_CACHE) { HEAD_CACHE.put(ck, res); }
             return res;
         }
-        String verb = toolVerb(entry.name());
+        String verb = actionVerb(entry);
         sb.append(verb);
         sb.setSpan(new ForegroundColorSpan(theme.tokens.toolColor), 0, verb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         sb.setSpan(RichTextFormatter.typefaceSpan(theme.uiBoldTypeface), 0, verb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -408,6 +423,7 @@ public final class ToolStepContentFormatter {
         rawArg = ToolStepRichBodyHelper.summarizeStepsFallback(entry.name(), rawArg, entry.inputPreview());
         if("{}".equals(rawArg.trim())||rawArg.equals(entry.name()))rawArg="";
         if(rawArg.startsWith("{")&&isPathLikeArg(entry))rawArg=entry.inputPath();
+        if(rawArg.startsWith("{")&&entry.summary().isBlank())rawArg="";
         String arg = shortToolArg(rawArg, cwd);
         boolean pathLike = isPathLikeArg(entry);
         if (pathLike && arg.length() > 72) arg = middleTruncatePath(arg, 72);
@@ -466,6 +482,14 @@ public final class ToolStepContentFormatter {
             || s.contains(".avif") || s.contains(".heic") || s.contains(".heif");
     }
 
+    public static String actionVerb(ToolEntry entry){
+        if("Bash".equals(entry.name()))switch(entry.action()){
+            case "read": return NativeTheme.t("读取");
+            case "search": return NativeTheme.t("搜索");
+            case "listFiles": return NativeTheme.t("查看目录");
+        }
+        return toolVerb(entry.name());
+    }
     public static String toolVerb(String name) {
         if (name == null || name.isEmpty()) return NativeTheme.t("执行");
         String n = normalizeToolKey(name);

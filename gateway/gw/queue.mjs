@@ -1,3 +1,4 @@
+import {textClock,stepInput,stepOutcome} from './stream-delivery.mjs';
 import {apiId,defaults} from './model-providers.mjs';
 import {beginMcp,noteMcp,resetMcp} from './mcp-state.mjs';
 import {bindTools} from './thread-tools.mjs';
@@ -48,9 +49,11 @@ function steer(r,text,key){
   });
 }
 const command = msg => process.stdout.write('@pocket '+JSON.stringify(msg)+'\n');
-export function flushPend(r) {
-  if(!r.pending)return;
-  const text=r.pending;r.pending='';emit(r,{type:'delta',text});
+const textFlow=textClock((r,text)=>{if(RUNS.get(r.id)===r)emit(r,{type:'delta',text});});
+export function flushPend(r){textFlow.flush(r);}
+function activity(r,value){
+  if(value===(r.activity||''))return;
+  flushPend(r);r.activity=value;emit(r,{type:'turn_activity',activity:value});
 }
 export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
@@ -116,7 +119,15 @@ function resolve(r,token,ok){
 }
 function end(r,m){
   if(m.disconnected)identity.ready=false;
+  if(r.finishTimer)clearTimeout(r.finishTimer);
   flushPend(r);
+  for(const [key,row] of r.cards||[]){
+    if(row.finished)continue;
+    const outcome=m.aborted?'interrupted':m.error?'error':'unknown';
+    delete row.lastOutput;delete row.progress;
+    Object.assign(row,{outcome,ok:false,text:''});
+    emit(r,{type:'tool_result',id:key,tool_use_id:key,text:'',ok:false,outcome});
+  }
   for(const request of steering.values())if(request.run===r)request.finish(false);
   const s=getSession(r.sessionId),durationMs=Date.now()-r.startedAt;
   for(const q of [...r.perms])resolve(r,q.id,false);
@@ -195,6 +206,12 @@ export function onHost(m){
     if(!persist(s)){command({op:'stop',id:r.id});note(r,'线程标识无法保存，已请求停止');}
     checkpoint(pending);return;
   }
+  if(m.op==='activity'){
+    if(m.stage==='finishing'){
+      if(!r.finishTimer)r.finishTimer=setTimeout(()=>{if(RUNS.get(r.id)===r)activity(r,'finishing');},250);
+    }else if(['image','imageRead',''].includes(m.stage))activity(r,m.stage);
+    return;
+  }
   if(m.op==='generatedImage'){
     const path=String(m.path||'');
     if(!/^\/\.pocket-images\/[a-f0-9]{32}\.(png|jpg|webp|gif)$/.test(path)||r.answer.includes(path))return;
@@ -204,8 +221,7 @@ export function onHost(m){
   }
   if(m.op==='delta'){
     const text=String(m.text||'');if(!text)return;
-    checkpoint(pending,true);r.answer+=text;r.pending=(r.pending||'')+text;
-    if(!r.flush)r.flush=setTimeout(()=>{r.flush=null;if(RUNS.has(r.id))flushPend(r);},20);return;
+    checkpoint(pending,true);r.answer+=text;textFlow.push(r,text);return;
   }
   if(m.op==='correct') {
     flushPend(r);
@@ -239,12 +255,29 @@ export function onHost(m){
     if(prev)prev.text=text;else timeline(r,{kind:'note',plan:true,text});return;
   }
   if(m.op==='terminals'){r.bgList=m.rows||[];state();return;}
-  if(m.op==='output'&&exclusive(r.permMode)){
-    const key=r.id+':'+String(m.key||'').slice(0,160);
-    const output=redact(String(m.text||'')).slice(-3000);
-    const ev={type:'tool_update',runId:r.id,sessionId:r.sessionId,at:Date.now(),id:key,output,status:'running'};
-    const last=r.log.findIndex(x=>x.type==='tool_update'&&x.id===key);
-    if(last<0)r.log.push(ev);else r.log[last]=ev;
+  if((m.op==='output'||m.op==='progress')&&exclusive(r.permMode)){
+    const key=r.id+':'+String(m.key||'').slice(0,160),row=r.cards?.get(key);
+    if(!row||row.finished)return;
+    const patch={};
+    if(m.op==='output'&&row.name==='Bash'){
+      patch.output=redact(String(m.text||'')).slice(-3000);
+      if(!patch.output||patch.output===row.lastOutput)return;
+      row.lastOutput=patch.output;
+    }else if(m.op==='progress'&&['Edit','MCP'].includes(row.name)){
+      const input=stepInput(row.name,m.input,redact,row.input);
+      if(JSON.stringify(input)!==JSON.stringify(row.input)){row.input=input;patch.input=input;}
+      const n=Number(m.count);
+      if(Number.isInteger(n)&&n>=(m.kind==='percent'?0:1)&&n<=99999){
+        const label=row.name==='Edit'&&m.kind==='files'?`${n} 个文件`:m.kind==='percent'&&n<=100?`${n}%`:`进度更新 ${n}`;
+        if(label!==row.progress){patch.progress=label;row.progress=label;}
+      }
+      if(!Object.keys(patch).length)return;
+    }else return;
+    // Only the latest preview is retained for reconnect. Never reorder state after a terminal event.
+    const ev={type:'tool_update',runId:r.id,sessionId:r.sessionId,at:Date.now(),id:key,status:'running',...patch};
+    const slots=r.previewSlots??=new Map(),index=slots.get(key);
+    if(index==null){slots.set(key,r.log.length);r.log.push(ev);}
+    else r.log[index]={...r.log[index],...ev};
     publish(ev);return;
   }
   if(m.op==='agent'){
@@ -266,26 +299,27 @@ export function onHost(m){
     const clean=redact(preview);
     const text=(r.savedChars||0)+clean.length<48000?clean:redact(summary);
     if(m.done)r.savedChars=(r.savedChars||0)+text.length;
-    const input=name==='Bash'&&typeof m.input?.command==='string'?{command:redact(m.input.command.slice(0,600))}:typeof m.input?.path==='string'?{path:m.input.path.slice(0,600)}:m.input?.description?{description:String(m.input.description).slice(0,300)}:{};
-    // Some completed items arrive without a start notification. Keep the live card and history identical.
     const cards=r.cards??=new Map();
     let row=cards.get(key);
     if(row?.finished||row&&!m.done)return;
+    const input=stepInput(name,m.input,redact,row?.input);
     flushPend(r);
     if(!row){
       r.toolCount=(r.toolCount||0)+1;
       row={kind:'tool',key,name,input,at:r.answer.length};
       cards.set(key,row);
       if(r.timeline.length<180)r.timeline.push(row);
-      emit(r,{type:'tool_use',id:key,name,input});
+      emit(r,{type:'tool_use',id:key,name,input,...(m.done?{outcome:stepOutcome(m)}:{})});
     }
     if(m.done){
-      if(Object.keys(input).length && !Object.keys(row.input).length){
+      if(JSON.stringify(input)!==JSON.stringify(row.input)){
         row.input=input;emit(r,{type:'tool_update',id:key,name,input});
       }
-      Object.assign(row,{ok:!m.failed,text,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
+      const outcome=stepOutcome(m);
+      delete row.lastOutput;delete row.progress;
+      Object.assign(row,{ok:!m.failed,text,outcome,...(Number.isInteger(m.exitCode)?{exit:m.exitCode,serverStatus:String(m.rawStatus||'').slice(0,30)}:{})});
       cards.set(key,{finished:true});
-      emit(r,{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed});
+      emit(r,{type:'tool_result',id:key,tool_use_id:key,text:clean,ok:!m.failed,outcome,cancelled:outcome==='cancelled'});
     }
     return;
   }

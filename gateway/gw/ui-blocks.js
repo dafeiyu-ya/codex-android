@@ -1363,6 +1363,8 @@ function isBgShellResult(name, input, text, ok) {
   return /background\s+command|running\s+in\s+(?:the\s+)?background|command\s+is\s+still\s+running|still\s+running.*background|background\s+task|已转入后台|后台运行/i.test(head);
 }
 
+function actionCategory(action){return action==='read'?'read':action==='search'?'search':action==='listFiles'?'directory':'';}
+function terminalOutcome(value){return ['no_match','declined','cancelled','interrupted','unknown','error','done'].indexOf(value)>=0?value:'';}
 function toolCategory(name, input) {
   var bn = baseNameOfTool(name, input).toLowerCase();
   if (bn === "pocket_read" || bn === "pocket_read_lines") return "read";
@@ -1398,6 +1400,7 @@ function summarizeToolInput(name, input, cwd) {
   if ((name === "pocket_list" || name === "pocket_tree") && input && input.path === ".") return "项目根目录";
   if (!input || typeof input !== "object") return "";
   if (typeof input.toolSummary === "string" && input.toolSummary.trim()) return clipToolArg(input.toolSummary);
+  if(name==="Bash"&&actionCategory(input.action))return "";
   var bn = baseNameOfTool(name, input).toLowerCase();
   if (isShellToolName(name, input) && typeof input.description === "string" && input.description.trim()) {
     return clipToolArg(input.description);
@@ -1490,6 +1493,7 @@ function summarizeToolInput(name, input, cwd) {
 }
 
 function previewToolInput(name, input) {
+  if(name==="Bash" && input && (input.action || input.toolSummary))input=input.command?{command:input.command}:null;
   if (!input || (typeof input === "object" && !Object.keys(input).length)) return "";
   var bn = baseNameOfTool(name, input).toLowerCase();
   var rich = bn === "update_steps" || bn === "todowrite"
@@ -1519,11 +1523,11 @@ function summarizeGroupTitle(entries) {
     if (!isTool) thinks++;
     else {
       tools++;
-      cats[toolCategory(e.name, null)]++;
+      cats[actionCategory(e.action)||toolCategory(e.name, null)]++;
     }
     if (e.status === "running") running++;
     else if (e.status === "background") bg++;
-    else if (e.status === "error") errs++;
+    else if (e.status === "error" || e.status === "declined") errs++;
     else if (e.status === "interrupted" || e.status === "stopped") interr++;
     else if (e.status === "unknown") unk++;
     else if (e.status === "cancelled") { if (isTool) cancel++; }
@@ -1540,7 +1544,7 @@ function summarizeGroupTitle(entries) {
     : errs > 0 ? "error"
     : interr > 0 ? "interrupted"
     : unk > 0 ? "unknown"
-    : (cancel > 0 && ok === 0) ? "cancelled"
+    : cancel > 0 ? "cancelled"
     : "done";
   var last = entries[entries.length - 1];
   var summary = (tools >= 2 && running === 0 && bg === 0) ? stepSummary(cats) : "";
@@ -1575,6 +1579,7 @@ function itemsToBlocks(items, opts) {
       pageResults[it.id] = {
         ok: it.ok !== false,
         text: String(it.text || ""),
+        outcome: terminalOutcome(it.outcome),
         cancelled: !!it.cancelled
       };
     } else if (it.role === "ag_mark") {
@@ -1735,6 +1740,11 @@ function itemsToBlocks(items, opts) {
 
     if (item.role === "tool_result") continue;
 
+    if (item.role === "turn_note") {
+      openMessage("assistant",item.uuid||null);flushTools();applyItemDuration(item);applyItemInterrupted(item);
+      blocks.push({blockId:curMsgId+":note:"+(curBodyIdx++),msgId:curMsgId,role:"note",type:"note",noteKey:"",kind:"info",text:String(item.text||"")});
+      continue;
+    }
     if (item.role === "note") {
       closeMessage();
       var noteId = pageKey + ":n" + idx;
@@ -1812,6 +1822,8 @@ function itemsToBlocks(items, opts) {
       var st;
       if (!res) {
         st = live ? "running" : "unknown";
+      } else if(res.outcome){
+        st=res.outcome;
       } else if (res.cancelled) {
         st = "cancelled";
       } else if (!res.ok) {
@@ -1827,6 +1839,7 @@ function itemsToBlocks(items, opts) {
         id: tid,
         kind: "tool",
         name: tDispName,
+        action: item.input && item.input.action || "",
         summary: summarizeToolInput(item.name, item.input, cwd),
         inputPreview: previewToolInput(item.name, item.input),
         outputPreview: res ? String(res.text || "").slice(0, 12288) : "",
@@ -1996,7 +2009,7 @@ function reduceLiveEvent(st, ev) {
         role: st.sys ? "system" : "assistant",
         type: "msg_header",
         label: st.sys ? "命令" : "Codex",
-        badge: st.idle ? "等待中" : "",
+        badge: st.idle ? "等待中" : "",activity:st.activity||"",
         streaming: true
       }]
     });
@@ -2283,6 +2296,13 @@ function reduceLiveEvent(st, ev) {
       ensureAssistantMsg();
       break;
     }
+    case "turn_activity": {
+      ensureAssistantMsg();
+      st.activity=ev.activity||"";
+      out.push({type:"update_block",sessionId:sid,runId:st.runId,msgId:st.msgId,schemaEpoch:epoch,
+        blockId:st.msgId+":head",patch:{activity:st.activity}});
+      break;
+    }
     case "run_idle": {
       st.idle = true;
       if (st.headerEmitted) {
@@ -2308,7 +2328,7 @@ function reduceLiveEvent(st, ev) {
         finalizeTextSegment();
         out.push({
           type: "update_block", sessionId: sid, runId: st.runId, msgId: st.msgId,
-          schemaEpoch: epoch, blockId: st.msgId + ":head", patch: { streaming: false }
+          schemaEpoch: epoch, blockId: st.msgId + ":head", patch: { streaming: false, activity:"" }
         });
         out.push({
           type: "patch_blocks", sessionId: sid, runId: st.runId, msgId: st.msgId,
@@ -2402,10 +2422,11 @@ function reduceLiveEvent(st, ev) {
         id: tuId,
         kind: "tool",
         name: tuDisp,
+        action:ev.input&&ev.input.action||"",
         summary: summarizeToolInput(ev.name, ev.input, st.cwd),
         inputPreview: previewToolInput(ev.name, ev.input),
         outputPreview: "",
-        status: "running"
+        status:terminalOutcome(ev.outcome)||"running"
       }, closedThinks);
       break;
     }
@@ -2429,6 +2450,7 @@ function reduceLiveEvent(st, ev) {
         if (ev.input) {
           uEntry.inputPreview = previewToolInput(uMeta.rawName || ev.name || uEntry.name, ev.input);
           updEp.inputPreview = uEntry.inputPreview;
+          if(ev.input.action)uEntry.action=updEp.action=ev.input.action;
         }
         if (typeof ev.output === "string") {
           uEntry.outputPreview = ev.output.slice(-3000);
@@ -2439,6 +2461,7 @@ function reduceLiveEvent(st, ev) {
           updEp.status = ev.status;
         }
         var sum = summarizeToolInput(uMeta.rawName || ev.name || uEntry.name, ev.input || uMeta.input, st.cwd);
+        if(ev.progress)sum=(sum?sum+" · ":"")+String(ev.progress).slice(0,32);
         if (sum) {
           uEntry.summary = sum;
           updEp.summary = sum;
@@ -2570,7 +2593,9 @@ function reduceLiveEvent(st, ev) {
         isAsyncAgentResult(tMeta.rawName || tMeta.name, tMeta.input, resText, resOk) ||
         isBgShellResult(tMeta.rawName || tMeta.name, tMeta.input, resText, resOk)
       );
-      var resStatus = resCancelled ? "cancelled" : (!resOk ? "error" : (isBg ? "background" : "done"));
+      var resStatus = terminalOutcome(ev.outcome) || (resCancelled ? "cancelled" : (!resOk ? "error" : (isBg ? "background" : "done")));
+      var resolvedSummary=tMeta.input?summarizeToolInput(tMeta.rawName||tMeta.name,tMeta.input,st.cwd):null;
+      if(terminalOutcome(ev.outcome))isBg=false;
       tMeta.done = !isBg;
       tMeta.resolvedStatus = resStatus;
       if (tMeta.done) tMeta.input = null; // 工具已完成，释放完整入参对象防长轮次累积内存（B5-04）
@@ -2589,11 +2614,12 @@ function reduceLiveEvent(st, ev) {
             var nextPreview = resText.slice(0, 12288);
             entries[rj] = Object.assign({}, entries[rj], { status: resStatus, outputPreview: nextPreview });
             resEp = { id: ev.id, status: resStatus, outputPreview: nextPreview };
+            if(resolvedSummary!=null)entries[rj].summary=resEp.summary=resolvedSummary;
             break;
           }
         }
       }
-      if (gid && (gid === st.activeToolGroupId || isBg) && entries) {
+      if (gid && (gid === st.activeToolGroupId || isBg || (resEp && terminalOutcome(ev.outcome))) && entries) {
         var metaR = summarizeGroupTitle(entries);
         out.push({
           type: "update_block", sessionId: sid, runId: st.runId, msgId: st.msgId,
@@ -2916,7 +2942,7 @@ function reduceLiveEvent(st, ev) {
         var dur = (typeof ev.durationMs === "number" && Number.isFinite(ev.durationMs) && ev.durationMs > 0)
           ? ev.durationMs
           : (typeof ev.at === "number" && Number.isFinite(ev.at) && st.startedAt > 0 && ev.at > st.startedAt ? ev.at - st.startedAt : 0);
-        var headPatch = { streaming: false };
+        var headPatch = { streaming: false,activity:"" };
         if (dur > 0) headPatch.badge = "用时 " + fmtDur(dur, true);
         else if (st.idle) headPatch.badge = "";
         out.push({
@@ -2955,7 +2981,7 @@ function applyEntryPatchesToItems(items, patches) {
     for (var k = 0; k < next.length; k++) if (next[k] && next[k].id === ep.id) { idx = k; break; }
     if (idx >= 0) {
       var m = Object.assign({}, next[idx]);
-      var flds = ["kind", "name", "summary", "inputPreview", "outputPreview", "status"];
+      var flds = ["kind", "name", "summary", "inputPreview", "outputPreview", "status", "action"];
       var clearable = { summary: 1, inputPreview: 1, outputPreview: 1 };
       for (var fi = 0; fi < flds.length; fi++) {
         var fk = flds[fi];
@@ -2964,7 +2990,7 @@ function applyEntryPatchesToItems(items, patches) {
       next[idx] = m;
     } else {
       next.push({
-        id: String(ep.id), kind: ep.kind || "tool", name: ep.name || "",
+        id: String(ep.id), kind: ep.kind || "tool", name: ep.name || "", action:ep.action||"",
         summary: ep.summary || "", inputPreview: ep.inputPreview || "",
         outputPreview: ep.outputPreview || "", status: ep.status || "done"
       });

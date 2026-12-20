@@ -7,6 +7,15 @@ json=${ANDROID_JSON_JAR:-/usr/share/java/com.android.json.jar}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 src=android/java/ai/codexia
+if [[ ${1:-} == --stream ]]; then
+    # Verify the actual Java → gateway → native block path, with deterministic public event fixtures only.
+    cp="out/work/classes:$json${ANDROID_JAR:+:$ANDROID_JAR}"
+    javac --release 17 -encoding UTF-8 -cp "$cp" -d "$d" tests/StreamHandoffContract.java
+    java -cp "$d:$cp" ai.codexia.StreamHandoffContract >"$d/frames"
+    node tests/stream-handoff.mjs "$d/frames" "$d/patches"
+    java -cp "$d:$cp" ai.codexia.StreamHandoffContract "$d/patches"
+    exit 0
+fi
 if [[ ${1:-} == --skills-media ]]; then
     # Only local discovery, configuration and read-only image fixtures. Never sends a model request.
     cp="out/work/classes:$json${ANDROID_JAR:+:$ANDROID_JAR}"

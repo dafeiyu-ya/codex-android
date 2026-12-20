@@ -1,3 +1,4 @@
+import {temporaryNote} from './stream-delivery.mjs';
 // ─────────────────────────────────────────────────────────────────────
 //  native.mjs —— 原生客户端旁路路由 /api/native/*
 //
@@ -426,7 +427,7 @@ const BLOCK_BASELINE_TYPES = new Set([
   "delta", "text_delta", "thinking_delta", "thinking", "assistant_text",
   "tool_use", "tool_update", "tool_result", "perm_request", "perm_resolved",
   "inject", "discard_partial", "run_end", "error", "note", "hook_ctx",
-  "compacting", "compacted", "run_idle", "run_busy",
+  "compacting", "compacted", "run_idle", "run_busy", "turn_activity",
 ]);
 
 function trimLiveMap(ctx) {
@@ -628,16 +629,16 @@ export async function routeNative(req, res, u, p) {
       const common={uuid:'a-'+t.id,durationMs:t.durationMs,interrupted:t.interrupted};
       let pos=0;
       for(const entry of Array.isArray(t.timeline)?t.timeline:[]){
-        if(entry.kind==='note'&&entry.text==='完全访问 · 本机执行，直接修改真实文件')continue;
+        if(temporaryNote(entry))continue;
         const at=Math.min(t.answer.length,Math.max(pos,Number(entry.at)||0));
         if(pos<at)history.push({...common,role:'assistant',text:t.answer.slice(pos,at)});
         pos=at;
         if(entry.kind==='tool'){
           history.push({...common,role:'tool_use',id:entry.key,name:entry.name,input:entry.input||{}});
-          if(typeof entry.ok==='boolean')history.push({role:'tool_result',id:entry.key,ok:entry.ok,text:entry.text});
+          if(typeof entry.ok==='boolean')history.push({role:'tool_result',id:entry.key,ok:entry.ok,text:entry.text,outcome:entry.outcome||(entry.name==='Bash'&&entry.ok&&entry.exit===1?'no_match':entry.serverStatus==='declined'?'declined':''),cancelled:entry.outcome==='cancelled'});
         }else if(entry.kind==='inject'){
           history.push({role:'user',uuid:'i-'+entry.key,text:entry.text});common.uuid='continued-'+entry.key;
-        }else if(entry.kind==='note')history.push({role:'note',text:entry.text});
+        }else if(entry.kind==='note')history.push({...common,role:'turn_note',text:entry.text});
       }
       if(pos<t.answer.length||!t.timeline?.length)history.push({...common,role:'assistant',text:t.answer.slice(pos)});
     }

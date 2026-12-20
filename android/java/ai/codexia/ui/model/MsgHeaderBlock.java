@@ -7,14 +7,19 @@ public record MsgHeaderBlock(
     String role,
     String label,
     String badge,
-    boolean streaming
+    boolean streaming,
+    String activity
 ) implements UiBlock {
+    public MsgHeaderBlock(String id,String mid,String role,String label,String badge,boolean streaming){
+        this(id,mid,role,label,badge,streaming,"");
+    }
     public MsgHeaderBlock {
         blockId = UiBlock.safe(blockId);
         msgId = UiBlock.safe(msgId);
         role = UiBlock.safe(role);
         label = UiBlock.safe(label);
         badge = UiBlock.safe(badge);
+        activity=streaming?UiBlock.safe(activity):"";
     }
 
     @Override public String blockType() { return "msg_header"; }
@@ -28,7 +33,7 @@ public record MsgHeaderBlock(
         return minimalLight && "assistant".equals(role) && "等待中".equals(badge) ? "" : badge;
     }
 
-    public MsgHeaderBlock withStreaming(boolean nextStreaming, String nextBadge) {
-        return new MsgHeaderBlock(blockId, msgId, role, label, nextBadge != null ? nextBadge : badge, nextStreaming);
+    public MsgHeaderBlock withStreaming(boolean nextStreaming,String nextBadge,String activity) {
+        return new MsgHeaderBlock(blockId, msgId, role, label, nextBadge != null ? nextBadge : badge, nextStreaming,activity==null?this.activity:activity);
     }
 }

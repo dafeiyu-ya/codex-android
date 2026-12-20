@@ -132,7 +132,12 @@ public final class ChatAdapterDiffHelper {
             if (a == null || b == null) return false;
             return Objects.equals(a.blockId(), b.blockId());
         }
-        @Override public boolean areContentsTheSame(@NonNull UiBlock a, @NonNull UiBlock b) { return Objects.equals(a, b); }
+        @Override public boolean areContentsTheSame(@NonNull UiBlock a,@NonNull UiBlock b){
+            if(a==b)return true;
+            if(a instanceof ToolGroupBlock left&&b instanceof ToolGroupBlock right&&!left.expanded()&&!right.expanded())
+                return left.sameCollapsedFace(right)||left.equals(right);
+            return Objects.equals(a,b);
+        }
         @Override public Object getChangePayload(@NonNull UiBlock oldItem, @NonNull UiBlock newItem) { return PAYLOAD_UPDATE; }
     };
 
@@ -205,9 +210,9 @@ public final class ChatAdapterDiffHelper {
             CachedGroupRows hit = prevCache == null ? null : prevCache.get(id);
             // Identity is sufficient for immutable snapshots; deep equality could visit every hidden step.
             if (hit == null || hit.source() != tg) {
-                hit = new CachedGroupRows(tg, tg.withExpanded(true), range, buildPageRows(tg, range, viewGen));
+                hit = new CachedGroupRows(tg, tg.withExpanded(true), range, buildPageRows(tg, range, viewGen,callbacks));
             } else if (!range.equals(hit.range())) {
-                hit = new CachedGroupRows(tg, hit.head(), range, buildPageRows(tg, range, viewGen));
+                hit = new CachedGroupRows(tg, hit.head(), range, buildPageRows(tg, range, viewGen,callbacks));
             }
             if (nextCache != null) nextCache.put(id, hit);
             out.add(hit.head());
@@ -216,9 +221,9 @@ public final class ChatAdapterDiffHelper {
         return out == null ? clustered : Collections.unmodifiableList(out);
     }
 
-    private static List<UiBlock> buildPageRows(ToolGroupBlock tg, ToolPageWindow.Range range, long viewGen) {
+    private static List<UiBlock> buildPageRows(ToolGroupBlock tg, ToolPageWindow.Range range, long viewGen,BlockHostCallbacks callbacks) {
         List<ToolEntry> page = tg.items().subList(range.start(), range.end());
-        var folded = ToolStepBatchHelper.foldRuns(page, tg.blockId(), range.start());
+        var folded = ToolStepBatchHelper.foldRuns(page,tg.blockId(),range.start(),callbacks==null?null:callbacks::isToolStepExpanded);
         boolean hasOlder = range.start() > 0;
         int newer = tg.items().size() - range.end();
         boolean hasNewer = newer > 0;
@@ -245,7 +250,7 @@ public final class ChatAdapterDiffHelper {
 
     static boolean isVirtualizableExpandedGroup(ToolGroupBlock tg, BlockHostCallbacks callbacks) {
         if (tg == null || tg.items().isEmpty()) return false;
-        if (ToolGroupHeadHelper.isStandaloneThinking(tg) || ToolGroupHeadHelper.isSingleToolUnwrap(tg)) return false;
+        if (ToolGroupHeadHelper.isStandaloneThinking(tg)) return false;
         return callbacks != null ? callbacks.isToolGroupExpanded(tg.blockId()) : tg.expanded();
     }
 

@@ -15,6 +15,9 @@ import ai.codexia.ui.chat.core.ChatLightboxDialog;
 import ai.codexia.ui.chat.core.ChatLiveFooterHelper;
 import ai.codexia.ui.chat.core.ChatPaginationController;
 import ai.codexia.ui.model.ChatState;
+import ai.codexia.ui.model.ToolHandoff;
+import ai.codexia.ui.widgets.ToolGroupHeadHelper;
+import ai.codexia.ui.widgets.ToolStepContentFormatter;
 import ai.codexia.ui.model.ImageBlock;
 import ai.codexia.ui.theme.NativeTheme;
 import ai.codexia.ui.widgets.LivenessDotsView;
@@ -31,7 +34,7 @@ final class ChatLivenessSync {
     private final ChatAdapter adapter;
     private final ChatPaginationController pagination;
 
-    private boolean lastFooterVisible;
+    private boolean lastFooterVisible, bridgingTool;
     private boolean lastLive;
     private boolean destroyed;
 
@@ -69,13 +72,38 @@ final class ChatLivenessSync {
 
     void reset() {
         ui.removeCallbacks(waitTick);
-        lastFooterVisible = false;
+        bridgingTool=false;lastFooterVisible = false;
         lastLive = false;
     }
 
     void destroy() {
         destroyed = true;
         ui.removeCallbacksAndMessages(null);
+    }
+
+    /** End the handoff on the winning list commit, even if no further SSE packet arrives. */
+    void onListCommitted(ChatState s){if(bridgingTool)sync(s,false);}
+
+    private ChatLiveFooterHelper.FooterState handoff(ChatState s,ChatLiveFooterHelper.FooterState base){
+        bridgingTool=false;
+        if((!s.liveStreaming()&&!adapter.isStreamRevealActive())||s.canLoadNewerOrJumpLatest()||s.loadingInitial()||s.contextUsage().compacting())return base;
+        ToolHandoff.Hint hint=ToolHandoff.hint(s.blocks(),adapter.currentBlocks());
+        String text=switch(hint.activity()){
+            case "image"->NativeTheme.t("正在生成图片…");
+            case "imageRead"->NativeTheme.t("正在读取图片…");
+            case "finishing"->NativeTheme.t("正在整理结果…");
+            default->"";
+        };
+        if(text.isEmpty()&&hint.pending()!=null){
+            var group=hint.pending();bridgingTool=true;
+            String status=ToolGroupHeadHelper.effectiveGroupStatus(group);
+            String detail=ToolGroupHeadHelper.formatGroupSummary(group,false,s.cwd());
+            if(detail.length()>32)detail=detail.substring(0,ai.codexia.ui.model.StreamRevealText.safeCutIndex(detail,31))+"…";
+            String label=ToolStepContentFormatter.statusLabel(status);
+            text=detail.isBlank()?label:detail+(label.isEmpty()?"":" · "+label);
+        }
+        if(text.isEmpty())return base;
+        return new ChatLiveFooterHelper.FooterState(LivenessDotsView.Mode.TAIL,text,false);
     }
 
     private void sync(ChatState s, boolean syncTopbar) {
@@ -88,7 +116,7 @@ final class ChatLivenessSync {
         }
 
         ChatLiveFooterHelper.FooterState next =
-            controller.liveness().resolveFooterState(s, System.currentTimeMillis());
+            handoff(s,controller.liveness().resolveFooterState(s, System.currentTimeMillis()));
         boolean nextLive = s.liveStreaming() || trackerLive;
         boolean needScroll = shouldScrollForLivenessChange(
             lastFooterVisible, next.showFooter(), lastLive, nextLive, pagination.isStickingToBottom()
@@ -98,7 +126,7 @@ final class ChatLivenessSync {
 
         adapter.setLiveFooter(next);
         if (needScroll) {
-            pagination.scrollToBottomImmediate();
+            pagination.requestLiveFollow();
         }
         if (next.mode() == LivenessDotsView.Mode.DOTS
                 || (next.mode() == LivenessDotsView.Mode.TAIL && !next.label().isEmpty())) {

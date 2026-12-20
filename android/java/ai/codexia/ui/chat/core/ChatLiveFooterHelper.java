@@ -143,9 +143,7 @@ public final class ChatLiveFooterHelper {
             }
             return new FooterState(base.mode(), label, slow);
         }
-        if (base.mode() == LivenessDotsView.Mode.TAIL && base.label().isEmpty() && phase == Phase.TOOLING) {
-            return new FooterState(LivenessDotsView.Mode.TAIL, NativeTheme.t("等待工具返回…"), false);
-        }
+        // After the handoff, the step card itself owns its status. Keep the existing cursor only.
         return base;
     }
 

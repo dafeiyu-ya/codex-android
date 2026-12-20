@@ -40,7 +40,6 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         NativeTheme lastTheme;
         List<ToolEntry> lastItems;
         String lastCwd = "";
-        boolean lastSingleMode;
         BlockHostCallbacks callbacks;
         BlockActionSink actionSink;
         String blockId = "";
@@ -70,16 +69,14 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
     public void setTheme(NativeTheme theme) { this.theme = theme; }
     public void setVirtualizeExpandedSteps(boolean enabled) { this.virtualizeExpandedSteps = enabled; }
 
-    /** 纯 JVM 可测工具组展示模式（独立思考行 / 单步解包无组头 / 可折叠多步卡片组）。 */
+    /** 纯 JVM 可测工具组展示模式（独立思考行 / 稳定可折叠步骤组）。 */
     public enum GroupDisplayMode {
         THINK_ONLY,
-        SINGLE_UNWRAP,
         COLLAPSIBLE_GROUP
     }
 
     public static GroupDisplayMode resolveGroupDisplayMode(ToolGroupBlock tg) {
         if (isStandaloneThinking(tg)) return GroupDisplayMode.THINK_ONLY;
-        if (isSingleToolUnwrap(tg)) return GroupDisplayMode.SINGLE_UNWRAP;
         return GroupDisplayMode.COLLAPSIBLE_GROUP;
     }
 
@@ -89,10 +86,6 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
 
     public static boolean isStandaloneThinking(ToolGroupBlock block) {
         return ToolGroupHeadHelper.isStandaloneThinking(block);
-    }
-
-    public static boolean isSingleToolUnwrap(ToolGroupBlock block) {
-        return ToolGroupHeadHelper.isSingleToolUnwrap(block);
     }
 
     public static String formatGroupTitle(ToolGroupBlock block) {
@@ -135,7 +128,8 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         title.setIncludeFontPadding(false);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(12.5f));
         title.setTypeface(theme.uiBoldTypeface);
-        headCard.addView(title);
+        title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
+        headCard.addView(title,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
 
         TextView summary = new TextView(ctx);
         summary.setIncludeFontPadding(false);
@@ -144,11 +138,11 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         summary.setMaxLines(1);
         summary.setEllipsize(TextUtils.TruncateAt.END);
         summary.setPadding(theme.dp(8), 0, theme.dp(8), 0);
-        headCard.addView(summary, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        headCard.addView(summary,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView status = new TextView(ctx);
         status.setIncludeFontPadding(false);
-        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(11.5f));
         status.setTypeface(theme.uiTypeface);
         status.setMaxLines(1);
@@ -205,7 +199,6 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         state.msgId = block.msgId();
         GroupDisplayMode mode = resolveGroupDisplayMode(block);
         boolean isThinkOnly = mode == GroupDisplayMode.THINK_ONLY;
-        boolean isSingleUnwrap = mode == GroupDisplayMode.SINGLE_UNWRAP;
         state.standaloneThink = isThinkOnly;
 
         boolean themeChanged = state.headerTheme != theme || state.styleThinkMode != isThinkOnly;
@@ -274,20 +267,12 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         });
         thinkBody.setVisibility(View.GONE);
 
-        if (isSingleUnwrap) {
-            ToolGroupHeadHelper.applySpinningIcon(statusView, false, theme.fgMuted, theme);
-            state.headBg.setWaveState(false, 0);
-            state.lastHeadMusic = false;
-            state.lastStatus = null;
-            if (headCard.getVisibility() != View.GONE) headCard.setVisibility(View.GONE);
-            applyBodyGuide(bodyBox, state.bodyLineBg, false);
-            if (bodyBox.getVisibility() != View.VISIBLE) bodyBox.setVisibility(View.VISIBLE);
-            state.expandedInit = false;
-            state.lastExpanded = false;
-        } else {
+        // A single step and a batch share the same head, hit target, and child positions.
+        {
             if (headCard.getVisibility() != View.VISIBLE) headCard.setVisibility(View.VISIBLE);
             applyBodyGuide(bodyBox, state.bodyLineBg, true);
             String status = ToolGroupHeadHelper.effectiveGroupStatus(block);
+            title.setEllipsize(block.items().size()==1&&ai.codexia.ui.widgets.ToolStepContentFormatter.isPathLikeArg(block.items().get(0))?TextUtils.TruncateAt.MIDDLE:TextUtils.TruncateAt.END);
             // 虚拟行和组头来自同一份已提交的差分，避免卡片一时消失或重复出现。
             boolean expanded = virtualizeExpandedSteps || ctx.callbacks() == null
                 ? block.expanded() : ctx.callbacks().isToolGroupExpanded(block.blockId());
@@ -299,9 +284,10 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
                 ToolGroupHeadHelper.bindStatusView(statusView, status, theme, headMusic);
             }
             state.headBg.setWaveState(headMusic, theme.tokens.rules.runningStatusInk(theme.tokens));
-            String nextTitle = formatGroupTitle(block);
+            String nextTitle=formatGroupSummary(block,false,ctx.cwd());
+            if(nextTitle.isBlank())nextTitle=NativeTheme.t("执行步骤");
             if (!nextTitle.equals(state.lastTitle)) { state.lastTitle = nextTitle; title.setText(nextTitle); }
-            String nextSummary = formatGroupSummary(block, expanded, ctx.cwd());
+            String nextSummary=NativeTheme.f("{0} 步",ToolGroupHeadHelper.countTools(block));
             if (!nextSummary.equals(state.lastSummary)) { state.lastSummary = nextSummary; summary.setText(nextSummary); }
             boolean sameBlock = block.blockId().equals(state.lastBoundBlockId);
             boolean virtExpanded = virtualizeExpandedSteps && expanded && !block.items().isEmpty();
@@ -321,8 +307,8 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
             }
         }
 
-        // 展开时由最后一个虚拟行承载子代理卡；收起或单步解包时跟随组头。
-        boolean agentsAfterSteps = virtualizeExpandedSteps && state.lastExpanded && !isSingleUnwrap && !block.items().isEmpty();
+        // 展开时由最后一个虚拟行承载子代理卡；收起时跟随组头。
+        boolean agentsAfterSteps = virtualizeExpandedSteps && state.lastExpanded && !block.items().isEmpty();
         List<DrawerModels.AgentRecord> matchedAgents = !agentsAfterSteps && ctx.callbacks() != null && !block.items().isEmpty()
             ? ctx.callbacks().getAgentsForToolIds(block.toolIds()) : List.of();
         if (!matchedAgents.isEmpty() || state.agentsStrip != null) {
@@ -338,7 +324,7 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
                 });
         }
 
-        boolean showBody = isSingleUnwrap || (state.lastExpanded && !virtualizeExpandedSteps);
+        boolean showBody = state.lastExpanded && !virtualizeExpandedSteps;
         if (!showBody) {
             ToolStepViewHelper.stopSpinners(state.stepPool);
             if (ToolStepViewHelper.trimPool(bodyBox, state.stepPool, 4)) {
@@ -349,7 +335,7 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         List<ToolEntry> items = block.items();
         String cwd = ctx.cwd();
         if (state.lastTheme == theme && items.equals(state.lastItems)
-            && Objects.equals(state.lastCwd, cwd) && state.lastSingleMode == isSingleUnwrap) {
+            && Objects.equals(state.lastCwd, cwd)) {
             return;
         }
 
@@ -365,7 +351,6 @@ public final class ToolGroupBinder implements BlockBinder<ToolGroupBlock, Linear
         state.lastTheme = theme;
         state.lastItems = items;
         state.lastCwd = cwd;
-        state.lastSingleMode = isSingleUnwrap;
     }
 
     private void applyBodyGuide(LinearLayout bodyBox, ToolGroupHeadHelper.LeftLineDrawable lineBg, boolean showGuide) {

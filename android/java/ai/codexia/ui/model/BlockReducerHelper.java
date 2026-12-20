@@ -222,7 +222,7 @@ public final class BlockReducerHelper {
             return nb.withPatch(optStr(patch, "text", nb.text()), optStr(patch, "kind", nb.kind()));
         }
         if (cur instanceof MsgHeaderBlock mh) {
-            return mh.withStreaming(MiniJson.bool(patch, "streaming", mh.streaming()), optStr(patch, "badge", mh.badge()));
+            return mh.withStreaming(MiniJson.bool(patch, "streaming", mh.streaming()), optStr(patch, "badge", mh.badge()),optStr(patch,"activity",mh.activity()));
         }
         if (cur instanceof MsgFooterBlock mf) {
             Boolean streaming = patch.containsKey("streaming") ? MiniJson.bool(patch, "streaming", mf.streaming()) : null;

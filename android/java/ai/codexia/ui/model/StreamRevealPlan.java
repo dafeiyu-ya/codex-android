@@ -28,6 +28,7 @@ public final class StreamRevealPlan {
     public static final int CLAMP_TAIL_CHARS = 240;
     private static final double INITIAL_WAKE_DT_MS = 16.0;
 
+    private final ToolHandoff handoff=new ToolHandoff();
     private final StreamRevealPacer pacer = new StreamRevealPacer();
     private List<UiBlock> target = List.of();
     private boolean targetLive, hasBaseline;
@@ -59,6 +60,7 @@ public final class StreamRevealPlan {
     }
 
     public void reset() {
+        handoff.reset();
         target = List.of(); targetLive = false; hasBaseline = false;
         frontierIdx = 0; revealedChars = 0; charCarry = 0.0; accumDtMs = 0.0;
         submittedTailProto = null; submittedPrefixLen = 0; pacer.reset();
@@ -76,6 +78,7 @@ public final class StreamRevealPlan {
 
     /** 一轮内排空当前目标：落定显示但保留 pacer 速率/间隔记忆（直播中排空≠轮次结束），轮次结束才清零。 */
     private StepResult settle() {
+        handoff.reset();
         frontierIdx = target.size(); revealedChars = 0; charCarry = 0.0; accumDtMs = 0.0;
         if (!targetLive) pacer.reset();
         recordSubmittedTail(target); return StepResult.structural(target, false);
@@ -191,12 +194,13 @@ public final class StreamRevealPlan {
         int effectiveQueued = ending ? segmentRem
             : Math.max(segmentRem, StreamRevealText.countAllQueuedPaceable(target, frontierIdx, revealedChars));
         double exact = charCarry + pacer.stepCps(dtMs, effectiveQueued, ending) * (dtMs / 1000.0);
-        int budget = (int) Math.floor(exact);
+        int normal=(int)Math.floor(exact);
+        int budget=Math.max(normal,handoff.floor(target,frontierIdx,segmentRem,dtMs));
         if (budget <= 0) {
             if (!ensureMinOneGrapheme) { charCarry = exact; return StepResult.none(true); }
             budget = 1; charCarry = 0.0;
         } else if (budget >= segmentRem) { budget = segmentRem; charCarry = 0.0; }
-        else charCarry = exact - budget;
+        else charCarry = Math.max(0,exact-budget);
         int startFrontier = frontierIdx;
         advanceFrontierChars(budget);
         skipNonPaceableAtFrontier();

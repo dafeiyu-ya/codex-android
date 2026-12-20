@@ -95,6 +95,7 @@ for line in sys.stdin:
             turn=prompt.split(':')[1]
             answer(turn={'id':turn})
             if turn in ('work-1','work-2'):
+                note('item/started',threadId=tid,turnId=turn,item=dict(id='ig',type='imageGeneration',status='in_progress'))
                 image=dict(id='ig',type='imageGeneration',status='completed',result=thumbnail if turn=='work-1' else '')
                 note('item/completed',threadId=tid,turnId='unrelated',item=image)
                 note('item/completed',threadId=tid,turnId=turn,item=image)

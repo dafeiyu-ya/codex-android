@@ -61,7 +61,7 @@ public final class BlockCodec {
                 blockId, msgId, role,
                 MiniJson.str(m, "label", ""),
                 MiniJson.str(m, "badge", ""),
-                MiniJson.bool(m, "streaming", false)
+                MiniJson.bool(m, "streaming", false),MiniJson.str(m,"activity","")
             );
             case "paragraph" -> new ParagraphBlock(
                 blockId, msgId, role,
@@ -202,7 +202,7 @@ public final class BlockCodec {
                 MiniJson.str(m, "summary", ""),
                 MiniJson.str(m, "inputPreview", ""),
                 MiniJson.str(m, "outputPreview", ""),
-                MiniJson.str(m, "status", "done")
+                MiniJson.str(m, "status", "done"),MiniJson.str(m,"action","")
             ));
         }
         return Collections.unmodifiableList(out);
