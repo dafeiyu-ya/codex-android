@@ -1,6 +1,12 @@
-# Pocket CLI · Android 0.27.0
+# Pocket CLI · Android 0.28.0
 
 专为官方原版 Codex CLI 写的第三方原生 Android 测试客户端。**不是 OpenAI 官方 Android 版本**，也不代表 Android 获得上游支持。第一版的目标是找到原版在真实应用 UID 下的可用边界，而不是接管手机或日常工程。仓库仅包含本客户端和构建脚本，无账号、签名私钥或预装的模型。
+
+## 0.28.0 · 浏览器登录与设置整理
+
+- [新入口、兼容性和验收说明](docs/settings-0.28.zh-CN.md)。设置 → 接口与型号 → ChatGPT，仅使用官方浏览器授权。不启动 DNS 隧道、设备码登录或临时测试线程。GitHub 设备授权及自定义 API 不变。
+- 通用页分离字体、聊天外观、按钮与交互。Codex 行为按权限、上下文与内容分组；修复电池设置空白按钮，后台执行与并行上限分区展示。保留设置页内导航。
+- 旧版本记录中的测试、设备码、DNS 和只读样例说明仅作历史参考，不适用于当前客户端。
 
 ## 0.27.0 · 全屏设置与页内编辑
 
@@ -189,7 +195,7 @@
 
 本版延续 `ai.codexia`、9797 和原有本地签名，可以覆盖同签名 0.2.0，**无需卸载**。不会接管 `ai.geminia` 或 `dev.pocket.cli` 的数据。此工程含私有来源代码，只作本地交付，不得直接推到公开仓库。
 
-### 登录和网络
+### 登录和网络（0.3 历史记录，已退役）
 
 - 0.2.0 的 `token_exchange_failed: error sending request for url` 发生在浏览器已返回、官方 CLI 尝试换取令牌时。它没有提供 HTTP 状态，不能当成 403、账号被封或 DNS 故障的证明。此版本把链路错误与服务端拒绝区分开。
 - 在 Codex 账号面板选择 **使用系统 DNS 登录 → 切换并重新授权 → 打开 auth.openai.com**。这是用户主动开启的本机、随机凭据 CONNECT，原版 CLI 自己验证 TLS 和管理令牌。切换立即重启 CLI，不用重装，不重放旧 OAuth 授权码。默认直连，不自动切换；网络开关也可恢复直连。注意检查 Android 对 `ai.codexia` 的联网许可。系统 DNS 不解决账户策略、服务端拒绝或所有网络故障。
@@ -231,7 +237,7 @@
 - 设备自检应出现 `✓ Code Mode Host · SHA-256 匹配 · stdio 就绪`。自检只启动一次本地 gRPC stdio 检查初始 HTTP/2 SETTINGS，随即结束。真正的工具运行仍由 Codex 自行创建和管理 Host。若安装器未提取该文件或不允许执行，显示原因，不会向模型发送这项测试请求；摘要异常则停止。不同系统及 ROM 的安装器行为仍需验证。
 - 验收：直接覆盖安装，启动自检，在新对话中发送「调用 pocket_read_sample，只原样回复文件内容」。看最后的 `[验证]` 行。仅看到 Host 自检成功不代表完整工具调用通过；Shell 探针和此项测试互相独立。
 
-## 0.1.4 · 首个本机只读工具
+## 0.1.4 · 首个本机只读工具（已退役）
 
 - 删除宿主的防截屏标志、状态切换、最近任务截图和浏览器排除标志，包括授权期间。使用系统默认行为。之前的授权流程、包名、签名和 Codex 二进制保持不变。
 - 真机 0.1.2 已有浏览器授权和文本对话成功的反馈；不代表 Linux 沙箱可用。当前开发主机（Android 内核上的 proot）中普通 Shell 可运行，单独运行固定版本 bwrap 时读取 `/proc/sys/kernel/overflowuid` 返回权限拒绝；Codex 中的 `command/exec` 在 app-server socket mount isolation 检查处失败。**这是两个不同的测试**，不能将其中任一结果当成独立 APK 里的确切失败点。新版从 bwrap 的标准错误中单独识别两种 overflow ID 读取失败，其他错误不会被自动归为此原因。
@@ -283,14 +289,13 @@ bash scripts/test.sh --live out/pocket-cli-0.7.0-arm64.apk
 
 ## 网络和本地数据
 
-默认直连。浏览器模式只打开固定版本原版 CLI 生成的 `https://auth.openai.com/oauth/authorize` 链接，检查 S256、state 和回调地址，原样交给系统浏览器。仅接受 `http://127.0.0.1:1455/auth/callback` 或官方备用端口 1457。回调监听、PKCE 和令牌交换均在原版 CLI 内完成，客户端不创建第二个登录服务器。设备码模式只打开官方设备授权页面。宿主不读认证文件，不记录原始协议、标准错误、设备码或模型内容到诊断中。提示词、代码与工具结果可能传给模型服务。账号凭据、CLI 自身状态和日志由 CLI 管理，位于应用专用 `no_backup` 下。临时线程不代表所有 CLI 状态或服务端记录都被清除。聊天的可见历史在私有目录持久化，Codex 保留自己的线程；账号退出不执行磁盘清除。
-
-Android 的 DNS 环境可能不同于 musl 期望的 Linux 系统。如果直连只在域名解析阶段失败，可在 Codex 账号弹窗点击 **网络：直连** 并确认切换到系统 DNS，应用会自动重启 Codex 进程。此选项不是必需，也不是远端中转：通过 `HTTPS_PROXY` 使用本机回环的临时、随机口令认证 CONNECT 隧道，仅放行 `auth.openai.com`、`chatgpt.com`、`api.openai.com` 的 TCP 443，由 Android 解析地址，不解密、不改写 TLS 或 HTTP 内容，不能保证所有上游传输都支持该选项。不接受用户自签 CA。关闭进程时释放端口。应用不含统计 SDK，不更改 CLI 的上游身份或安全策略。
+订阅登录直连官方服务。只在主动点击登录后打开官方 CLI 生成的浏览器授权链接，检查域名、回调地址、S256 和 state，不重写 URL，不向工作台网关传递登录链接或令牌。自定义 API 与 ChatGPT 使用独立配置，工作区文件仍共享。
 
 ## 验证记录和限制
 
 ```bash
 # Debian / Ubuntu：需 libandroid-json-java，或设置 ANDROID_JSON_JAR
+bash scripts/test.sh --account  # 构建后：浏览器账户离线事件、回调校验和基础契约
 bash scripts/test.sh          # 协议、拒绝路径、离线事件回放
 bash scripts/test.sh --live   # 仅限 Linux ARM64，真实 CLI/Host，独立空 HOME，回环模拟模型
 bash scripts/test.sh --live out/pocket-cli-0.7.0-arm64.apk  # 从最终 APK 提取并测试

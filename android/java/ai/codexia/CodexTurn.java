@@ -30,7 +30,7 @@ final class CodexTurn {
         resumed=resume;
         expectedTools=new org.json.JSONArray();
         for(int i=0;i<tools.length();i++)expectedTools.put(tools.getJSONObject(i).getString("name"));
-        params.remove("dynamicTools"); // discard the temporary diagnostic tool, including on resume
+        params.remove("dynamicTools"); // only register the current tool set on fresh threads
         if(resume){
             params.remove("ephemeral");params.put("threadId",thread).put("excludeTurns",true);
             registeredExec=knownExec;

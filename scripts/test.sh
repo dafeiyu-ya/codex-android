@@ -27,7 +27,10 @@ node tests/turn-input-contract.mjs
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
 fi
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{RuntimeFiles,ProviderConfig,AndroidCommand,AttachmentLimits,McpRuntime,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Checks.java tests/DocumentChecks.java tests/ProjectProtocol.java
+# Session uses the compiled Android workspace and provider classes. Fixtures stay outside the APK.
+[[ -f out/work/classes/ai/codexia/Session.class ]] || { echo 'Build the APK before running JVM contracts.' >&2; exit 1; }
+json="$json:out/work/classes${ANDROID_JAR:+:$ANDROID_JAR}"
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" "$d/TestPrompts.java" tests/{Checks,DocumentChecks,ProjectProtocol}.java
 java -cp "$d:$json" ai.codexia.DocumentChecks "$d"
 args=()
 if [[ ${1:-} == --live ]]; then
@@ -58,11 +61,12 @@ PYAPK
 fi
 java -cp "$d:$json" ai.codexia.Checks "${args[@]}"
 mkdir -p "$d/trace"
-javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" out/work/Pins.java "$d/Prompts.java" "$d/TestPrompts.java" "$src"/{ProviderConfig,AndroidCommand,AttachmentLimits,McpRuntime,OfficialApproval,Wire,LoginFailure,SampleRead,WorkspaceFiles,ProjectScan,SaveJournal,ShellOutcome,TurnQuestion,ProjectReview,CodexTurn,Session,StreamRevealText,LocalDnsTunnel,Items}.java tests/Trace.java
-java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" ai.codexia.Trace
+javac --release 17 -encoding UTF-8 -d "$d/trace" -cp "$json" tests/Trace.java
+trace_args=()
+if [[ ${1:-} == --account ]]; then trace_args=(--account); fi
+java -Djava.io.tmpdir="$d/trace" -cp "$d/trace:$json" ai.codexia.Trace "${trace_args[@]}"
 
 if [[ ${1:-} == --live ]]; then
-    timeout 35 python3 tests/connect_contract.py "$d/lib/libcodex.so"
     timeout 60 python3 tests/host_roundtrip.py "$d/lib/libcodex.so"
     timeout 75 python3 tests/project_roundtrip.py "$d/lib/libcodex.so" "$d:$json"
 fi

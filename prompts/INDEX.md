@@ -2,7 +2,7 @@
 
 由 `python3 scripts/prompts.py index` 生成。请修改对应的 Markdown，不要直接改此表。见 [维护说明](README.md)。
 
-共 **77** 份，含翻译：生效 61，兼容路径 15，仅测试 1。不是单次请求的注入数量。
+共 **76** 份，含翻译：生效 60，兼容路径 15，仅测试 1。不是单次请求的注入数量。
 
 ## 会话组合顺序
 
@@ -131,7 +131,6 @@
 | [tools.android.open-application](tools/android/open-application.md) | 打开系统界面或应用 | `open` | new-thread, device-enabled | — | [DeviceTools.java](../android/java/ai/codexia/DeviceTools.java) | 生效 |
 | [tools.android.send-notification](tools/android/send-notification.md) | 本机通知 | `notify` | new-thread, device-enabled | — | [DeviceTools.java](../android/java/ai/codexia/DeviceTools.java) | 生效 |
 | [tools.android.share-file](tools/android/share-file.md) | 分享项目文件 | `share_file` | new-thread, device-enabled | — | [DeviceTools.java](../android/java/ai/codexia/DeviceTools.java) | 生效 |
-| [tools.diagnostics.read-sample](tools/diagnostics/read-sample.md) | 测试文件读取 | `pocket_read_sample` | diagnostic-thread | — | [SampleRead.java](../android/java/ai/codexia/SampleRead.java) | 生效 |
 | [tools.filesystem.directory-tree](tools/filesystem/directory-tree.md) | 目录树 | `pocket_tree` | new-thread | — | [WorkspaceFiles.java](../android/java/ai/codexia/WorkspaceFiles.java) | 生效 |
 | [tools.filesystem.list-directory](tools/filesystem/list-directory.md) | 列出目录 | `pocket_list` | new-thread | — | [WorkspaceFiles.java](../android/java/ai/codexia/WorkspaceFiles.java) | 生效 |
 | [tools.filesystem.propose-create](tools/filesystem/propose-create.md) | 拟议新建 | `pocket_propose_create` | legacy-registration | — | [WorkspaceFiles.java](../android/java/ai/codexia/WorkspaceFiles.java) | 兼容 |

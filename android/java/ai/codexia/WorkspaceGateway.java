@@ -50,7 +50,6 @@ final class WorkspaceGateway {
     static void revokeDevices(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeDevices();}
     static void revokeAll(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeReads("");}
     static void undo(MainActivity a,String session){WorkspaceGateway g=current;if(g!=null)g.reviews.undo(a,session);}
-    private String toolsState="";
     private final File workspace;
     private final Env env;
     private volatile Session.View view;
@@ -136,8 +135,6 @@ final class WorkspaceGateway {
         });
     }
     private void start(Context app) throws Exception {
-        toolsState="✓ 开发工具包 · "+(env.devkitInfo().has("modules")?"模块化":"整包")+" · Git / Bash / Python / Node / 7-Zip";
-        session.toolStatus(toolsState);
         byte[] random=new byte[32];new SecureRandom().nextBytes(random);
         StringBuilder key=new StringBuilder();for(byte b:random)key.append(Integer.toHexString((b&255)+256).substring(1));
         NativeHostBridge.resetGatewayBoot();Env.spawnKey=key.toString();
@@ -170,7 +167,7 @@ final class WorkspaceGateway {
         new Thread(this::drainErrors,"gateway-errors").start();
         if(!listening.await(25,TimeUnit.SECONDS)||!node.isAlive())
             throw new IOException("网关启动失败："+(!nodeFault.isEmpty()?nodeFault:node.isAlive()?"等待超时":"退出码 "+node.exitValue()));
-        session.start(app.getSharedPreferences("codex",0).getBoolean("dns",false));
+        session.start();
         // Local projects, terminals and package management are usable even if the agent is offline.
         connected.await(3,TimeUnit.SECONDS);
         progress=null;
@@ -257,7 +254,7 @@ final class WorkspaceGateway {
                 if(!g.providerReply.await(5,TimeUnit.SECONDS)||!g.providerGranted||g.closing||visibleActivity()!=a){
                     finish.accept("未更改。请等待运行中和排队任务结束，或清空队列");return;
                 }
-                g.session.replaceProviders(edit,restart,a.getSharedPreferences("codex",0).getBoolean("dns",false),finish);
+                g.session.replaceProviders(edit,restart,finish);
             }catch(Exception ex){finish.accept("提供商切换未完成");}
         });
     }

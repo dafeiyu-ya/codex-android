@@ -34,7 +34,8 @@ public final class ProviderKeyCard {
     private final SettingsHost host;
     private final LinearLayout list;
     private int generation;
-    private boolean attached;
+    private boolean attached,ready;
+    public void accountReady(boolean value){if(ready==value)return;ready=value;if(attached&&active!=null)render();}
     public ProviderKeyCard(Context c,NativeTheme t,SettingsHost h,LinearLayout list,Runnable refresh){
         ctx=c;theme=t;host=h;this.list=list;this.refresh=refresh;vault=new ProviderVault(c.getApplicationContext());
     }
@@ -67,14 +68,14 @@ public final class ProviderKeyCard {
             }catch(Exception e){main.post(()->{if(attached&&gen==generation){list.removeAllViews();SettingsPage.text(list,theme,"无法打开加密配置，未切换提供商",14,false,theme.errColor,10,10);}});}
         });
     }
-    private String title(String id){return CHAT.equals(id)?"OpenAI · ChatGPT":profiles.get(id).optString("label");}
+    private String title(String id){return CHAT.equals(id)?"ChatGPT":profiles.get(id).optString("label");}
     private void render(){
         list.removeAllViews();
         LinkedHashSet<String> ids=new LinkedHashSet<>();ids.add(active);ids.add(CHAT);ids.addAll(profiles.keySet());
         for(String id:ids){
             boolean on=active.equals(id);JSONObject row=profiles.get(id);
-            String label=on?"当前接口  ·  ":"";
-            label+=id.equals(CHAT)?"官方账户登录":row.optBoolean("canUse")?row.optString("model"):"尚未配置认证";
+            String label=id.equals(CHAT)?NativeTheme.t(on?(ready?"已登录":"登录 ChatGPT"):"订阅账户"):
+                row.optBoolean("canUse")?row.optString("model"):NativeTheme.t("尚未配置认证");
             SettingsPage.link(list,theme,title(id),label,on,()->{
                 if(id.equals(CHAT)){if(on)CodexAccount.open(host,theme);else activate(id);}else details(id);
             });

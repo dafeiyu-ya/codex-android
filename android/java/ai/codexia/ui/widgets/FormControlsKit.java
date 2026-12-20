@@ -219,6 +219,13 @@ public final class FormControlsKit {
         }
         public void setCompact(boolean compact) { if (this.compact == compact) return; this.compact = compact; syncStyles(); }
         public void setOnSelect(Consumer<String> cb) { onSelect = cb; }
+        private void fitPreference(){
+            setFillViewport(true);
+            for(TextView button:buttons){
+                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();lp.weight=1f;
+                button.setMinHeight(theme.dp(39));
+            }
+        }
         public String getSelectedId() { return selectedId; }
         public void setOptions(String[] optIds, String[] labels) {
             List<Option> list = new ArrayList<>();
@@ -236,7 +243,7 @@ public final class FormControlsKit {
                 tv.setSingleLine(true); tv.setIncludeFontPadding(false); tv.setGravity(Gravity.CENTER);
                 tv.setClickable(true); tv.setFocusable(true); tv.setStateListAnimator(null);
                 tv.setOnClickListener(v -> { setSelected(id); if (onSelect != null) onSelect.accept(id); });
-                ids.add(id); labels.add(label); buttons.add(tv); track.addView(tv, new LinearLayout.LayoutParams(WC, WC));
+                ids.add(id); labels.add(label); buttons.add(tv);track.addView(tv,new LinearLayout.LayoutParams(WC,WC,isFillViewport()?1f:0f));
             }
             syncStyles();
         }
@@ -261,6 +268,7 @@ public final class FormControlsKit {
             for (int i = 0; i < buttons.size(); i++) {
                 TextView tv = buttons.get(i); boolean on = i == activeIdx;
                 tv.setPadding(padH, padV, padH, padV);
+                if(isFillViewport())tv.setMinHeight(theme.dp(39));
                 if (r.isSoftTonal()) { tv.setBackgroundColor(on ? theme.tokens.sc : 0); PageShellKit.styleTv(tv, theme, textSp, on, on ? theme.tokens.onSc : theme.fgSub); }
                 else if (on) {
                     GradientDrawable pill = tv.getBackground() instanceof GradientDrawable g ? g : new GradientDrawable();
@@ -301,7 +309,11 @@ public final class FormControlsKit {
         private NativeTheme theme; private boolean compactControl, clampDesc, descExpanded, stacked;
 
         private boolean preference;
-        public SettingRow asPreference(){preference=true;applyTheme(theme);return this;}
+        public SettingRow asPreference(){
+            preference=true;
+            if(controlBox.getChildAt(0) instanceof SegmentedBar bar)bar.fitPreference();
+            applyTheme(theme);return this;
+        }
         public static boolean shouldStack(float widthDp, boolean compact) { return widthDp < 480f && !compact; }
         public SettingRow(Context ctx, NativeTheme t, String title, String desc, View control) {
             super(ctx); setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL); setBaselineAligned(false);
@@ -328,8 +340,8 @@ public final class FormControlsKit {
         }
         public void applyTheme(NativeTheme t) {
             if (t == null) return;
-            theme=t;int pad=t.dp(preference?15:SkinPageMetrics.G3_DP);setPadding(0,pad,0,pad);
-            if(preference)setMinimumHeight(t.dp(62));
+            theme=t;int pad=t.dp(preference?13:SkinPageMetrics.G3_DP);setPadding(0,pad,0,pad);
+            if(preference)setMinimumHeight(t.dp(58));
             PageShellKit.styleTv(titleView,t,preference?15f:14.5f,true,t.fg);
             PageShellKit.styleTv(descView,t,preference?13f:12.5f,false,preference?t.fgSub:t.fgMuted);
             descView.setLineSpacing(t.dpF(2f), 1f);
@@ -344,7 +356,7 @@ public final class FormControlsKit {
             if (nextStack != stacked) {
                 stacked = nextStack; setOrientation(stacked ? VERTICAL : HORIZONTAL); setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
                 LayoutParams llp = (LayoutParams) labelCol.getLayoutParams(), clp = (LayoutParams) controlBox.getLayoutParams();
-                if (stacked) { llp.width = MP; llp.weight = 0f; clp.width = MP; clp.topMargin = Math.round(8f * d); clp.setMarginStart(0); }
+                if (stacked) { llp.width = MP; llp.weight = 0f; clp.width = MP; clp.topMargin = Math.round(8f * d); clp.leftMargin=clp.rightMargin=0;clp.setMarginStart(0); }
                 else { llp.width = 0; llp.weight = 1f; clp.width = WC; clp.topMargin = 0; clp.setMarginStart(Math.round(14f * d)); }
             }
             controlBox.maxW = stacked ? 0 : Math.round(wPx * 0.60f); super.onMeasure(ws, hs);

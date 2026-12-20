@@ -101,7 +101,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     }
     private void refreshStaticCopy() {
         spaceRow.setTitle(NativeTheme.t("占用空间")); scanBtn.setText(NativeTheme.t("扫描"));
-        keepRow.setTitle(NativeTheme.t("会话保留")); keepRow.setDescription(NativeTheme.t("永久保留") + " · " + NativeTheme.t("默认永久保留本地会话，仅手动删除时移入回收站。"));
+        keepRow.setTitle(NativeTheme.t("会话保留")); keepRow.setDescription(NativeTheme.t("永久保留，手动删除后移入回收站。"));
         autoRow.setTitle(NativeTheme.t("自动清理"));
         autoCleanSeg.setOptions(new String[] { "off", "day", "week", "month" }, new String[] { NativeTheme.t("关"), NativeTheme.t("每天"), NativeTheme.t("每周"), NativeTheme.t("每月") });
         autoCleanSeg.setSelected(committedAutoClean);

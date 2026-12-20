@@ -74,7 +74,25 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private FormControlsKit.SegmentedBar skinSeg, modeSeg, inputStyleSeg, uiFontSeg, readFontSeg, fsSeg, motionSeg, foldSeg;
     private TextView langBtn, avatarInitialTv, pickAvatarBtn, resetProfileBtn, importFontBtn, msgActsResetBtn, topbarResetBtn, navPinsBtn, enterBtn;
     private FrameLayout avatarBox; private ImageView avatarIv; private EditText profileNameEdit;
-    private GeneralSettingsPages.WrapRow accentWrap;
+    private Palette accentWrap;
+    private final LinearLayout navigation,personalization,typography,toolbar,interaction;
+    private LinearLayout section(){LinearLayout section=new LinearLayout(getContext());section.setOrientation(LinearLayout.VERTICAL);return section;}
+    private void renderNavigation(){
+        navigation.removeAllViews();
+        sectionLink("聊天外观与声音","输入框、聊天背景、透明度与音乐",personalization);
+        sectionLink("字体与字号","界面字体、回复字体与正文大小",typography);
+        sectionLink("按钮与导航","消息操作、顶栏与侧栏",toolbar);
+        sectionLink("输入与交互","回车键、动效与折叠屏",interaction);
+    }
+    private void sectionLink(String title,String description,LinearLayout section){
+        SettingsPage.link(navigation,theme,NativeTheme.t(title),NativeTheme.t(description),false,()->{
+            if(section.getParent()!=null)return;
+            SettingsPage page=new SettingsPage(host,getContext(),theme,NativeTheme.t(title));
+            page.body().addView(section,new LinearLayout.LayoutParams(MP,WC));
+            page.setOnClose(()->{page.body().removeView(section);if(section==personalization)bgmSection.stopPreview();});
+            page.open();
+        });
+    }
     private ChatWallpaperSectionView wallpaperSection; private ChatBgmSectionView bgmSection;
     private SurfaceOpacitySectionView opacitySection;
     private LinearLayout fontsListBox, msgActsBox;
@@ -91,7 +109,10 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setClipToPadding(false);
         pageWrap = new PageShellKit.PageWrap(ctx, theme, SkinPageMetrics.PAGE_MAX_W_NARROW_DP);
         LinearLayout root = pageWrap.content();
-        buildProfileCard(ctx, root); buildAppearanceCard(ctx, root); buildTypographyCard(ctx, root); buildChromeCard(ctx, root); buildInteractionCard(ctx, root);
+        navigation=section();personalization=section();typography=section();toolbar=section();interaction=section();
+        buildProfileCard(ctx,root);buildAppearanceCard(ctx,root);
+        buildTypographyCard(ctx,typography);buildChromeCard(ctx,toolbar);buildInteractionCard(ctx,interaction);
+        root.addView(navigation,new LinearLayout.LayoutParams(MP,WC));
         scrollView.addView(pageWrap, new ViewGroup.LayoutParams(MP, WC)); addView(scrollView, new LayoutParams(MP, MP));
         syncLabels(); syncFromPrefs(); applyTheme(theme);
     }
@@ -122,10 +143,10 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         for (PageShellKit.CardList c : cards) c.applyTheme(theme); for (FormControlsKit.SettingRow r : settingRows) r.applyTheme(theme);
         for (FormControlsKit.SettingBlock b : settingBlocks) b.applyTheme(theme); for (FormControlsKit.SegmentedBar s : segBars) s.applyTheme(theme);
         for (TextView b : ghostBtns) PageShellKit.StyledButton.styleButton(b, theme, "ghost", true);
-        styleProfile(); wallpaperSection.applyTheme(theme); opacitySection.applyTheme(theme);
+        renderNavigation();styleProfile(); wallpaperSection.applyTheme(theme); opacitySection.applyTheme(theme);
         bgmSection.applyTheme(theme); topbarWidget.applyTheme(theme); renderAccentSwatches(); renderMsgActsAndFonts();
     }
-    @Override public void onLanguageChanged() { if (!destroyed) { syncLabels(); topbarWidget.refreshLanguage(); syncFromPrefs(); renderAccentSwatches(); renderMsgActsAndFonts(); } }
+    @Override public void onLanguageChanged() { if (!destroyed) { renderNavigation();syncLabels(); topbarWidget.refreshLanguage(); syncFromPrefs(); renderAccentSwatches(); renderMsgActsAndFonts(); } }
     @Override public void destroy() {
         destroyed = true; enterGen++; panePaused = false; clearPendingAvatar(); closeActivePage();
         wallpaperSection.destroy(); bgmSection.destroy(); mainHandler.removeCallbacksAndMessages(null);
@@ -135,7 +156,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private PageShellKit.CardList newCard(Context ctx, LinearLayout root) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme).asPreferences(); root.addView(c, GeneralSettingsPages.llp(MP, WC, 0, cards.isEmpty() ? 0 : theme.dp(SkinPageMetrics.G3_DP), 0, 0)); cards.add(c); return c; }
     private void buildProfileCard(Context ctx, LinearLayout root) {
         PageShellKit.CardList card = newCard(ctx, root);
-        langBtn = ghostBtn(ctx, this::openLanguagePicker); langRow = addRow(card, langBtn, true); profileBlock = addBlock(card, null);
+        profileBlock=addBlock(card,null);
         LinearLayout line = new LinearLayout(ctx); line.setOrientation(LinearLayout.HORIZONTAL); line.setGravity(Gravity.CENTER_VERTICAL);
         avatarBox = new FrameLayout(ctx); avatarBox.setBackground(avatarBg); avatarBox.setClickable(true); avatarBox.setFocusable(true); avatarBox.setOnClickListener(v -> startAvatarPick());
         avatarIv = new ImageView(ctx); avatarIv.setScaleType(ImageView.ScaleType.CENTER_CROP); avatarIv.setClipToOutline(true);
@@ -152,22 +173,26 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         LinearLayout acts = new LinearLayout(ctx); acts.setOrientation(LinearLayout.HORIZONTAL); acts.setPadding(0, theme.dp(8), 0, 0);
         pickAvatarBtn = ghostBtn(ctx, this::startAvatarPick); resetProfileBtn = ghostBtn(ctx, this::resetProfile);
         acts.addView(pickAvatarBtn, new LinearLayout.LayoutParams(WC, WC)); acts.addView(resetProfileBtn, GeneralSettingsPages.llp(WC, WC, theme.dp(8), 0, 0, 0));
-        profileBlock.addBodyView(acts);
+        acts.setPadding(theme.dp(50),theme.dp(7),0,0);profileBlock.addBodyView(acts);
+        langBtn=ghostBtn(ctx,this::openLanguagePicker);langRow=addRow(card,langBtn,true);
     }
     private void buildAppearanceCard(Context ctx, LinearLayout root) {
         PageShellKit.CardList card = newCard(ctx, root);
         skinSeg = segBar(ctx, k -> { ThemePrefs n = ThemePrefs.read(appCtx).withSkin(k); ThemePrefs.saveSkin(appCtx, k); saveWebTheme(n); }); skinRow = addRow(card, skinSeg, false);
         modeSeg = segBar(ctx, m -> { ThemePrefs n = ThemePrefs.read(appCtx).withMode(m); ThemePrefs.saveMode(appCtx, m); saveWebTheme(n); }); modeRow = addRow(card, modeSeg, false);
-        accentWrap = new GeneralSettingsPages.WrapRow(ctx, theme.dp(7), theme.dp(7)); addAccentSwatch(ctx, "", "default");
+        accentWrap = new Palette(ctx); addAccentSwatch(ctx, "", "default");
         for (SettingsGeneralModels.AccentPreset p : SettingsGeneralModels.ACCENT_PRESETS) addAccentSwatch(ctx, p.hex(), p.label());
         addAccentSwatch(ctx, "custom", "自定颜色"); accentRow = addRow(card, accentWrap, false);
+        card=newCard(ctx,personalization);
         inputStyleSeg = segBar(ctx, s -> UiPrefsStore.putString(appCtx, "cc.inputStyle", UiPrefsCodec.normalizeInputStyle(s)));
         inputStyleRow = addRow(card, inputStyleSeg, false);
         wallpaperSection = ChatWallpaperSectionView.create(ctx, theme, n -> persistUiPatch("chatBg", n == null ? null : n.toUiPatchValue()),
             cb -> pickForEnter("image/*,video/*", cb), (it, ok) -> confirmDelete("删除聊天背景 " + it.name() + "？", ok), host::toast);
         wallpaperBlock = addBlock(card, null); wallpaperBlock.addBodyView(wallpaperSection);
+        card=newCard(ctx,personalization);
         opacitySection = new SurfaceOpacitySectionView(ctx, theme, n -> UiPrefsStore.putString(appCtx, SurfaceOpacityModels.PREF_KEY, n.toJson()));
         opacityBlock = addBlock(card, null); opacityBlock.addBodyView(opacitySection);
+        card=newCard(ctx,personalization);
         bgmSection = ChatBgmSectionView.create(ctx, theme, n -> persistUiPatch("chatBgm", n == null ? null : n.toUiPatchValue()),
             cb -> pickForEnter("audio/*", cb), (it, ok) -> confirmDelete("删除背景音乐 " + it.name() + "？", ok), host::toast);
         bgmBlock = addBlock(card, bgmSection.headerSwitch()); bgmBlock.addBodyView(bgmSection);
@@ -176,6 +201,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         PageShellKit.CardList card = newCard(ctx, root);
         uiFontSeg = segBar(ctx, v -> { if ("pick".equals(v)) openFontPicker("uifont"); else applyFontSlot("uifont", v); }); uiFontRow = addRow(card, uiFontSeg, false);
         readFontSeg = segBar(ctx, v -> { if ("pick".equals(v)) openFontPicker("readfont"); else applyFontSlot("readfont", v); }); readFontRow = addRow(card, readFontSeg, false);
+        card=newCard(ctx,root);
         importFontBtn = ghostBtn(ctx, () -> startFontImport("")); fontsBlock = addBlock(card, importFontBtn);
         fontsListBox = new LinearLayout(ctx); fontsListBox.setOrientation(LinearLayout.VERTICAL); fontsBlock.addBodyView(fontsListBox);
         fsSeg = segBar(ctx, fs -> { ThemePrefs.saveFontSize(appCtx, fs); UiPrefsStore.putString(appCtx, "ccapp.fs", fs); host.onThemePreferenceChanged(); }); fsRow = addRow(card, fsSeg, false);
@@ -184,6 +210,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         PageShellKit.CardList card = newCard(ctx, root);
         msgActsResetBtn = ghostBtn(ctx, () -> commitMsgActs(SettingsGeneralModels.MsgActsConfig.DEFAULT)); msgActsBlock = addBlock(card, msgActsResetBtn);
         msgActsBox = new LinearLayout(ctx); msgActsBox.setOrientation(LinearLayout.VERTICAL); msgActsBlock.addBodyView(msgActsBox);
+        card=newCard(ctx,root);
         topbarResetBtn = ghostBtn(ctx, () -> commitTopbar(SettingsGeneralModels.TopbarConfig.DEFAULT)); topbarBlock = addBlock(card, topbarResetBtn);
         topbarWidget = new TopbarReorderWidget(ctx, theme, this::commitTopbar); topbarBlock.addBodyView(topbarWidget);
         navPinsBtn = ghostBtn(ctx, host::editNavPins); navPinsRow = addRow(card, navPinsBtn, true);
@@ -197,26 +224,26 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     // ── Labels, Sync & Swatch Rendering ──────────────────────────────────────
     private void syncLabels() {
         setRowCopy(langRow, "语言", null);
-        setRowCopy(profileBlock.headerRow(), "头像与昵称", "显示在侧栏左下角；导出使用月报时也会印上");
+        setRowCopy(profileBlock.headerRow(), "头像与昵称", null);
         avatarBox.setContentDescription(NativeTheme.t("换头像")); pickAvatarBtn.setText(NativeTheme.t("换头像")); resetProfileBtn.setText(NativeTheme.t("还原")); profileNameEdit.setHint(NativeTheme.t("昵称"));
-        setRowCopy(skinRow, "外观", "默认拾色（系统莫奈取色），可切换原生、「求索」「逐月」"); skinSeg.setOptions(buildSkinOptions());
-        setRowCopy(modeRow, "深浅", null); modeSeg.setOptions(toSegOptions(SettingsGeneralModels.MODE_OPTIONS));
-        setRowCopy(accentRow, "强调色", "按钮、链接与选中项颜色（随深浅色自动适配对比度）");
-        setRowCopy(inputStyleRow, "输入框样式", "切换底部输入框外观，海洋二次元样式带趴框角色与自适应海浪边框"); inputStyleSeg.setOptions(toSegOptions(SettingsGeneralModels.INPUT_STYLE_OPTIONS));
-        wallpaperBlock.headerRow().setTitle("聊天背景"); wallpaperBlock.headerRow().setDescription("支持图片（≤ 20 MB）和动态视频（≤ 80 MB），全屏满铺，可配合下方透明度调节");
-        setRowCopy(opacityBlock.headerRow(), "界面透明度", "独立调节顶栏与上下文条、底栏、输入框及状态条的不透明度（仅背景透明，文字清晰）"); opacitySection.syncLabels();
-        bgmBlock.headerRow().setTitle("背景音乐"); bgmBlock.headerRow().setDescription("AI 运行时自动淡入伴奏，完成后淡出；切出应用自动暂停");
-        setRowCopy(uiFontRow, "界面字体", "默认用应用自带的 Inter 与思源黑体，不受系统字体主题影响");
-        setRowCopy(readFontRow, "回复字体", "Codex 回复正文的字体");
-        setRowCopy(fontsBlock.headerRow(), "导入的字体", "支持 ttf / otf / woff / woff2（≤ 40 MB，最多 10 个），导入后在上方「自选…」启用"); importFontBtn.setText(NativeTheme.t("导入字体…"));
-        setRowCopy(fsRow, "正文字号", "对话和输入框里的字"); fsSeg.setOptions(toSegOptions(SettingsGeneralModels.FONT_SIZE_OPTIONS));
-        setRowCopy(msgActsBlock.headerRow(), "消息下面的按钮", "点一下切换显示或隐藏，用不上的可以藏起来"); msgActsResetBtn.setText(NativeTheme.t("恢复默认"));
-        setRowCopy(topbarBlock.headerRow(), "顶栏按钮", "可设为常驻、收进「⋯」或隐藏，拖动左侧把手排序"); topbarResetBtn.setText(NativeTheme.t("恢复默认"));
+        setRowCopy(skinRow, "主题风格", null); skinSeg.setOptions(buildSkinOptions());
+        setRowCopy(modeRow, "深浅模式", null); modeSeg.setOptions(toSegOptions(SettingsGeneralModels.MODE_OPTIONS));
+        setRowCopy(accentRow, "强调色", null);
+        setRowCopy(inputStyleRow, "输入框样式", null); inputStyleSeg.setOptions(toSegOptions(SettingsGeneralModels.INPUT_STYLE_OPTIONS));
+        wallpaperBlock.headerRow().setTitle("聊天背景"); wallpaperBlock.headerRow().setDescription("图片不超过 20 MB，视频不超过 80 MB。");
+        setRowCopy(opacityBlock.headerRow(), "界面透明度", "只调整背景，不影响文字。"); opacitySection.syncLabels();
+        bgmBlock.headerRow().setTitle("背景音乐"); bgmBlock.headerRow().setDescription("任务运行时播放，切到后台自动暂停。");
+        setRowCopy(uiFontRow, "界面字体", null);
+        setRowCopy(readFontRow, "回复字体", null);
+        setRowCopy(fontsBlock.headerRow(), "导入的字体", "TTF、OTF、WOFF、WOFF2 · 每个最多 40 MB，共 10 个。"); importFontBtn.setText(NativeTheme.t("导入字体…"));
+        setRowCopy(fsRow, "正文字号", "用于对话和输入框。"); fsSeg.setOptions(toSegOptions(SettingsGeneralModels.FONT_SIZE_OPTIONS));
+        setRowCopy(msgActsBlock.headerRow(), "消息操作", "点按切换显示或隐藏。"); msgActsResetBtn.setText(NativeTheme.t("恢复默认"));
+        setRowCopy(topbarBlock.headerRow(), "顶栏按钮", "拖动排序，点按设置显示方式。"); topbarResetBtn.setText(NativeTheme.t("恢复默认"));
         setRowCopy(navPinsRow, "侧栏常驻项", "其余收在「更多」里"); navPinsBtn.setText(NativeTheme.t("编辑"));
-        setRowCopy(motionRow, "界面动效", "侧栏、菜单、整页的进出和完成提示；跟随系统时，系统开了「减少动态效果」就不放"); motionSeg.setOptions(toSegOptions(SettingsGeneralModels.MOTION_OPTIONS));
-        setRowCopy(foldRow, "折叠屏适配（实验）", "展开时按折痕分栏，侧栏、对话、右侧窗格各占一扇；半开时弹窗不压折痕，立在桌上时输入框放到下半屏");
+        setRowCopy(motionRow, "界面动效", null); motionSeg.setOptions(toSegOptions(SettingsGeneralModels.MOTION_OPTIONS));
+        setRowCopy(foldRow, "折叠屏适配", "展开后按折痕分栏。");
         foldSeg.setOptions(List.of(new FormControlsKit.SegmentedBar.Option("1", NativeTheme.t("开")), new FormControlsKit.SegmentedBar.Option("0", NativeTheme.t("关"))));
-        setRowCopy(enterRow, "回车键", "手机键盘没有 Shift，想多行输入就选换行");
+        setRowCopy(enterRow, "回车键", null);
     }
     private void syncFromPrefs() {
         SettingsGeneralModels.LangOption lo = SettingsGeneralModels.findLanguage(SettingsGeneralModels.normalizeLangPref(UiPrefsStore.getString(appCtx, "ccapp.lang", "auto")));
@@ -273,12 +300,33 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         if (!Objects.equals(prevUi.get("chatBgm"), nextUi.get("chatBgm"))) host.onUiPrefChanged("chatBgm", nextUi.get("chatBgm"));
         return !nextAcc.equals(prevAcc) || staleScoped;
     }
+    /** Equal target cells. On a phone the ten presets occupy two balanced rows, not 8+2. */
+    private static final class Palette extends ViewGroup {
+        private final int unit;private int columns;
+        Palette(Context ctx){super(ctx);unit=Math.round(48*ctx.getResources().getDisplayMetrics().density);}
+        @Override protected void onMeasure(int ws,int hs){
+            int count=Math.max(1,getChildCount());int width=MeasureSpec.getMode(ws)==MeasureSpec.UNSPECIFIED?unit*count:MeasureSpec.getSize(ws);
+            int fit=Math.max(1,Math.min(count,width/unit));int rows=(count+fit-1)/fit;
+            columns=(count+rows-1)/rows;
+            int w=MeasureSpec.makeMeasureSpec(Math.max(1,width/columns),MeasureSpec.EXACTLY),h=MeasureSpec.makeMeasureSpec(unit,MeasureSpec.EXACTLY);
+            for(int i=0;i<getChildCount();i++)getChildAt(i).measure(w,h);
+            setMeasuredDimension(resolveSize(width,ws),resolveSize(unit*rows,hs));
+        }
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            for(int i=0;i<getChildCount();i++){
+                int col=i%columns,y=(i/columns)*unit;if(getLayoutDirection()==LAYOUT_DIRECTION_RTL)col=columns-col-1;
+                getChildAt(i).layout(col*(r-l)/columns,y,(col+1)*(r-l)/columns,y+unit);
+            }
+        }
+    }
     private void addAccentSwatch(Context ctx, String key, String label) {
         ImageView iv = new ImageView(ctx); iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int pad = theme.dp(6), sz = theme.dp(28); iv.setPadding(pad, pad, pad, pad); iv.setClickable(true); iv.setFocusable(true); iv.setStateListAnimator(null);
+        int pad = theme.dp(7), sz = theme.dp(32); iv.setPadding(pad, pad, pad, pad); iv.setClickable(true); iv.setFocusable(true); iv.setStateListAnimator(null);
         GradientDrawable bg = new GradientDrawable(); bg.setShape(GradientDrawable.OVAL); iv.setBackground(bg);
         iv.setOnClickListener(v -> { if ("custom".equals(key)) openAccentPicker(); else applyAccentHex(key); });
-        accentWrap.addView(iv, new ViewGroup.LayoutParams(sz, sz)); accentSwatches.add(new AccentSwatch(key, label, iv, bg));
+        FrameLayout cell=new FrameLayout(ctx);cell.setClickable(true);cell.setOnClickListener(v->iv.performClick());
+        cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cell.addView(iv,new FrameLayout.LayoutParams(sz,sz,Gravity.CENTER));accentWrap.addView(cell); accentSwatches.add(new AccentSwatch(key, label, iv, bg));
     }
     private void renderAccentSwatches() {
         if (theme == null) return;

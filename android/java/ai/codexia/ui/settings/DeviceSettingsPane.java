@@ -52,7 +52,9 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private final ScrollView scrollView;
     private final TextView notifyRetryBtn, notifySysBtn, devRetryBtn, a11yIdleSaveBtn, a11yStateTv, a11yHowTv, a11ySysBtn;
     private final DeviceShizukuCard shizukuCard;
-    private final TextView sourceLabel;
+    private final FormControlsKit.SettingRow identityRow;
+    private final PageShellKit.CardList identityCard;
+    private final TextView identityButton;
     private final DeviceWorkIslandCard islandCard;
     private final PageShellKit.CardList notifyCard, devCard;
     private final FormControlsKit.SettingBlock notifyBlock, devMasterBlock;
@@ -98,10 +100,11 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         });
 
 
-        sourceLabel=DeviceShizukuCard.makeTv(ctx,theme,13f,false,theme.fgSub);
-        wrap.addView(sourceLabel,DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(8)));
-        TextView device=PageShellKit.StyledButton.makeButton(ctx,theme,"特权命令身份与项目信任","primary",true,()->ai.codexia.DeviceAccess.settings(host,this.theme));
-        wrap.addView(device, DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(12)));
+        identityCard=new PageShellKit.CardList(ctx,theme).asPreferences();
+        identityButton=PageShellKit.StyledButton.makeButton(ctx,theme,NativeTheme.t("管理"),"ghost",true,()->ai.codexia.DeviceAccess.settings(host,this.theme));
+        identityRow=new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("特权身份与项目信任"),NativeTheme.t("正在读取…"),identityButton).asPreference();
+        identityRow.setCompactControl(true);identityCard.addRow(identityRow);
+        wrap.addView(identityCard,DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(14)));
         // Section 2: Notifications Card
         notifyCard = new PageShellKit.CardList(ctx, theme).asPreferences(); notifyCard.setContentPaddingDp(14, 2); notifyCard.setVisibility(GONE);
         notifyBlock = new FormControlsKit.SettingBlock(ctx, theme, "", "");
@@ -243,13 +246,14 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     }
 
     private void refreshTexts() {
-        sourceLabel.setTextColor(theme.fgSub);
+        identityCard.applyTheme(theme);identityRow.applyTheme(theme);identityRow.setTitle(NativeTheme.t("特权身份与项目信任"));
+        identityButton.setText(NativeTheme.t("管理"));PageShellKit.StyledButton.styleButton(identityButton,theme,"ghost",true);
         notifyBlock.headerRow().setTitle(NativeTheme.t("通知"));
-        notifyDoneRow.setTitle(NativeTheme.t("任务跑完时通知（应用在后台时才发）"));
-        notifyAskRow.setTitle(NativeTheme.t("项目读取或修改待确认时通知（需在应用内确认）"));
+        notifyDoneRow.setTitle(NativeTheme.t("后台任务完成通知"));
+        notifyAskRow.setTitle(NativeTheme.t("项目操作待确认通知"));
         notifyRetryBtn.setText(NativeTheme.t("重试")); notifySysBtn.setText(NativeTheme.t("去系统通知设置"));
         devMasterBlock.headerRow().setTitle(NativeTheme.t("设备工具"));
-        devMasterBlock.headerRow().setDescription(NativeTheme.t("默认关闭。启用后请新建对话；关闭立即生效。工具调用需逐次确认，打开外部应用只预填，不自动发送。"));
+        devMasterBlock.headerRow().setDescription(NativeTheme.t("启用后新会话可用，关闭立即生效。调用时仍需确认。"));
         devRetryBtn.setText(NativeTheme.t("重试"));
         for (ToolRow tr : toolRows.values()) tr.labelTv().setText(NativeTheme.t(tr.labelKey()));
         a11yRow.setTitle(NativeTheme.t("读屏与点按（无障碍）"));
@@ -264,7 +268,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         submit(statusIo,()->{
             org.json.JSONObject s=ai.codexia.DeviceAccess.info(appCtx);
             String msg=s.optString("message")+"\nShizuku · "+(s.optBoolean("granted")?"已授权":s.optBoolean("running")?"运行中，未授权":s.optBoolean("installed")?"未启动":"未安装");
-            mainHandler.post(()->{if(isPaneVisible(visit)&&windowVisible&&generation==devPollGen.get()){sourceLabel.setText(msg);pendingDevPoll=()->loadSource(visit);mainHandler.postDelayed(pendingDevPoll,4000);}});
+            mainHandler.post(()->{if(isPaneVisible(visit)&&windowVisible&&generation==devPollGen.get()){identityRow.setDescription(msg);pendingDevPoll=()->loadSource(visit);mainHandler.postDelayed(pendingDevPoll,4000);}});
         });
     }
     private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit);loadSource(visit);loadDev(visit); }

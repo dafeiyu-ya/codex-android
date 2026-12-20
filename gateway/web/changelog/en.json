@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.28.0",
+    "date": "2026-12-20",
+    "title": "Simpler sign-in and clearer settings",
+    "md": "- Use browser-only ChatGPT sign-in. Remove the device-code option, local DNS tunnel and sample thread. Keep GitHub authorization, API providers and integrity checks separate.\n- Group chat, fonts, controls and interaction in General. Balance color swatches and align selection controls.\n- Group access and safety settings. Separate background operation, parallelism and runtime details. Fix the unnamed Android settings action and report launch failures."
+  },
+  {
     "v": "0.27.0",
     "date": "2026-12-20",
     "title": "Full-screen settings and inline editing",

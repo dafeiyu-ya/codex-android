@@ -111,8 +111,8 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
     }
     private void refreshStaticCopy() {
         quotaTitleView.setText(NativeTheme.t("额度与消费")); openUsageBtn.setText(NativeTheme.t("查看用量")); syncRefreshBtn();
-        statsRow.setTitle(NativeTheme.t("使用统计")); statsRow.setDescription(NativeTheme.t("按天 / 按型号 / 月报图")); statsBtn.setText(NativeTheme.t("打开"));
-        energyRow.setTitle(NativeTheme.t("耗电")); energyRow.setDescription(NativeTheme.t("本应用的 CPU 时间与整机掉电")); energyBtn.setText(NativeTheme.t("详情"));
+        statsRow.setTitle(NativeTheme.t("使用统计")); statsRow.setDescription(NativeTheme.t("按日期和模型查看用量。")); statsBtn.setText(NativeTheme.t("打开"));
+        energyRow.setTitle(NativeTheme.t("耗电")); energyRow.setDescription(NativeTheme.t("应用 CPU 时间与整机电量变化。")); energyBtn.setText(NativeTheme.t("详情"));
     }
     private void loadOverview(int visit, boolean force) {
         if (destroyed || refreshBusy || !isLive(visit)) return;
@@ -139,14 +139,14 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
         quotaBox.removeAllViews(); Context ctx = getContext();
         if (overview == null || overview.activeProvider() == null) {
             providerView.setVisibility(GONE); statusPill.setVisibility(GONE);
-            String msg = loading ? NativeTheme.t("读取中…") : (!loadErr.isEmpty() ? ("✗ " + loadErr) : NativeTheme.t("查不到这个接口的额度"));
+            String msg = loading ? NativeTheme.t("读取中…") : (!loadErr.isEmpty() ? ("✗ " + loadErr) : NativeTheme.t("此接口未提供额度信息。"));
             quotaBox.addView(makeTv(ctx, theme, 12.5f, false, !loading && !loadErr.isEmpty() ? theme.errColor : theme.fgMuted, false, msg)); return;
         }
         NativeUsageClient.ProviderEntry act = overview.activeProvider();
         providerView.setText(act.localizedLabel(!NativeHostBridge.lang().startsWith("zh"))); providerView.setVisibility(VISIBLE);
         if (act.login() && cachedLimits != null && cachedLimits.hasAnyWindow()) bindQuotaWindows(ctx, cachedLimits, overview.activeModel());
         else if (overview.activeBilling() != null) bindBilling(ctx, overview.activeBilling(), act.login() && "codex".equals(act.id()));
-        else { statusPill.setVisibility(GONE); quotaBox.addView(makeTv(ctx, theme, 12.5f, false, theme.fgMuted, false, act.login() ? NativeTheme.t("按 ChatGPT 账户订阅档位使用，本机 Token 统计见「用量」页") : NativeTheme.t("查不到这个接口的额度"))); }
+        else { statusPill.setVisibility(GONE); quotaBox.addView(makeTv(ctx, theme, 12.5f, false, theme.fgMuted, false, act.login() ? NativeTheme.t("按 ChatGPT 账户订阅档位使用，本机 Token 统计见「用量」页") : NativeTheme.t("此接口未提供额度信息。"))); }
     }
     private void bindQuotaWindows(Context ctx, UsageModels.QuotaLimits l, String activeModel) {
         List<UsageModels.LabeledWindow> ws = l.windows(System.currentTimeMillis() / 1000L);
@@ -180,7 +180,7 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
         String td = b.hasTok() ? NativeTheme.f("输入 {0} · 输出 {1} · 缓存 {2}", UsageModels.formatCompactCount(b.todayIn()), UsageModels.formatCompactCount(b.todayOut()), UsageModels.formatCompactCount(b.todayCache())) : "—";
         String all = b.hasAnyData() ? NativeTheme.f("输入 {0} · 输出 {1} · 缓存 {2}", UsageModels.formatCompactCount(b.totalIn()), UsageModels.formatCompactCount(b.totalOut()), UsageModels.formatCompactCount(b.totalCache())) : "—";
         quotaBox.addView(makeKvRow(ctx, NativeTheme.t("今日 token"), td)); quotaBox.addView(makeKvRow(ctx, NativeTheme.t("累计 token"), all));
-        if (quotaSyncNote) quotaBox.addView(makeTv(ctx, theme, 12f, false, theme.fgMuted, false, NativeTheme.t("正在同步 ChatGPT 订阅额度，此处先显示本机 token 用量（点右上角「刷新」可立即查询）。")), lp(MP, WC, 0, theme.dp(4), 0, 0));
+        if (quotaSyncNote) quotaBox.addView(makeTv(ctx, theme, 12f, false, theme.fgMuted, false, NativeTheme.t("正在同步订阅额度，暂时显示本机用量。")), lp(MP, WC, 0, theme.dp(4), 0, 0));
         else if (!b.hasTok()) quotaBox.addView(makeTv(ctx, theme, 12f, false, theme.fgMuted, false, NativeTheme.t("用这个接口跑完一轮后开始记录")), lp(MP, WC, 0, theme.dp(4), 0, 0));
     }
 

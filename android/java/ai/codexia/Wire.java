@@ -4,7 +4,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
-import java.util.UUID;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.util.HashMap;
@@ -24,24 +23,8 @@ final class Wire {
         return obj("capabilities", obj("experimentalApi", true), "clientInfo", obj("name", "pocket_cli_android", "title", "Pocket CLI", "version", Pins.APP_VERSION));
     }
 
-    static JSONObject probe(RuntimeFiles files) {
-        String canary = "probe-" + UUID.randomUUID();
-        // This directory belongs exclusively to the app. Test both liveness and write denial.
-        String test = "test -r ./sample.txt || exit 81; "
-                + "if mkdir ./" + canary + " 2>/dev/null; then rmdir ./" + canary + "; exit 82; fi; "
-                + "command -v mkdir >/dev/null || exit 83; printf POCKET_RO";
-        return obj("command", new JSONArray().put(files.shell).put("-c").put(test),
-                "cwd", files.cwd.getAbsolutePath(), "timeoutMs", 6000,
-                "sandboxPolicy", obj("type", "readOnly", "networkAccess", false));
-    }
-
-    static boolean probePassed(JSONObject r) {
-        return r != null && r.optInt("exitCode", -1) == 0 && "POCKET_RO".equals(r.optString("stdout"));
-    }
-
     static JSONObject start(String cwd, boolean shellTested) {
-        return obj("dynamicTools", new JSONArray().put(SampleRead.spec()),
-                "cwd", cwd, "ephemeral", true, "sandbox", "read-only", "approvalPolicy", "on-request",
+        return obj("cwd",cwd, "ephemeral", true, "sandbox", "read-only", "approvalPolicy", "on-request",
                 "approvalsReviewer", "user", "config", obj("features", obj("shell_tool", shellTested,
                 "unified_exec", shellTested)));
     }
@@ -126,12 +109,6 @@ final class Wire {
         } catch (Exception malformed) { return false; } // Never log authorization parameters.
     }
 
-    static boolean validLogin(JSONObject r) {
-        return "chatgptDeviceCode".equals(r.optString("type"))
-                && "https://auth.openai.com/codex/device".equals(r.optString("verificationUrl"))
-                && r.optString("userCode").matches("[a-zA-Z0-9-]{6,32}") && hasLoginId(r);
-    }
-
     static String clip(String s, int max) {
         return s.length() <= max ? s : s.substring(0, StreamRevealText.safeCutIndex(s, max)) + "…";
     }
@@ -140,13 +117,7 @@ final class Wire {
         String s = error.toLowerCase(java.util.Locale.US);
         if (s.contains("sha-256")) return "程序摘要不匹配，拒绝运行";
         if (s.contains("不可执行")) return "程序未提取或不可执行";
-        if (s.contains("--version 退出码")) {
-            String rc = s.substring(s.lastIndexOf(' ') + 1);
-            return "--version 异常退出" + (rc.matches("-?[0-9]{1,5}") ? " / rc=" + rc : "");
-        }
-        if (s.contains("--version 超时")) return "--version 超时";
         if (s.contains("failed to start login server") || s.contains("address already in use")) return "本机登录回调无法启动";
-        if (s.contains("device code login is not enabled")) return "设备码登录未启用";
         if (s.contains("can't read /proc/sys/kernel/overflowuid")) return "bwrap 读取 overflowuid 失败";
         if (s.contains("can't read /proc/sys/kernel/overflowgid")) return "bwrap 读取 overflowgid 失败";
         if (s.contains("network namespace") || s.contains("net namespace")) return "网络命名空间不可用";
@@ -158,7 +129,6 @@ final class Wire {
         if (s.contains("dns") || s.contains("lookup address") || s.contains("name resolution")) return "DNS 解析失败";
         if (s.contains("certificate") || s.contains("tls")) return "TLS / 证书验证失败";
         if (s.contains("429") || s.contains("rate limit")) return "请求或额度受限";
-        if (s.contains("device code request failed with status 403")) return "申请设备码被拒绝 (403)";
         if (s.contains("status 403") || s.contains("403 forbidden") || s.contains("http 403")) return "服务拒绝请求 (403)";
         if (s.contains("forbidden")) return "服务拒绝请求";
         if (s.contains("model_not_found")||s.contains("model not found")) return "模型不存在或未授权";

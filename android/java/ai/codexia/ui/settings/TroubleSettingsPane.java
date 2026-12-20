@@ -57,9 +57,9 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private final boolean[] busy = new boolean[8];
     private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap;
     private final PageShellKit.CardList actionsCard, envCard, reconcileCard, ledgerCard, statusCard;
-    private final FormControlsKit.SettingRow shareLogsRow, issueRow, factoryResetRow, exportRow;
+    private final FormControlsKit.SettingRow issueRow, factoryResetRow, exportRow;
     private final FormControlsKit.SettingBlock envBlock, reconcileBlock, ledgerBlock, statusBlock;
-    private final TextView shareLogsBtn, issueBtn, factoryResetBtn, envRerunBtn, reconcileCheckBtn, reconcileFixAllBtn, ledgerToggleBtn, statusRefreshBtn, doctorBtn, doctorToggleBtn, doctorCopyBtn;
+    private final TextView exportButton, issueBtn, factoryResetBtn, envRerunBtn, reconcileCheckBtn, reconcileFixAllBtn, ledgerToggleBtn, statusRefreshBtn, doctorBtn, doctorToggleBtn, doctorCopyBtn;
     private final TextView envSummaryTv, envErrTv, envFailToggleTv, reconcileSummaryTv, statusErrTv, doctorOutTv;
     private final PageShellKit.StatusPill envRunningPill;
     private final LinearLayout envFailListBox, reconcileListBox, ledgerListBox, statusKvBox, doctorPanel;
@@ -80,10 +80,11 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         pageWrap = new PageShellKit.PageWrap(ctx, theme, SkinPageMetrics.PAGE_MAX_W_NARROW_DP); LinearLayout root = pageWrap.content();
 
-        actionsCard = makeCard(ctx); shareLogsBtn = makeBtn(ctx, "", "primary", true, ()->ai.codexia.CodexAccount.open(host,this.theme)); shareLogsRow = makeRow(ctx, shareLogsBtn, false);
-        exportRow=makeRow(ctx,makeBtn(ctx,"导出诊断包","ghost",true,this::confirmShareLogs),false);
-        issueBtn = makeBtn(ctx, "", "ghost", true, () -> launchIssueDraft(activeVisit)); issueRow = makeRow(ctx, issueBtn, false);
-        factoryResetBtn = makeBtn(ctx, "", "danger", true, ()->host.switchCategory("update")); factoryResetRow = makeRow(ctx, factoryResetBtn, false);
+        actionsCard = makeCard(ctx);
+        exportButton=makeBtn(ctx,NativeTheme.t("导出"),"ghost",true,this::confirmShareLogs);
+        exportRow=makeRow(ctx,exportButton,true);
+        issueBtn = makeBtn(ctx, "", "ghost", true, () -> launchIssueDraft(activeVisit)); issueRow = makeRow(ctx, issueBtn, true);
+        factoryResetBtn = makeBtn(ctx, "", "danger", true, ()->host.switchCategory("update")); factoryResetRow = makeRow(ctx, factoryResetBtn, true);
         rebuildActionRows(true); root.addView(actionsCard, lp(MP, WC, 0, 0, 0, theme.dp(12)));
 
         envCard = makeCard(ctx); envBlock = makeBlock(ctx, true); envRerunBtn = makeBtn(ctx, "", "ghost", true, this::onRerunEnvFacts);
@@ -112,7 +113,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         statusKvBox = vBox(ctx); statusKvBox.setBackground(statusKvBg); addBody(statusBlock, statusKvBox, MP, 8, 0);
         doctorPanel = vBox(ctx); doctorPanel.setBackground(doctorBg); doctorPanel.setVisibility(GONE);
         doctorToggleBtn = makeBtn(ctx, "", "subtle", true, () -> { doctorExpanded = !doctorExpanded; renderDoctorPanel(); });
-        doctorCopyBtn = makeBtn(ctx, "", "subtle", true, () -> { if (!busy[B_DOC] && !doctorOutput.isEmpty()) host.copyText(NativeTheme.t("跑一次 doctor"), doctorOutput); });
+        doctorCopyBtn = makeBtn(ctx, "", "subtle", true, () -> { if (!busy[B_DOC] && !doctorOutput.isEmpty()) host.copyText(NativeTheme.t("运行诊断"), doctorOutput); });
         doctorPanel.addView(btnBar(ctx, 0, theme.dp(8), doctorToggleBtn, doctorCopyBtn));
         doctorScrollWrap = new MaxHeightScrollView(ctx, theme.dp(260)); doctorOutTv = makeTv(ctx, theme, 11.5f, false, theme.fgSub);
         doctorOutTv.setTypeface(theme.monoTypeface); doctorOutTv.setLineSpacing(theme.dpF(2f), 1f);
@@ -137,9 +138,9 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         if (next == null) return;
         theme = next; pageWrap.applyTheme(next);
         for (PageShellKit.CardList c : new PageShellKit.CardList[] { actionsCard, envCard, reconcileCard, ledgerCard, statusCard }) c.applyTheme(next);
-        for (FormControlsKit.SettingRow r : new FormControlsKit.SettingRow[] { shareLogsRow, issueRow, factoryResetRow, exportRow }) r.applyTheme(next);
+        for (FormControlsKit.SettingRow r : new FormControlsKit.SettingRow[] { issueRow, factoryResetRow, exportRow }) r.applyTheme(next);
         for (FormControlsKit.SettingBlock b : new FormControlsKit.SettingBlock[] { envBlock, reconcileBlock, ledgerBlock, statusBlock }) b.applyTheme(next);
-        envRunningPill.applyTheme(next); styleBtns(next, "primary", shareLogsBtn, reconcileFixAllBtn); styleBtns(next, "danger", factoryResetBtn);
+        envRunningPill.applyTheme(next); styleBtns(next, "primary", reconcileFixAllBtn); styleBtns(next, "danger", factoryResetBtn);
         styleBtns(next, "ghost", issueBtn, envRerunBtn, reconcileCheckBtn, ledgerToggleBtn, statusRefreshBtn, doctorBtn); styleBtns(next, "subtle", doctorToggleBtn, doctorCopyBtn);
         styleCodeBox(statusKvBox, statusKvBg, next, false); styleCodeBox(doctorPanel, doctorBg, next, true);
         styleTv(envErrTv, next, 12.5f, false, next.warnColor); styleTv(envFailToggleTv, next, 12.5f, true, next.fgSub);
@@ -152,14 +153,13 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     }
     private void refreshTexts() {
 
-        setCopy(shareLogsRow,"Codex 诊断","查看启动和登录状态，复制脱敏报告。 ");shareLogsBtn.setText(NativeTheme.t("查看"));
-        setCopy(exportRow,"打包诊断","导出版本、设备与自检摘要，通过系统分享面板发送。");
-        setCopy(issueRow, "到 GitHub 反馈", "打开新建 Issue 页面并预填机型、系统版本与自检结果（不含日志与对话）。"); issueBtn.setText(NativeTheme.t(busy[B_ISSUE] ? "加载中…" : "到 GitHub 反馈"));
-        setCopy(factoryResetRow,"开发工具包","检查安装记录，修复或重新安装开发工具包。");factoryResetBtn.setText(NativeTheme.t("管理"));
-        setCopy(envBlock.headerRow(), "本机自检", "检测编译器、Python、Node、git 等可用状态并同步给 Codex（更新后自动重测）。"); envRerunBtn.setText(NativeTheme.t("重新自检")); envRunningPill.setStatus("warn", NativeTheme.t("自检进行中"));
+        setCopy(exportRow,"诊断摘要","仅含版本、设备及自检统计。");
+        setCopy(issueRow, "问题反馈", "在 GitHub 预览并提交反馈。"); issueBtn.setText(NativeTheme.t(busy[B_ISSUE] ? "加载中…" : "反馈"));
+        setCopy(factoryResetRow,"开发工具包","检查安装记录或修复工具包。");factoryResetBtn.setText(NativeTheme.t("管理"));
+        setCopy(envBlock.headerRow(), "本机工具", "检查编译器、Python、Node 和 Git。"); envRerunBtn.setText(NativeTheme.t("重新自检")); envRunningPill.setStatus("warn", NativeTheme.t("自检进行中"));
         setCopy(reconcileBlock.headerRow(), "核对记录", "组件、模块、包清单与磁盘是否一致"); reconcileCheckBtn.setText(NativeTheme.t("核对记录")); reconcileFixAllBtn.setText(NativeTheme.t("全部修补"));
         setCopy(ledgerBlock.headerRow(), "修复账本", "安装、校验、修复做过什么"); ledgerToggleBtn.setText(NativeTheme.t(ledgerExpanded ? "收起" : "展开"));
-        statusBlock.headerRow().setTitle(NativeTheme.t("运行状态")); statusRefreshBtn.setText(NativeTheme.t("刷新")); doctorBtn.setText(NativeTheme.t("跑一次 doctor")); doctorCopyBtn.setText(NativeTheme.t("复制"));
+        statusBlock.headerRow().setTitle(NativeTheme.t("运行状态")); statusRefreshBtn.setText(NativeTheme.t("刷新")); doctorBtn.setText(NativeTheme.t("运行诊断")); doctorCopyBtn.setText(NativeTheme.t("复制"));
     }
     private void renderAllDynamic() { renderEnvFacts(); renderReconcile(); renderLedger(); renderRuntimeStatus(); renderDoctorPanel(); }
 
@@ -167,24 +167,24 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private void confirmShareLogs() {
         if (destroyed || busy[B_SHARE]) return;
         openConfirmation(NativeTheme.t("打包诊断"), NativeTheme.t("导出诊断包并调用系统分享？\n\n包含：版本、机型、系统和本机自检计数。不导出原始日志。\n不含：密钥、凭据、邮箱、消息正文与会话记录。"),
-            NativeTheme.t("继续"), "primary", () -> { int v = activeVisit; if (runGuarded(B_SHARE, shareLogsBtn, actionIo, () -> SettingsOpsClient.shareLogs(appCtx), res -> { if (!res.ok()) toastIfVisible(v, NativeTheme.f("没分享成：{0}", !res.message().isEmpty() ? res.message() : res.error())); })) toastIfVisible(v, NativeTheme.t("正在打包日志…")); });
+            NativeTheme.t("继续"), "primary", () -> { int v = activeVisit; if (runGuarded(B_SHARE, exportButton, actionIo, () -> SettingsOpsClient.shareLogs(appCtx), res -> { if (!res.ok()) toastIfVisible(v, NativeTheme.f("没分享成：{0}", !res.message().isEmpty() ? res.message() : res.error())); })) toastIfVisible(v, NativeTheme.t("正在打包日志…")); });
     }
     private void launchIssueDraft(int visit) {
         if (!runGuarded(B_ISSUE, issueBtn, actionIo, () -> SettingsOpsClient.fetchIssueDraft(appCtx), res -> {
-            issueBtn.setText(NativeTheme.t("到 GitHub 反馈"));
+            issueBtn.setText(NativeTheme.t("反馈"));
             if (host.isCatVisible(CAT_ID, visit)) { if (!res.ok() || res.draft() == null) toastIfVisible(visit, res.error().isEmpty() ? NativeTheme.t("操作失败") : res.error()); else openIssueDraft(res.draft()); }
         })) return;
         issueBtn.setText(NativeTheme.t("加载中…"));
     }
     private void openIssueDraft(SettingsOpsModels.IssueDraft draft) {
-        openTrackedPage(NativeTheme.t("到 GitHub 反馈"), page -> {
+        openTrackedPage(NativeTheme.t("反馈"), page -> {
             Context ctx = getContext(); addText(page.body(), NativeTheme.t("将打开 GitHub 的新建 Issue 页面，下面这些会预先填好，提交前还能改："), 13f, false, theme.fgMuted, false, 0, 10);
             if (!draft.title().isEmpty()) addText(page.body(), draft.title(), 13.5f, true, theme.fg, false, 0, 8);
             GradientDrawable bg = new GradientDrawable(); LinearLayout box = vBox(ctx); box.setBackground(bg); styleCodeBox(box, bg, theme, true);
             addText(box, draft.previewDeviceSection(1500) + (draft.truncated() ? ("\n" + NativeTheme.t("…（已截断）")) : ""), 12f, false, theme.fgSub, true, 0, 0);
             page.body().addView(box, lp(MP, WC, 0, 0, 0, theme.dp(12)));
             page.body().addView(btnBar(ctx, theme.dp(4), theme.dp(8), makeBtn(ctx, NativeTheme.t("取消"), "ghost", false, page::close),
-                makeBtn(ctx, NativeTheme.t("复制全文"), "ghost", false, () -> host.copyText(NativeTheme.t("到 GitHub 反馈"), draft.body())),
+                makeBtn(ctx, NativeTheme.t("复制全文"), "ghost", false, () -> host.copyText(NativeTheme.t("反馈"), draft.body())),
                 makeBtn(ctx, NativeTheme.t("在浏览器打开"), "primary", false, () -> { page.close(); if (!draft.url().isEmpty()) host.openExternalUrl(draft.url()); })));
         });
     }
@@ -396,7 +396,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         if (!submit(exec, () -> { T r = work.get(); mainHandler.post(() -> { if (destroyed) return; busy[slot] = false; if (btn != null) btn.setEnabled(true); onDone.accept(r); }); })) { busy[slot] = false; if (btn != null) btn.setEnabled(true); return false; }
         return true;
     }
-    private void rebuildActionRows(boolean isApp) { actionsIsApp = isApp; actionsCard.clearRows(); if (isApp) { actionsCard.addRow(shareLogsRow); actionsCard.addRow(exportRow); actionsCard.addRow(issueRow); } actionsCard.addRow(factoryResetRow); }
+    private void rebuildActionRows(boolean isApp) { actionsIsApp = isApp; actionsCard.clearRows(); if (isApp) {  actionsCard.addRow(exportRow); actionsCard.addRow(issueRow); } actionsCard.addRow(factoryResetRow); }
     private boolean isPollLive(int visit) { return !destroyed && visible && !paused && windowVisible && host.isCatVisible(CAT_ID, visit); }
     private void toastIfVisible(int visit, String msg) { if (!destroyed && host.isCatVisible(CAT_ID, visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
     private boolean submit(ExecutorService ex, Runnable task) { if (destroyed) return false; try { ex.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 销毁阶段忽略异步任务 */ return false; } }

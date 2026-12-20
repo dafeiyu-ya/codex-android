@@ -29,9 +29,9 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
     private final ScrollView scrollView;
     private final PageShellKit.PageWrap pageWrap;
     private final PageShellKit.SectionHeader sectionHeader;
-    private final PageShellKit.CardList providerHeadCard,modelCard;
-    private final FormControlsKit.SettingRow providerRow,modelRow,effortRow;
-    private final TextView account,modelBtn;
+    private final PageShellKit.CardList modelCard;
+    private final FormControlsKit.SettingRow modelRow,effortRow;
+    private final TextView modelBtn;
     private final LinearLayout endpoints;
     private final ai.codexia.ProviderKeyCard profiles;
     private final FormControlsKit.SegmentedBar effortBar;
@@ -51,12 +51,7 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
 
         endpoints=new LinearLayout(ctx);endpoints.setOrientation(LinearLayout.VERTICAL);body.addView(endpoints,new LinearLayout.LayoutParams(MP,WC));
         profiles=new ai.codexia.ProviderKeyCard(ctx,t,host,endpoints,this::refresh);
-        providerHeadCard=new PageShellKit.CardList(ctx,t).asPreferences();
-        account=PageShellKit.StyledButton.makeButton(ctx,t,NativeTheme.t("账户"),"ghost",true,()->ai.codexia.CodexAccount.open(host,theme));
-        providerRow=new FormControlsKit.SettingRow(ctx,t,"Codex CLI","ChatGPT",account).asPreference();
-        providerRow.setCompactControl(true);providerHeadCard.addRow(providerRow);
-        body.addView(providerHeadCard,ProviderLoginCard.mlp(MP,WC,0,0,0,t.dp(12)));
-        modelCard=new PageShellKit.CardList(ctx,t).asPreferences();
+        modelCard=new PageShellKit.CardList(ctx,t).asPreferences();modelCard.setVisibility(GONE);
         modelBtn=PageShellKit.StyledButton.makeButton(ctx,t,"","subtle",true,this::openModelPicker);
         modelBtn.setMaxWidth(t.dp(160));
         modelRow = new FormControlsKit.SettingRow(ctx, t, "", "", modelBtn).asPreference(); modelRow.setCompactControl(true);modelRow.setClampDescription(true); modelCard.addRow(modelRow);
@@ -72,11 +67,11 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
     public View asView(){return this;}
     public void applyTheme(NativeTheme next){
         theme=next;pageWrap.applyTheme(next);sectionHeader.applyTheme(next);
-        providerHeadCard.applyTheme(next);modelCard.applyTheme(next);providerRow.applyTheme(next);
+        modelCard.applyTheme(next);
         PageShellKit.StyledButton.styleButton(modelBtn,next,"subtle",true);modelRow.applyTheme(next);effortRow.applyTheme(next);
         profiles.applyTheme(next);
         effortBar.applyTheme(next);
-        acSlider.applyTheme(next);PageShellKit.StyledButton.styleButton(account,next,"ghost",true);
+        acSlider.applyTheme(next);
     }
     public void onLanguageChanged(){
         sectionHeader.setTitle(NativeTheme.t("模型提供商"));
@@ -114,9 +109,8 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
                 if(destroyed||!shown||g!=generation)return;
                 modelsCatalog=catalog;
                 boolean signedIn=catalog!=null&&!catalog.providers().isEmpty()&&catalog.providers().get(0).usable();
-                boolean api=catalog!=null&&catalog.provider().startsWith("p_");
-                providerRow.setDescription(api?(signedIn?"Responses API · 本地配置已加载":"Responses API · 未就绪"):signedIn?"ChatGPT · 已登录":"ChatGPT · 官方客户端授权");
-                account.setText(api?"诊断":signedIn?NativeTheme.t("管理账户"):NativeTheme.t("登录账户"));
+                profiles.accountReady(signedIn);
+                modelCard.setVisibility(signedIn?VISIBLE:GONE);
                 modelBtn.setEnabled(catalog!=null&&signedIn);
                 modelBtn.setText(catalog==null||catalog.current().isEmpty()?NativeTheme.t("默认"):catalog.current());
                 if(catalog==null)return;
@@ -124,6 +118,7 @@ public final class ProviderSettingsPane extends FrameLayout implements SettingsC
                 opts.add(new FormControlsKit.SegmentedBar.Option("",NativeTheme.t("默认")));
                 for(String lv:catalog.effortLevels())opts.add(new FormControlsKit.SegmentedBar.Option(lv,lv));
                 effortBar.setOptions(opts);effortBar.setSelected(catalog.effort());
+                effortRow.setVisibility(opts.size()>1?VISIBLE:GONE);
                 if(result.ok()&&result.settings()!=null)acSlider.bind(catalog.contextWindow(),result.settings().autoCompactWindow(),catalog.compactLine(),false,true);
             });
         });

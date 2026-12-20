@@ -74,10 +74,10 @@ public final class NativeSettingsEntry {
         list.add(new Action("更新", "ic_refresh", false, false, updSmall,
             () -> router.openSettings("update", false, false)));
         if (loginMode && Boolean.TRUE.equals(loggedIn)) {
-            list.add(new Action("账号与诊断", "ic_logout", true, true, "",
+            list.add(new Action("ChatGPT 账户", "ic_swap", true, false, "",
                 router::confirmLogout));
         } else if (loginMode && Boolean.FALSE.equals(loggedIn)) {
-            list.add(new Action("登录账户", "ic_swap", true, false, "",
+            list.add(new Action("登录 ChatGPT", "ic_swap", true, false, "",
                 router::confirmLogout));
         }
         if (onOpenChaosConsole != null) {

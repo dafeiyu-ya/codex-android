@@ -141,7 +141,7 @@ def load(directory=SOURCE):
     # Cross-check the declared tool names against their actual Java protocol constants.
     java=ROOT/'android/java/ai/codexia'
     official=set(re.findall(r'="(pocket_[a-z_]+)"', (java/'WorkspaceFiles.java').read_text()))
-    for f,field in [('TurnQuestion','ASK'),('SampleRead','NAME'),('AndroidCommand','NAME')]:
+    for f,field in [('TurnQuestion','ASK'),('AndroidCommand','NAME')]:
         match=re.search(r'\b'+field+r'\s*=\s*"(\w+)"',(java/(f+'.java')).read_text())
         require(match is not None,'未找到工具常量：'+f);official.add(match[1])
     basic=re.search(r'String\[\] BASIC\s*=\s*\{([^}]+)\}',(java/'DeviceTools.java').read_text())

@@ -55,6 +55,9 @@ final class WorkbenchActions {
             catch(Exception e){result=obj("ok",false,"message","操作失败："+e.getClass().getSimpleName());}
             send.accept(obj("op","nativeReply","id",id,"result",result));
         };
+        if(op.equals("open_app_settings")||op.equals("island_promo_settings")||op.equals("notify_settings")){
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(task);return;
+        }
         if(op.equals("share_logs")||op.equals("upd_verify")||op.equals("dev_set")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
     }
     private void requestNotifications(){
@@ -121,14 +124,12 @@ final class WorkbenchActions {
             case "open_app_settings":case "island_promo_settings":case "notify_settings":{
                 MainActivity a=WorkspaceGateway.visibleActivity();
                 if(a==null)return obj("ok",false,"message","请回到前台再试");
-                a.runOnUiThread(()->{
-                    try{
-                        if(op.equals("island_promo_settings"))island.openPromoSettings();
-                        else if(op.equals("notify_settings"))a.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,app.getPackageName()));
-                        else a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+app.getPackageName())));
-                    }catch(RuntimeException ignored){}
-                });
-                return obj("ok",true);
+                try{
+                    if(op.equals("island_promo_settings"))island.openPromoSettings();
+                    else if(op.equals("notify_settings"))a.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,app.getPackageName()));
+                    else a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+app.getPackageName())));
+                    return obj("ok",true);
+                }catch(RuntimeException ignored){return obj("ok",false,"message","无法打开系统设置");}
             }
             default:return obj("ok",false,"message","不支持此操作");
         }

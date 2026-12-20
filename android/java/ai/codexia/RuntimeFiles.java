@@ -1,6 +1,5 @@
 package ai.codexia;
 
-import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,9 +13,6 @@ import java.util.Base64;
 import java.util.Enumeration;
 import java.security.KeyStore;
 import java.util.Map;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /** Only read executables installed by the package manager. No writable executable copies. */
 final class RuntimeFiles {
@@ -32,7 +28,7 @@ final class RuntimeFiles {
         bwrap = new File(libs, "libbwrap.so");
         base = data;
         home = new File(data, "h");
-        cwd = new File(data, "demo");
+        cwd = new File(data, "engine");
         tools = new File(data, "bin");
         tmp = new File(data, "tmp");
         shell = sh;
@@ -62,10 +58,6 @@ final class RuntimeFiles {
         Path link = new File(tools, "bwrap").toPath();
         Files.deleteIfExists(link);
         Files.createSymbolicLink(link, bwrap.toPath());
-        Path sample = new File(cwd, "sample.txt").toPath();
-        if (!Files.exists(sample)) {
-            Files.write(sample, "Pocket CLI / Android\n2 + 3 = 5\n".getBytes(StandardCharsets.UTF_8));
-        }
     }
 
     // Linux musl cannot discover Android's system roots. Never add user-installed CAs.
@@ -107,57 +99,9 @@ final class RuntimeFiles {
         return pb;
     }
 
-    // Test the same gRPC stdio transport the CLI uses. No TCP listener, user prompt or credentials.
-    // A missing executable may restrict older ROMs to chat; never allow a digest mismatch.
-    String hostCheck() throws Exception {
-        if (!host.isFile()) return "安装器未提取 codex-code-mode-host";
-        if (!host.canExecute()) return "codex-code-mode-host 不可执行";
-        verify(host, Pins.CODEX_CODE_MODE_HOST);
-        ProcessBuilder pb = command("--listen", "grpc+stdio://");
-        pb.command().set(0, host.getAbsolutePath());
-        final Process p;
-        try { p = pb.start(); }
-        catch (IOException ex) { return "Host 启动失败 · " + Wire.category(ex.toString()); }
-        FutureTask<Boolean> settings = new FutureTask<>(() -> {
-            DataInputStream in = new DataInputStream(p.getInputStream());
-            byte[] frame = new byte[9];
-            in.readFully(frame);
-            int length = ((frame[0] & 255) << 16) | ((frame[1] & 255) << 8) | (frame[2] & 255);
-            // HTTP/2 initial non-ACK SETTINGS, stream 0, six bytes per parameter.
-            if (length > 16384 || length % 6 != 0 || frame[3] != 4 || frame[4] != 0
-                    || (frame[5] | frame[6] | frame[7] | frame[8]) != 0) return false;
-            in.readFully(new byte[length]);
-            return true;
-        });
-        try {
-            new Thread(settings, "code-mode-check").start();
-            p.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-            p.getOutputStream().write(new byte[]{0,0,0,4,0,0,0,0,0});
-            p.getOutputStream().flush();
-            return settings.get(6, TimeUnit.SECONDS) ? null : "Host 未返回有效的 HTTP/2 SETTINGS";
-        } catch (TimeoutException timeout) { return "Host stdio 握手超时"; }
-        catch (IOException | java.util.concurrent.ExecutionException failed) {
-            return "Host stdio 未就绪" + (p.isAlive() ? "" : " · rc=" + p.exitValue());
-        } finally {
-            try { p.getOutputStream().close(); } catch (IOException ignored) { /* Child already exited. */ }
-            if (!p.waitFor(750, TimeUnit.MILLISECONDS)) p.destroyForcibly();
-            settings.cancel(true);
-        }
-    }
-
-    void version() throws Exception {
-        Process p = command("--version").start();
-        try {
-            if (!p.waitFor(12, TimeUnit.SECONDS)) throw new IOException("--version 超时");
-            if (p.exitValue() != 0) throw new IOException("--version 退出码 " + p.exitValue());
-            try (InputStream in = p.getInputStream()) {
-                byte[] buf = new byte[128];
-                int n = in.read(buf);
-                if (n < 1 || !("codex-cli " + Pins.VERSION).equals(new String(buf, 0, n, StandardCharsets.UTF_8).trim()))
-                    throw new IOException("CLI 版本不符");
-            }
-        } finally {
-            if (p.isAlive()) p.destroyForcibly();
-        }
+    // Hash and executable access are checked without launching a sample session.
+    boolean verifiedHost()throws Exception{
+        if(!host.isFile()||!host.canExecute())return false;
+        verify(host,Pins.CODEX_CODE_MODE_HOST);return true;
     }
 }

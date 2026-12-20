@@ -53,19 +53,19 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     private final Context appCtx;
     private final SettingsHost host;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread th = new Thread(r, "hachimia-set-claude"); th.setDaemon(true); return th; });
+    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread th = new Thread(r, "pocket-settings-behavior"); th.setDaemon(true); return th; });
     private final ScrollView scrollView;
-    private final PageShellKit.CardList card;
-    private final FormControlsKit.SettingRow permRow, guardRow, extImgRow, compactRow, idleRow, safeRow;
+    private final PageShellKit.CardList card,contextCard,contentCard;
+    private final FormControlsKit.SettingRow permRow,extImgRow,compactRow,safeRow;
     private final FormControlsKit.SettingRow[] allRows;
     private final FormControlsKit.SettingBlock dirBlock;
     private final LinearLayout permPickerBtn, dirListBox, dirAddRow;
     private final TextView permValueView, compactSaveBtn, dirToggleBtn, dirAddBtn;
     private final ImageView permChevView;
-    private final GradientDrawable permBtnBg = new GradientDrawable(), compactInputBg = new GradientDrawable(), dirInputBg = new GradientDrawable();
-    private final FormControlsKit.ToggleSwitch extImgSwitch, idleSwitch, safeSwitch;
+    private final GradientDrawable compactInputBg = new GradientDrawable(), dirInputBg = new GradientDrawable();
+    private final FormControlsKit.ToggleSwitch extImgSwitch,safeSwitch;
     private final EditText compactInput, dirInput;
-    private final AtomicInteger saveGen = new AtomicInteger(0), pendingSaves = new AtomicInteger(0), compactGen = new AtomicInteger(0), idleGen = new AtomicInteger(0), safeSeq = new AtomicInteger(0), safeInFlight = new AtomicInteger(0);
+    private final AtomicInteger saveGen = new AtomicInteger(0), pendingSaves = new AtomicInteger(0), compactGen = new AtomicInteger(0), safeSeq = new AtomicInteger(0), safeInFlight = new AtomicInteger(0);
     private NativeTheme theme;
     private volatile SettingsDeviceModels.CoreSettings settings = SettingsDeviceModels.CoreSettings.DEFAULT;
     private String effectivePermMode = "fullAccess";
@@ -87,16 +87,19 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         card = new PageShellKit.CardList(ctx, theme).asPreferences(); card.setContentPaddingDp(14, 2);
 
         permPickerBtn = hRow(ctx); permPickerBtn.setClickable(true); permPickerBtn.setFocusable(true);
-        permPickerBtn.setStateListAnimator(null); permPickerBtn.setBackground(permBtnBg);
+        permPickerBtn.setStateListAnimator(null); permPickerBtn.setBackground(null);
         permValueView = makeTv(ctx, theme, 13.5f, false, theme.fg);
         permValueView.setSingleLine(true); permValueView.setEllipsize(TextUtils.TruncateAt.END);
-        permPickerBtn.addView(permValueView, new LinearLayout.LayoutParams(0, WC, 1f));
+        permPickerBtn.addView(permValueView, new LinearLayout.LayoutParams(WC, WC));
         permChevView = new ImageView(ctx); permChevView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         permPickerBtn.addView(permChevView, lp(theme.dp(16), theme.dp(16), theme.dp(8), 0, 0, 0));
         permPickerBtn.setOnClickListener(v -> openPermissionPicker());
         permRow = addRow(ctx, permPickerBtn, true);
-        guardRow = addRow(ctx, null, true);
-        extImgSwitch = makeSwitch(ctx, this::onExtImgChanged); extImgRow = addRow(ctx, extImgSwitch, false);
+        permRow.setCompactControl(true);
+        safeSwitch=makeSwitch(ctx,this::onSafeModeChanged);safeRow=addRow(ctx,safeSwitch,true);
+        contextCard=new PageShellKit.CardList(ctx,theme).asPreferences();
+        contentCard=new PageShellKit.CardList(ctx,theme).asPreferences();
+        extImgSwitch = makeSwitch(ctx, this::onExtImgChanged); extImgRow=new FormControlsKit.SettingRow(ctx,theme,"","",extImgSwitch).asPreference();contentCard.addRow(extImgRow);
 
         LinearLayout compactBox = hRow(ctx);
         compactInput = makeInput(ctx, InputType.TYPE_CLASS_NUMBER, compactInputBg, f -> { compactFocused = f; styleInputBg(compactInputBg, f); }, this::saveAutoCompactInput);
@@ -104,8 +107,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         compactSaveBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "ghost", true, this::saveAutoCompactInput);
         compactBox.addView(compactInput, new LinearLayout.LayoutParams(0, WC, 1f));
         compactBox.addView(compactSaveBtn, lp(WC, WC, theme.dp(8), 0, 0, 0));
-        compactRow = addRow(ctx, compactBox, true);
-        idleSwitch = makeSwitch(ctx, this::onIdleCompactionChanged); idleRow = addRow(ctx, idleSwitch, true);
+        compactRow=new FormControlsKit.SettingRow(ctx,theme,"","",compactBox).asPreference();contextCard.addRow(compactRow);
 
         dirBlock = new FormControlsKit.SettingBlock(ctx, theme, "", "");
         dirBlock.headerRow().setClampDescription(true);
@@ -117,11 +119,10 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         dirAddBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "primary", true, this::onAddDirClicked);
         dirAddRow.addView(dirInput, new LinearLayout.LayoutParams(0, WC, 1f));
         dirAddRow.addView(dirAddBtn, lp(WC, WC, theme.dp(8), 0, 0, 0));
-        dirBlock.addBodyView(dirAddRow); card.addRow(dirBlock);
+        dirBlock.addBodyView(dirAddRow); contextCard.addRow(dirBlock);
 
-        safeSwitch = makeSwitch(ctx, this::onSafeModeChanged); safeRow = addRow(ctx, safeSwitch, true);
-        allRows = new FormControlsKit.SettingRow[] { permRow, guardRow, extImgRow, compactRow, idleRow, safeRow };
-        wrap.addView(card, new LinearLayout.LayoutParams(MP, WC));
+        allRows = new FormControlsKit.SettingRow[] { permRow,extImgRow,compactRow,safeRow };
+        for(var section:new PageShellKit.CardList[]{card,contextCard,contentCard})wrap.addView(section,lp(MP,WC,0,0,0,theme.dp(14)));
         scrollView.addView(wrap, new ViewGroup.LayoutParams(MP, WC));
         addView(scrollView, new LayoutParams(MP, MP));
         UiPrefsStore.addListener(prefListener);
@@ -153,12 +154,12 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     @Override public void destroy() { destroyed = true; UiPrefsStore.removeListener(prefListener); closePages(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; card.applyTheme(next);
+        theme = next;card.applyTheme(next);contextCard.applyTheme(next);contentCard.applyTheme(next);
         for (FormControlsKit.SettingRow r : allRows) r.applyTheme(next);
-        dirBlock.applyTheme(next); extImgSwitch.applyTheme(next); idleSwitch.applyTheme(next); safeSwitch.applyTheme(next);
-        permPickerBtn.setPadding(next.dp(12), next.dp(8), next.dp(10), next.dp(8)); styleInputBg(permBtnBg, false);
+        dirBlock.applyTheme(next); extImgSwitch.applyTheme(next); safeSwitch.applyTheme(next);
+        permPickerBtn.setPadding(0,next.dp(8),0,next.dp(8));permPickerBtn.setMinimumHeight(next.dp(46));
         styleTv(permValueView, next, 13.5f, false, "insane".equals(effectivePermMode) ? next.errColor : next.fg);
-        ThemeIcons.applyTo(permChevView, "ic_chev_down", next.fgSub);
+        ThemeIcons.applyTo(permChevView, "ic_chev_right", next.fgSub);
         styleEditText(compactInput, next, compactInputBg, compactFocused); styleEditText(dirInput, next, dirInputBg, dirFocused);
         PageShellKit.StyledButton.styleButton(compactSaveBtn, next, "ghost", true);
         PageShellKit.StyledButton.styleButton(dirToggleBtn, next, "ghost", true);
@@ -167,17 +168,15 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
     private void refreshTexts(){
 
-        setRow(permRow,"权限模式","只保存偏好，不自动授权。可在项目或会话中覆盖。");
+        setRow(permRow,"默认权限","仅设置偏好，不自动授权。");
         permValueView.setText(permShortLabel(effectivePermMode));
-        guardRow.setVisibility(GONE);
-        setRow(extImgRow,"外链图片点一下才加载","文档里的网络图片先显示成按钮。");
-        compactRow.setTitle(NativeTheme.t("自动压缩窗口（token）"));
-        compactRow.setDescription(NativeTheme.t("传给 Codex 的上下文自动压缩阈值，打开新线程或恢复线程时生效。留空使用官方默认值。"));
-        compactInput.setHint(NativeTheme.t("留空 = 交给 Codex 按窗口决定")); compactSaveBtn.setText(NativeTheme.t("保存"));
-        idleRow.setVisibility(GONE);
-        setRow(dirBlock.headerRow(),"附加目录","本机执行时向 Codex 提供这些工作区内的目录路径，不自动上传文件。");
+        setRow(extImgRow,"点按加载外链图片","关闭后自动加载网络图片。");
+        compactRow.setTitle(NativeTheme.t("自动压缩阈值"));
+        compactRow.setDescription(NativeTheme.t("按 token 计，新建或恢复会话时生效。"));
+        compactInput.setHint(NativeTheme.t("自动（留空）")); compactSaveBtn.setText(NativeTheme.t("保存"));
+        setRow(dirBlock.headerRow(),"附加目录","仅提供工作区内的路径，不自动上传。");
         dirInput.setHint(NativeTheme.t("工作区相对路径或绝对路径"));dirAddBtn.setText(NativeTheme.t("添加"));
-        setRow(safeRow, "安全模式", "暂停本机执行和设备工具，仅保留项目分析。");
+        setRow(safeRow, "安全模式", "仅分析项目，暂停命令和设备工具。");
     }
     private static void setRow(FormControlsKit.SettingRow r, String tKey, String dKey) { r.setTitle(NativeTheme.t(tKey)); r.setDescription(NativeTheme.t(dKey)); }
 
@@ -208,7 +207,6 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         permValueView.setText(permShortLabel(effectivePermMode));
         permValueView.setTextColor("insane".equals(effectivePermMode) ? theme.errColor : theme.fg);
         if (!compactInput.hasFocus()) compactInput.setText(settings.autoCompactWindow() > 0 ? String.valueOf(settings.autoCompactWindow()) : "");
-        idleSwitch.setChecked(settings.idleCompaction(), false);
         renderDirs();
     }
 
@@ -217,6 +215,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         closePages();
         SettingsPage page = new SettingsPage(host, getContext(), theme, NativeTheme.t("切换权限模式"));
         permPage = page;
+        page.hint(NativeTheme.t("项目和会话可以覆盖默认值。首次执行仍需授权。"));
         for (String mode : SettingsDeviceModels.PERM_MODES) {
             boolean active = mode.equals(effectivePermMode), danger = "insane".equals(mode);
             LinearLayout row = hRow(getContext()); row.setClickable(true); row.setFocusable(true);
@@ -277,11 +276,6 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         Map<String, Object> patch = new LinkedHashMap<>(); patch.put("autoCompactWindow", value==null?0:value);
         runSaveTask(() -> SettingsCoreClient.saveSettings(appCtx, patch), this::paintSettingsControls,
             () -> { if (compactGen.get() == myKeyGen) compactInput.setText(settings.autoCompactWindow() > 0 ? String.valueOf(settings.autoCompactWindow()) : ""); });
-    }
-    private void onIdleCompactionChanged(boolean checked) {
-        int myKeyGen = idleGen.incrementAndGet();
-        runSaveTask(() -> SettingsCoreClient.saveSettings(appCtx, Map.of("idleCompaction", checked)), this::paintSettingsControls,
-            () -> { if (idleGen.get() == myKeyGen) idleSwitch.setChecked(settings.idleCompaction(), false); });
     }
     private void onAddDirClicked() {
         String raw = dirInput.getText() == null ? "" : dirInput.getText().toString().trim();

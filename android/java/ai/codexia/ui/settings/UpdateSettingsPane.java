@@ -147,8 +147,8 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
 
     private void refreshTexts() {
         versionsTitleView.setText(NativeTheme.t("版本"));
-        checkBtn.setText(NativeTheme.t("检查应用、CLI 与组件更新")); verifyBtn.setText(NativeTheme.t("完整校验工具包"));
-        repairBtn.setText(NativeTheme.t("修复开发工具包")); logBtn.setText(NativeTheme.t("更新日志"));
+        checkBtn.setText(NativeTheme.t("检查更新")); verifyBtn.setText(NativeTheme.t("校验工具包"));
+        repairBtn.setText(NativeTheme.t("修复工具包")); logBtn.setText(NativeTheme.t("更新日志"));
         errorBanner.setAction(NativeTheme.t("重试"), () -> loadAll(activeVisit, false));
         channelRow.setTitle(NativeTheme.t("Codex CLI 通道")); refreshChannelOptions();
         flavorRow.setTitle(NativeTheme.t("安装包方案"));
@@ -156,7 +156,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         syncFlavor28State();
         autoRow.setTitle(NativeTheme.t("自动更新")); autoRow.setDescription(NativeTheme.t("Codex 随 APK 更新。"));
         noticesRow.setTitle(NativeTheme.t("接收维护公告")); noticesRow.setDescription(NativeTheme.t("每 3 小时拉取签名维护提示（纯静态请求，不含本机信息）；关闭后不再请求。"));
-        ghProxyRow.setTitle(NativeTheme.t("GitHub 第三方代理兜底（gh-proxy.com）")); ghProxyRow.setDescription(NativeTheme.t("默认关闭：仅当官方源与镜像均不可达时经第三方代理下载（代理可见公网 IP；安装包仍强制校验哈希与签名）。"));
+        ghProxyRow.setTitle(NativeTheme.t("GitHub 备用下载")); ghProxyRow.setDescription(NativeTheme.t("直连和镜像失败后才使用 gh-proxy.com。代理可见公网 IP，文件仍须校验。"));
         if (!hasLoadedStatus) lastCheckView.setText(NativeTheme.t("检查中…"));
     }
 
