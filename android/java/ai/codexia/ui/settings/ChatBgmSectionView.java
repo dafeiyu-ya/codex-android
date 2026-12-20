@@ -262,7 +262,7 @@ final class ChatBgmSectionView extends LinearLayout {
             TextView nameTv = makeTv(ctx, 13.5f, selected, selected ? theme.accent : theme.fg);
             nameTv.setText(item.name()); nameTv.setSingleLine(true); nameTv.setEllipsize(TextUtils.TruncateAt.END);
             TextView metaTv = makeTv(ctx, 11.5f, false, theme.fgMuted);
-            metaTv.setText(item.fmt().toUpperCase(Locale.ROOT) + " · " + GeneralDialogsHelper.formatFileSize(item.size()));
+            metaTv.setText(item.fmt().toUpperCase(Locale.ROOT) + " · " + GeneralSettingsPages.formatFileSize(item.size()));
             textCol.addView(nameTv, new LayoutParams(MP, WC)); textCol.addView(metaTv, lp(MP, WC, 0f, 0, theme.dp(1), 0, 0));
             row.addView(textCol, new LayoutParams(0, WC, 1f));
 
@@ -270,7 +270,7 @@ final class ChatBgmSectionView extends LinearLayout {
                 playingPreview ? "停止" : "试听", "ghost", true, () -> togglePreview(item));
             row.addView(prevBtn, lp(WC, WC, 0f, theme.dp(6), 0, 0, 0));
 
-            ImageView delBtn = GeneralDialogsHelper.iconBtn(ctx, "ic_trash", theme.errColor,
+            ImageView delBtn = GeneralSettingsPages.iconBtn(ctx, "ic_trash", theme.errColor,
                 NativeTheme.t("删除"), theme.dp(7), () -> confirmDelete(item));
             row.addView(delBtn, lp(theme.dp(30), theme.dp(30), 0f, theme.dp(2), 0, 0, 0));
 

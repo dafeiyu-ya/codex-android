@@ -300,6 +300,8 @@ public final class FormControlsKit {
         private final LinearLayout labelCol; private final TextView titleView, descView; private final MaxWidthBox controlBox;
         private NativeTheme theme; private boolean compactControl, clampDesc, descExpanded, stacked;
 
+        private boolean preference;
+        public SettingRow asPreference(){preference=true;applyTheme(theme);return this;}
         public static boolean shouldStack(float widthDp, boolean compact) { return widthDp < 480f && !compact; }
         public SettingRow(Context ctx, NativeTheme t, String title, String desc, View control) {
             super(ctx); setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL); setBaselineAligned(false);
@@ -326,8 +328,10 @@ public final class FormControlsKit {
         }
         public void applyTheme(NativeTheme t) {
             if (t == null) return;
-            theme = t; setPadding(0, t.dp(SkinPageMetrics.G3_DP), 0, t.dp(SkinPageMetrics.G3_DP));
-            PageShellKit.styleTv(titleView, t, 14.5f, true, t.fg); PageShellKit.styleTv(descView, t, 12.5f, false, t.fgMuted);
+            theme=t;int pad=t.dp(preference?15:SkinPageMetrics.G3_DP);setPadding(0,pad,0,pad);
+            if(preference)setMinimumHeight(t.dp(62));
+            PageShellKit.styleTv(titleView,t,preference?15f:14.5f,true,t.fg);
+            PageShellKit.styleTv(descView,t,preference?13f:12.5f,false,preference?t.fgSub:t.fgMuted);
             descView.setLineSpacing(t.dpF(2f), 1f);
         }
         private void syncClamp() {

@@ -5,25 +5,24 @@ import android.content.ContextWrapper;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import ai.codexia.ui.theme.NativeTheme;
 import ai.codexia.ui.widgets.FormControlsKit;
 
 /** Shared update-page styling only. Codex is pinned in the APK. */
-final class CliVersionsDialog {
+final class SettingsLayout {
     static boolean canShowInContext(Context c) {
         while (c instanceof ContextWrapper cw && !(c instanceof Activity)) c = cw.getBaseContext();
         return !(c instanceof Activity act) ? c != null : (!act.isFinishing() && !act.isDestroyed());
     }
-    static boolean safeShow(FormControlsKit.GoldenDialog dlg) {
-        if (dlg == null) return false;
-        try { dlg.show(); return dlg.isShowing(); } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) { /* 宿主窗口已销毁时安全忽略 */ return false; }
+    static boolean safeOpen(SettingsPage page) {
+        if (page == null) return false;
+        page.open();return page.isOpen();
     }
-    static void safeDismiss(FormControlsKit.GoldenDialog dlg) {
-        if (dlg == null) return;
-        try { if (dlg.isShowing()) dlg.dismiss(); } catch (IllegalArgumentException ignored) { /* 窗口已脱离视图树时安全忽略 */ }
+    static void safeClose(SettingsPage page) {
+        if (page == null) return;
+        page.close();
     }
     static TextView makeTv(Context ctx, NativeTheme t, float sp, boolean bold, int col) {
         TextView tv = new TextView(ctx); tv.setIncludeFontPadding(false); styleTv(tv, t, sp, bold, col); return tv;

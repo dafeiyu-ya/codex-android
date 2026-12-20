@@ -322,6 +322,12 @@ public final class NativeWorkspaceShell extends FrameLayout {
         return surfaces.onActivityResult(req, res, data) || tools.onActivityResult(req, res, data) || controller.onActivityResult(req, res, data);
     }
 
+    public boolean showingProviders(){return surfaces.showingProviders();}
+    public void restoreProviderPage(){surfaces.openSettings("provider",false,false);}
+    public void showAccountPage(){surfaces.openSettings("provider",true,false);}
+    public void showProviderPage(String id){surfaces.chooseProvider(id);}
+    public void confirmTools(String label,String detail,boolean destructive,Runnable action){surfaces.confirmTools(label,detail,destructive,action);}
+    public boolean settingsMessage(String text){return surfaces.settingsMessage(text);}
     public boolean onBackPressed() {
         if (surfaces.isSettingsOpen()) return surfaces.onBackPressed();
         if (composerView.dismissOverlaysIfOpen()) return true;

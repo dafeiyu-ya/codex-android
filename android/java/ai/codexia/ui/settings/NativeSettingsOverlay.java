@@ -21,8 +21,6 @@ import ai.codexia.ui.net.SettingsOpsClient;
 import ai.codexia.ui.theme.NativeTheme;
 import ai.codexia.ui.theme.SkinPageMetrics;
 import ai.codexia.ui.theme.SkinRules;
-import ai.codexia.ui.theme.SkinVisuals;
-import ai.codexia.ui.theme.ThemeDialogHelper;
 import ai.codexia.ui.theme.ThemeIcons;
 import ai.codexia.ui.widgets.PageShellKit;
 
@@ -36,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
- * 原生全窗 9 分类设置覆盖层（680dp 断点响应式：宽屏居中黄金比例双栏卡片 / 窄屏全屏两级推入）。
+ * 全屏原生设置：紧凑屏逐级导航，宽屏固定分类栏，设置详情使用同一内容栈。
  * 单调 visitToken 取消过时异步响应；可插拔 PaneFactory 注册表支持各分类懒加载。
  */
 public final class NativeSettingsOverlay extends FrameLayout {
@@ -53,7 +51,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
     );
 
     private static final class NavRow {
-        final CatSpec spec; final LinearLayout root; final View divider; final ImageView icon, chev; final TextView label, badge;
+        final CatSpec spec; final LinearLayout root; final View divider; final ImageView icon, chev; final TextView label, badge; TextView description;
         final GradientDrawable rowBg = new GradientDrawable(), badgeBg = new GradientDrawable();
         String badgeText = ""; boolean badgeHighlight;
         NavRow(CatSpec s, LinearLayout r, View dv, ImageView ic, TextView lb, TextView bg, ImageView ch) {
@@ -73,9 +71,15 @@ public final class NativeSettingsOverlay extends FrameLayout {
     private final ScrollView navScroll;
     private final FrameLayout paneHostView;
     private final View headerDivider, railDivider;
-    private final ImageView backBtn, closeBtn;
+    private final ImageView backBtn;
+    private final TextView notice;
+    private final java.util.ArrayDeque<SettingsPage> pages=new java.util.ArrayDeque<>();
+    private final Runnable clearNotice=()->hideNotice();
+    private final java.util.List<LinearLayout> groups=new java.util.ArrayList<>();
+    private final java.util.List<TextView> headings=new java.util.ArrayList<>();
+    private static final String[] GROUP_NAMES={"偏好设置","工作环境","维护与支持"};
+    private static final String[] DETAILS={"外观、字体与输入习惯","账户、API 接口与默认模型","权限模式与上下文压缩","后台常驻与并行任务","文件占用与清理","设备工具、Shizuku 与 Root","应用、引擎与开发工具包","模型用量与电量统计","运行状态与诊断"};
     private final TextView titleView;
-    private final GradientDrawable sheetBg = new GradientDrawable(), navCardBg = new GradientDrawable();
     private NativeTheme theme;
     private PageShellKit.EmptyState placeholderView;
     private SettingsCatPane activePane;
@@ -90,19 +94,21 @@ public final class NativeSettingsOverlay extends FrameLayout {
         Context app = ctx.getApplicationContext();
         this.appCtx = app != null ? app : ctx; this.theme = theme; this.outerHost = host; this.paneHost = new HostProxy();
         setVisibility(GONE); setClickable(true); setFocusable(true); setClipChildren(false); setClipToPadding(false);
-        setOnClickListener(v -> { if (wideMode && opened) close(); });
+
 
         sheet = new LinearLayout(ctx); sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setClickable(true); sheet.setFocusable(true); sheet.setClipChildren(false); sheet.setClipToPadding(false);
         headerBar = new LinearLayout(ctx); headerBar.setOrientation(LinearLayout.HORIZONTAL); headerBar.setGravity(Gravity.CENTER_VERTICAL);
-        backBtn = makeIconBtn(ctx, "返回", () -> { if (!wideMode && activeCat != null) selectCategory(null, false, false); });
-        backBtn.setVisibility(GONE);
-        titleView = makeTv(ctx, theme, 16.5f, true, theme.fg); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
-        closeBtn = makeIconBtn(ctx, "关闭", this::close);
-        headerBar.addView(backBtn, lp(theme.dp(36), theme.dp(36), 0, 0, theme.dp(4), 0));
-        headerBar.addView(titleView, new LinearLayout.LayoutParams(0, WC, 1f));
-        headerBar.addView(closeBtn, lp(theme.dp(36), theme.dp(36), theme.dp(4), 0, 0, 0));
-        sheet.addView(headerBar, new LinearLayout.LayoutParams(MP, WC));
+        backBtn=makeIconBtn(ctx,"返回",this::onBackPressed);
+        titleView=makeTv(ctx,theme,20f,true,theme.fg);titleView.setSingleLine();titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setAccessibilityHeading(true);
+        headerBar.addView(backBtn,lp(theme.dp(48),theme.dp(48),0,0,theme.dp(6),0));
+        headerBar.addView(titleView,new LinearLayout.LayoutParams(0,WC,1));
+        sheet.addView(headerBar,new LinearLayout.LayoutParams(MP,WC));
+        notice=makeTv(ctx,theme,13f,false,theme.fgSub);notice.setVisibility(GONE);
+        notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);notice.setOnClickListener(v->hideNotice());
+        notice.setPadding(theme.dp(18),theme.dp(10),theme.dp(18),theme.dp(10));
+        sheet.addView(notice,new LinearLayout.LayoutParams(MP,WC));
         headerDivider = new View(ctx); sheet.addView(headerDivider, new LinearLayout.LayoutParams(MP, theme.borderPx(1f)));
 
         bodyRow = new LinearLayout(ctx); bodyRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -133,28 +139,80 @@ public final class NativeSettingsOverlay extends FrameLayout {
     }
 
     private void buildNavRows(Context ctx) {
-        for (int i = 0; i < CATS.size(); i++) {
-            CatSpec spec = CATS.get(i);
-            LinearLayout row = new LinearLayout(ctx); row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL); row.setClickable(true); row.setFocusable(true); row.setStateListAnimator(null);
-            ImageView ic = new ImageView(ctx); ic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            row.addView(ic, lp(theme.dp(18), theme.dp(18), 0, 0, theme.dp(10), 0));
-            TextView lb = makeTv(ctx, theme, 14f, false, theme.fgSub); lb.setSingleLine(true); lb.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(lb, new LinearLayout.LayoutParams(0, WC, 1f));
-            TextView bg = makeTv(ctx, theme, 11f, true, theme.tokens.onAccent); bg.setSingleLine(true); bg.setGravity(Gravity.CENTER); bg.setVisibility(GONE);
-            row.addView(bg, lp(WC, WC, theme.dp(6), 0, 0, 0));
-            ImageView ch = new ImageView(ctx); ch.setScaleType(ImageView.ScaleType.CENTER_INSIDE); ch.setVisibility(GONE);
-            row.addView(ch, lp(theme.dp(16), theme.dp(16), theme.dp(6), 0, 0, 0));
-            View div = i + 1 < CATS.size() ? new View(ctx) : null;
-            NavRow nr = new NavRow(spec, row, div, ic, lb, bg, ch);
-            row.setBackground(nr.rowBg); bg.setBackground(nr.badgeBg);
-            row.setOnClickListener(v -> selectCategory(spec.id(), false, false));
-            navList.addView(row, new LinearLayout.LayoutParams(MP, WC));
-            if (div != null) navList.addView(div, new LinearLayout.LayoutParams(MP, theme.borderPx(1f)));
-            navRows.put(spec.id(), nr);
+        navScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout group=null;
+        for(int i=0;i<CATS.size();i++){
+            CatSpec spec=CATS.get(i);
+            if(i%3==0){
+                TextView head=makeTv(ctx,theme,12.5f,true,theme.fgMuted);
+                head.setAccessibilityHeading(true);headings.add(head);
+                navList.addView(head,new LinearLayout.LayoutParams(MP,WC));
+                group=new LinearLayout(ctx);group.setOrientation(LinearLayout.VERTICAL);groups.add(group);
+                navList.addView(group,new LinearLayout.LayoutParams(MP,WC));
+            }
+            LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER_VERTICAL);row.setFocusable(true);
+            ImageView icon=new ImageView(ctx);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            row.addView(icon,lp(theme.dp(36),theme.dp(36),0,0,theme.dp(13),0));
+            LinearLayout labels=new LinearLayout(ctx);labels.setOrientation(LinearLayout.VERTICAL);
+            row.addView(labels,new LinearLayout.LayoutParams(0,WC,1));
+            TextView name=makeTv(ctx,theme,15,true,theme.fg),desc=makeTv(ctx,theme,12,false,theme.fgMuted);
+            desc.setPadding(0,theme.dp(3),0,0);labels.addView(name);labels.addView(desc);
+            TextView badge=makeTv(ctx,theme,11,true,theme.tokens.onAccent);badge.setGravity(Gravity.CENTER);
+            row.addView(badge,lp(WC,WC,theme.dp(5),0,0,0));
+            ImageView arrow=new ImageView(ctx);row.addView(arrow,lp(theme.dp(16),theme.dp(16),theme.dp(6),0,0,0));
+            View div=i%3==2?null:new View(ctx);NavRow item=new NavRow(spec,row,div,icon,name,badge,arrow);
+            item.description=desc;badge.setBackground(item.badgeBg);row.setOnClickListener(v->{
+                while(!pages.isEmpty()){
+                    int before=pages.size();pages.peek().navigateBack();
+                    // A draft can request its own discard page or block while saving.
+                    if(pages.size()>=before)return;
+                }
+                selectCategory(spec.id(),false,false);
+            });
+            group.addView(row,new LinearLayout.LayoutParams(MP,WC));
+            if(div!=null)group.addView(div,lp(MP,theme.borderPx(1),theme.dp(62),0,theme.dp(12),0));
+            navRows.put(spec.id(),item);
         }
     }
-
+    private void showNotice(String message){
+        if(!opened||destroyed||message==null||message.isEmpty())return;
+        if(Looper.myLooper()!=Looper.getMainLooper()){post(()->showNotice(message));return;}
+        removeCallbacks(clearNotice);notice.setText(message);notice.setVisibility(VISIBLE);postDelayed(clearNotice,5000);
+    }
+    private void hideNotice(){removeCallbacks(clearNotice);notice.setVisibility(GONE);notice.setText("");}
+    private void hideKeyboard(){
+        View focus=findFocus();if(focus!=null)focus.clearFocus();
+        android.view.inputmethod.InputMethodManager im=getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if(im!=null)im.hideSoftInputFromWindow(getWindowToken(),0);
+    }
+    private void pushPage(SettingsPage p){
+        if(!opened||destroyed||activePane==null||pages.contains(p))return;
+        hideKeyboard();hideNotice();
+        View previous=pages.isEmpty()?activePane.asView():pages.peek().view;
+        previous.setVisibility(GONE);pages.push(p);p.enter();
+        paneHostView.addView(p.view,new FrameLayout.LayoutParams(MP,MP));
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            p.view.setTranslationX(theme.dp(14));p.view.animate().translationX(0).setDuration(155).start();
+        }
+        syncHeaderTitle();syncModeVisibility();p.view.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+    }
+    private void popPage(SettingsPage p){
+        if(pages.peek()!=p)return;
+        hideKeyboard();hideNotice();pages.pop();paneHostView.removeView(p.view);
+        if(!pages.isEmpty())pages.peek().view.setVisibility(VISIBLE);
+        else if(activePane!=null)activePane.asView().setVisibility(VISIBLE);
+        p.leave();syncHeaderTitle();syncModeVisibility();
+    }
+    private void clearPages(){
+        while(!pages.isEmpty())popPage(pages.peek());hideNotice();
+    }
+    public void showConfirmation(String title,String detail,String label,boolean danger,Runnable action){
+        if(opened&&activePane!=null)SettingsPage.confirm(paneHost,getContext(),theme,title,detail,label,danger,action);
+    }
+    public void feedback(String message){showNotice(message);}
+    public void chooseProvider(String id){
+        if(opened&&activePane instanceof ProviderSettingsPane provider&&pages.isEmpty())provider.choose(id);
+    }
     public void registerPaneFactory(String catId, PaneFactory factory) {
         if (catId == null || catId.isEmpty() || factory == null) return;
         factories.put(catId, factory);
@@ -162,6 +220,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         if (old != null) { if (old == activePane) { old.onLeave(); paneHostView.removeAllViews(); activePane = null; } old.destroy(); }
     }
     public boolean isOpen() { return opened; }
+    public boolean showingProviders(){return opened&&"provider".equals(activeCat);}
 
     public static String resolveInitialCategory(String cat, boolean wideMode, String lastWideCat) {
         return isKnownCat(cat) ? cat : (wideMode ? (lastWideCat != null && isKnownCat(lastWideCat) ? lastWideCat : "general") : null);
@@ -172,6 +231,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
 
     public void open(String cat, boolean triggerIssue, boolean focusProfile) {
         if (destroyed) return;
+        if(opened&&!pages.isEmpty())return;
         boolean wasOpen = opened; opened = true; paused = false; setVisibility(VISIBLE);
         int w = resolveWidth(getWidth()), h = resolveHeight(getHeight());
         wideMode = computeWide(w);
@@ -185,6 +245,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
     public void close() { if (opened) closeInternal(true); }
     private void closeInternal(boolean notifyHost) {
         if (!opened) return;
+        clearPages();hideKeyboard();
         opened = false; visitToken.incrementAndGet(); discoverGen.incrementAndGet();
         if (activePane != null) { activePane.onLeave(); activePane = null; }
         activeCat = null; paneHostView.removeAllViews(); setVisibility(GONE);
@@ -202,6 +263,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
     public void onQuotaSignal() { if (!destroyed && opened && !paused && activePane != null) activePane.onQuotaSignal(); }
     public boolean onBackPressed() {
         if (!opened || destroyed) return false;
+        if(!pages.isEmpty()){pages.peek().navigateBack();return true;}
         if (activePane != null && activePane.onBackPressed()) return true;
         if (!wideMode && activeCat != null) { selectCategory(null, false, false); return true; }
         close(); return true;
@@ -213,8 +275,9 @@ public final class NativeSettingsOverlay extends FrameLayout {
     }
     public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; styleTv(titleView, next, 16.5f, true, next.fg);
-        ThemeIcons.applyTo(backBtn, "ic_chev_left", next.fgSub); ThemeIcons.applyTo(closeBtn, "ic_close", next.fgSub);
+        theme = next; styleTv(titleView,next,20,true,next.fg);
+        styleTv(notice,next,13,false,next.fg);notice.setBackgroundColor(next.accentSoft);
+        ThemeIcons.applyTo(backBtn, "ic_chev_left", next.fgSub);
         headerDivider.setBackgroundColor(next.divider); railDivider.setBackgroundColor(next.divider);
         setDividerDim(headerDivider, false); setDividerDim(railDivider, true);
         if (placeholderView != null) placeholderView.applyTheme(next);
@@ -222,7 +285,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         syncResponsiveMode(getWidth(), getHeight(), false); syncNavRows();
     }
     public void onLanguageChanged() {
-        backBtn.setContentDescription(NativeTheme.t("返回")); closeBtn.setContentDescription(NativeTheme.t("关闭"));
+        backBtn.setContentDescription(NativeTheme.t("返回"));
         for (SettingsCatPane p : panes.values()) p.onLanguageChanged();
         syncHeaderTitle(); syncNavRows();
     }
@@ -231,7 +294,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         if (nr != null) { nr.badgeText = badgeText == null ? "" : badgeText.trim(); nr.badgeHighlight = highlight; syncNavRow(nr); }
     }
     public void destroy() {
-        destroyed = true; opened = false; visitToken.incrementAndGet(); discoverGen.incrementAndGet();
+        clearPages();destroyed = true; opened = false; visitToken.incrementAndGet(); discoverGen.incrementAndGet();
         removeCallbacks(deferredLayoutSync); mainHandler.removeCallbacksAndMessages(null); probeIo.shutdownNow();
         if (activePane != null) { activePane.onLeave(); activePane = null; }
         for (SettingsCatPane p : panes.values()) p.destroy();
@@ -253,6 +316,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         if (sameCat && !triggerAction && !focusTarget && (nextCat == null || activePane != null || paneHostView.getChildCount() > 0)) {
             syncModeVisibility(); syncHeaderTitle(); syncNavRows(); return;
         }
+        clearPages();
         int visit = visitToken.incrementAndGet();
         if (activePane != null) { activePane.onLeave(); activePane = null; }
         activeCat = nextCat; paneHostView.removeAllViews();
@@ -269,7 +333,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
                 placeholderView.setContent(sp != null ? sp.icon() : "ic_settings", sp != null ? NativeTheme.t(sp.labelKey()) : activeCat, NativeTheme.t("暂不可用"));
                 placeholderView.applyTheme(theme); paneHostView.addView(placeholderView, new FrameLayout.LayoutParams(MP, MP));
             }
-        } else navScroll.scrollTo(0, 0);
+        }
         syncModeVisibility(); syncHeaderTitle(); syncNavRows();
     }
 
@@ -308,58 +372,41 @@ public final class NativeSettingsOverlay extends FrameLayout {
     }
 
     private void syncLayoutChrome(int totalW, int totalH) {
-        SkinRules r = theme.tokens.rules;
-        if (wideMode) {
-            setBackgroundColor(r.isMinimal() && !theme.dark ? 0x2E000000 : (theme.dark ? 0x73000000 : 0x52000000));
-            setPadding(insetL, insetT, insetR, insetB);
-            int safeW = Math.max(1, totalW - insetL - insetR - theme.dp(48));
-            int safeH = Math.max(1, totalH - insetT - insetB - theme.dp(24));
-            int cardW = Math.min(safeW, theme.dp(SkinPageMetrics.SETTINGS_MODAL_W_DP));
-            int cardH = Math.min(safeH, Math.round(cardW / SkinPageMetrics.GOLDEN_RATIO));
-            sheetBg.setColor(theme.bg); sheetBg.setCornerRadius(theme.dpF(SkinPageMetrics.dialogCornerDp(r)));
-            int sw = theme.borderPx(SkinPageMetrics.dialogStrokeDp(r)); sheetBg.setStroke(sw, sw > 0 ? theme.border : 0);
-            sheet.setBackground(sheetBg); sheet.setClipToOutline(true); sheet.setPadding(0, 0, 0, 0);
-            ThemeDialogHelper.applyLowElevation(sheet, theme.dpF(10f), SkinVisuals.cardShadowColor(r, theme.dark));
-            applySheetLp(cardW, cardH, Gravity.CENTER);
-            headerBar.setPadding(theme.dp(18), theme.dp(10), theme.dp(10), theme.dp(10));
-            applyNavScrollLp(theme.dp(SkinPageMetrics.SETTINGS_RAIL_W_DP)); navScroll.setPadding(0, 0, 0, 0);
-            navList.setBackground(null); navList.setPadding(theme.dp(8), theme.dp(8), theme.dp(8), theme.dp(8));
-        } else {
-            setBackgroundColor(theme.bg); setPadding(0, 0, 0, 0);
-            sheet.setBackgroundColor(theme.bg); sheet.setClipToOutline(false); sheet.setElevation(0f);
-            sheet.setPadding(insetL, Math.max(0, insetT - theme.dp(6)), insetR, insetB);
-            applySheetLp(MP, MP, LayoutParams.UNSPECIFIED_GRAVITY);
-            headerBar.setPadding(theme.dp(10), theme.dp(8), theme.dp(10), theme.dp(8));
-            applyNavScrollLp(MP);
-            navScroll.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(24));
-            PageShellKit.applyCardChrome(navList, theme, navCardBg, 12, 4);
+        setBackgroundColor(theme.bg);setPadding(insetL,insetT,insetR,insetB);
+        sheet.setBackgroundColor(theme.bg);headerBar.setPadding(theme.dp(4),theme.dp(4),theme.dp(16),theme.dp(4));
+        applyNavScrollLp(wideMode?theme.dp(242):MP);
+        navScroll.setPadding(theme.dp(wideMode?10:16),0,theme.dp(wideMode?10:16),theme.dp(28));
+        syncModeVisibility();syncHeaderTitle();syncNavRows();
+    }
+    private void syncModeVisibility(){
+        navScroll.setVisibility(wideMode||activeCat==null?VISIBLE:GONE);
+        railDivider.setVisibility(wideMode?VISIBLE:GONE);
+        paneHostView.setVisibility(wideMode||activeCat!=null?VISIBLE:GONE);
+    }
+    private void syncHeaderTitle(){
+        CatSpec sp=activeCat!=null?findSpec(activeCat):null;
+        titleView.setText(!pages.isEmpty()?pages.peek().title:sp==null?NativeTheme.t("设置"):NativeTheme.t(sp.labelKey()));
+    }
+    private void syncNavRows(){
+        for(int i=0;i<groups.size();i++){
+            LinearLayout g=groups.get(i);g.setBackground(wideMode?null:SettingsPage.surface(theme,theme.surface,theme.divider));
+            int pad=theme.dp(wideMode?0:4);g.setPadding(pad,pad,pad,pad);
+            TextView h=headings.get(i);styleTv(h,theme,12.5f,true,theme.fgMuted);h.setText(NativeTheme.t(GROUP_NAMES[i]));
+            h.setPadding(theme.dp(10),theme.dp(i==0?14:21),0,theme.dp(9));
         }
-        syncModeVisibility(); syncHeaderTitle();
+        for(NavRow row:navRows.values())syncNavRow(row);
     }
-
-    private void syncModeVisibility() {
-        navScroll.setVisibility(wideMode || activeCat == null ? VISIBLE : GONE);
-        railDivider.setVisibility(wideMode ? VISIBLE : GONE);
-        paneHostView.setVisibility(wideMode || activeCat != null ? VISIBLE : GONE);
-        backBtn.setVisibility(!wideMode && activeCat != null ? VISIBLE : GONE);
-        closeBtn.setVisibility(VISIBLE);
-    }
-
-    private void syncHeaderTitle() {
-        CatSpec sp = (!wideMode && activeCat != null) ? findSpec(activeCat) : null;
-        titleView.setText(sp != null ? NativeTheme.t(sp.labelKey()) : NativeTheme.t("设置"));
-    }
-
-    private void syncNavRows() { for (NavRow nr : navRows.values()) syncNavRow(nr); }
-
     private void syncNavRow(NavRow nr) {
         SkinRules r = theme.tokens.rules; boolean active = wideMode && nr.spec.id().equals(activeCat);
         int fg = wideMode ? r.navItemTextColor(theme.tokens, active) : theme.fg;
-        nr.rowBg.setColor(active ? r.navActiveFill(theme.tokens, true) : 0);
-        nr.rowBg.setCornerRadius(theme.dpF(wideMode ? r.drawerStyle().navActiveCornerDp() : 0f));
-        int pv = theme.dp(wideMode ? 9 : 13), ph = theme.dp(wideMode ? 10 : 4); nr.root.setPadding(ph, pv, ph, pv);
-        ThemeIcons.applyTo(nr.icon, nr.spec.icon(), active ? fg : (wideMode ? theme.fgSub : theme.accent));
-        nr.label.setText(NativeTheme.t(nr.spec.labelKey())); styleTv(nr.label, theme, wideMode ? 14f : 15f, active, fg);
+        nr.rowBg.setColor(active?theme.accentSoft:0);nr.rowBg.setCornerRadius(theme.dpF(12));
+        nr.root.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accentSoft),nr.rowBg,null));
+        int pad=theme.dp(wideMode?7:12);nr.root.setPadding(theme.dp(10),pad,theme.dp(12),pad);nr.root.setMinimumHeight(theme.dp(wideMode?51:70));nr.root.setSelected(active);
+        ThemeIcons.applyTo(nr.icon,nr.spec.icon(),theme.accent);nr.icon.setBackground(SettingsPage.surface(theme,wideMode?0:theme.accentSoft,0));
+        int iconPad=theme.dp(8);nr.icon.setPadding(iconPad,iconPad,iconPad,iconPad);
+        nr.label.setText(NativeTheme.t(nr.spec.labelKey()));styleTv(nr.label,theme,wideMode?14f:15.5f,active||!wideMode,active?theme.accent:fg);
+        nr.description.setVisibility(wideMode?GONE:VISIBLE);nr.description.setText(NativeTheme.t(DETAILS[CATS.indexOf(nr.spec)]));
+        styleTv(nr.description,theme,12.5f,false,theme.fgMuted);
         if (nr.badgeText.isEmpty()) nr.badge.setVisibility(GONE);
         else {
             nr.badge.setVisibility(VISIBLE); nr.badge.setText(nr.badgeText);
@@ -376,12 +423,6 @@ public final class NativeSettingsOverlay extends FrameLayout {
     private void setDividerDim(View d, boolean vertical) {
         ViewGroup.LayoutParams p = d.getLayoutParams();
         if (p != null) { if (vertical) p.width = theme.borderPx(1f); else p.height = theme.borderPx(1f); }
-    }
-    private void applySheetLp(int w, int h, int grav) {
-        ViewGroup.LayoutParams cur = sheet.getLayoutParams();
-        if (!(cur instanceof LayoutParams flp) || flp.width != w || flp.height != h || flp.gravity != grav) {
-            sheet.setLayoutParams(grav == LayoutParams.UNSPECIFIED_GRAVITY ? new LayoutParams(w, h) : new LayoutParams(w, h, grav));
-        }
     }
     private void applyNavScrollLp(int w) {
         ViewGroup.LayoutParams cur = navScroll.getLayoutParams();
@@ -420,6 +461,8 @@ public final class NativeSettingsOverlay extends FrameLayout {
     }
 
     private final class HostProxy implements SettingsHost {
+        @Override public void push(SettingsPage page){pushPage(page);}
+        @Override public void pop(SettingsPage page){popPage(page);}
         @Override public void closeSettings() { NativeSettingsOverlay.this.close(); }
         @Override public void openPage(String page, String sub) { closeInternal(false); if (outerHost != null) outerHost.openPage(page, sub); }
         @Override public void openSession(String sid, String q) { closeInternal(false); if (outerHost != null) outerHost.openSession(sid, q); }
@@ -436,7 +479,7 @@ public final class NativeSettingsOverlay extends FrameLayout {
         @Override public void requestPickDevkit() { if (outerHost != null) outerHost.requestPickDevkit(); }
         @Override public void requestUninstall(String item) { if (outerHost != null) outerHost.requestUninstall(item); }
         @Override public void saveAsBytes(byte[] data, String name, String mime) { if (outerHost != null) outerHost.saveAsBytes(data, name, mime); }
-        @Override public void toast(String message) { if (outerHost != null) outerHost.toast(message); }
+        @Override public void toast(String message) { showNotice(message); }
         @Override public void copyText(String label, String text) { if (outerHost != null) outerHost.copyText(label, text); }
         @Override public int currentVisitToken() { return visitToken.get(); }
         @Override public boolean isCatVisible(String catId, int visit) { return !destroyed && opened && !paused && catId != null && catId.equals(activeCat) && visit == visitToken.get(); }

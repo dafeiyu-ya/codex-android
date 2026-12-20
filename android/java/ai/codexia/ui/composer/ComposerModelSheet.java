@@ -180,7 +180,7 @@ final class ComposerModelSheet {
                     pb.setOnClickListener(v -> {
                         if(p.id().equals(cat.provider()))return;
                         dismiss(alive,dismissRef);
-                        ai.codexia.ProviderKeyCard.choose(ctx,theme,p.id());
+                        ai.codexia.NativeHostBridge.chooseProvider(ctx,p.id());
                     });
                     provTrough.addView(pb, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

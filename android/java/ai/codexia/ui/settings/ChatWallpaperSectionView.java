@@ -99,7 +99,7 @@ final class ChatWallpaperSectionView extends LinearLayout {
         pickBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "选择图片或视频…", "ghost", true, this::startUpload);
         clearBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "关闭背景", "ghost", true, this::clearBackground);
         acts.addView(pickBtn, new LayoutParams(WC, WC));
-        acts.addView(clearBtn, GeneralDialogsHelper.llp(WC, WC, theme.dp(8), 0, 0, 0));
+        acts.addView(clearBtn, GeneralSettingsPages.llp(WC, WC, theme.dp(8), 0, 0, 0));
         addView(acts, new LayoutParams(MP, WC));
 
         stripScroll = new HorizontalScrollView(ctx);
@@ -109,16 +109,16 @@ final class ChatWallpaperSectionView extends LinearLayout {
         stripRow.setOrientation(HORIZONTAL);
         stripRow.setGravity(Gravity.CENTER_VERTICAL);
         stripScroll.addView(stripRow, new ViewGroup.LayoutParams(WC, WC));
-        addView(stripScroll, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(10), 0, 0));
+        addView(stripScroll, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(10), 0, 0));
 
         emptyHintTv = new TextView(ctx);
         emptyHintTv.setIncludeFontPadding(false);
         emptyHintTv.setText("还没有保存的聊天背景，点击上方按钮添加图片或视频");
-        addView(emptyHintTv, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        addView(emptyHintTv, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         controlsBox = new LinearLayout(ctx);
         controlsBox.setOrientation(VERTICAL);
-        addView(controlsBox, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(10), 0, 0));
+        addView(controlsBox, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(10), 0, 0));
 
         dimRow = new SliderRow(ctx, theme, "遮罩深度", ChatWallpaperModels.DIM_MAX, "%",
             v -> curConfig = curConfig.withDim(v), () -> host.onCommitConfig(curConfig));
@@ -126,7 +126,7 @@ final class ChatWallpaperSectionView extends LinearLayout {
 
         blurRow = new SliderRow(ctx, theme, "背景模糊",
             ChatWallpaperModels.BLUR_MAX, "px", v -> curConfig = curConfig.withBlur(v), () -> host.onCommitConfig(curConfig));
-        controlsBox.addView(blurRow.root, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        controlsBox.addView(blurRow.root, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         soundRow = new LinearLayout(ctx);
         soundRow.setOrientation(HORIZONTAL);
@@ -140,7 +140,7 @@ final class ChatWallpaperSectionView extends LinearLayout {
         soundSubTv.setIncludeFontPadding(false);
         soundSubTv.setText("默认静音；开启后在聊天界面播放视频背景声音");
         soundText.addView(soundLabelTv, new LayoutParams(MP, WC));
-        soundText.addView(soundSubTv, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(2), 0, 0));
+        soundText.addView(soundSubTv, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(2), 0, 0));
         soundRow.addView(soundText, new LayoutParams(0, WC, 1f));
         soundSwitch = new FormControlsKit.ToggleSwitch(ctx, theme);
         soundSwitch.setOnCheckedChange(on -> {
@@ -149,12 +149,12 @@ final class ChatWallpaperSectionView extends LinearLayout {
             syncControlsVisibility();
             host.onCommitConfig(curConfig);
         });
-        soundRow.addView(soundSwitch, GeneralDialogsHelper.llp(WC, WC, theme.dp(10), 0, 0, 0));
-        controlsBox.addView(soundRow, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(10), 0, 0));
+        soundRow.addView(soundSwitch, GeneralSettingsPages.llp(WC, WC, theme.dp(10), 0, 0, 0));
+        controlsBox.addView(soundRow, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(10), 0, 0));
 
         volumeRow = new SliderRow(ctx, theme, "视频音量", ChatWallpaperModels.VOLUME_MAX, "%",
             v -> curConfig = curConfig.withVolume(v), () -> host.onCommitConfig(curConfig));
-        controlsBox.addView(volumeRow.root, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        controlsBox.addView(volumeRow.root, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         applyTheme(theme);
         syncUi();

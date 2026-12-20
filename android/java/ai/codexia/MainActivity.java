@@ -106,13 +106,19 @@ public class MainActivity extends Activity {
         if (p0Shell == null || isDestroyed()) return;
         // Account changes must discard the previous drawer, page cache and live subscriptions.
         savedShellState=null;
-        ui.post(() -> {if(p0Shell!=null && !isDestroyed() && !isFinishing())showNative();});
+        ui.post(() -> {
+            if(p0Shell==null||isDestroyed()||isFinishing())return;
+            boolean providers=p0Shell.showingProviders();showNative();
+            if(providers&&p0Shell!=null)p0Shell.restoreProviderPage();
+        });
     }
     void gatewayLost() {
         if(p0Shell==null)return;
         teardownNativeShell();buildSetupUi(false);say("✗ 网关连接断开，请重新启动");retry.setVisibility(View.VISIBLE);
     }
-    void showCodex() { WorkspaceGateway.account(this); }
+    void showCodex() { if(p0Shell!=null)p0Shell.showAccountPage(); }
+    void chooseProvider(String id){if(p0Shell!=null)p0Shell.showProviderPage(id);}
+    boolean settingsMessage(String msg){return p0Shell!=null&&p0Shell.settingsMessage(msg);}
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (p0Shell != null) p0Shell.onSaveInstanceState(outState);
@@ -437,15 +443,13 @@ public class MainActivity extends Activity {
     void manageTools(String op,Uri file){
         String title="remove".equals(op)?"卸载开发工具包":"安装开发工具包";
         String detail="remove".equals(op)?"将删除工具包、模块、组件和工具目录中自装的包，返回安装页。":"将进入工具包安装页。请在扩展页单独增减模块；重新安装会替换现有工具目录。";
-        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(detail+"项目、会话和账号不删除。当前终端会关闭。")
-            .setNegativeButton(Tr.t("取消"),null).setPositiveButton(Tr.t("继续"),(d,w)->{
-                WorkspaceGateway.maintenance(this,()->{
-                    operation=op;replaceFile=file;
-                    teardownNativeShell();buildSetupUi(false);boot();
-                },this::toast);
-            }).show();
+        if(p0Shell==null)return;
+        p0Shell.confirmTools(title,detail+"项目、会话和账号不删除。当前终端会关闭。",true,()->
+            WorkspaceGateway.maintenance(this,()->{
+                operation=op;replaceFile=file;teardownNativeShell();buildSetupUi(false);boot();
+            },this::toast));
     }
-    private void toast(String m){ui.post(()->android.widget.Toast.makeText(this,m,android.widget.Toast.LENGTH_LONG).show());}
+    private void toast(String m){ui.post(()->{if(!settingsMessage(m))android.widget.Toast.makeText(this,m,android.widget.Toast.LENGTH_LONG).show();});}
 
     private boolean uiDark() { return ai.codexia.ui.theme.UiPaletteCompat.night(this); }
     /** 安卓 13+：下一次启动的启动画面按界面里选的外观上色（选「跟随系统」就交还系统）。系统记住这个选择，进程没起来时也生效 */

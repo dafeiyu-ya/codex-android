@@ -51,8 +51,8 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** 「设置 → 通用」子弹窗与视图辅助（HSV/RGB/Hex 取色器、字体选择与导入管理、160×160 JPEG 方形头像裁剪器、消息按钮与字体清单渲染）。 */
-public final class GeneralDialogsHelper {
+/** 「设置 → 通用」子页面与视图辅助（HSV/RGB/Hex 取色器、字体选择与导入管理、160×160 JPEG 方形头像裁剪器、消息按钮与字体清单渲染）。 */
+public final class GeneralSettingsPages {
     private static final int MP = ViewGroup.LayoutParams.MATCH_PARENT, WC = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final int AVATAR_MAX_DIM = 8192, AVATAR_SAMPLE_TARGET = 1024, AVATAR_THUMB_TARGET = 256, AVATAR_OUT_PX = 160, AVATAR_MAX_JPEG_BYTES = 35_000;
     private static final long AVATAR_MAX_PIXELS = 16_000_000L;
@@ -66,31 +66,31 @@ public final class GeneralDialogsHelper {
     public record ChoiceItem(String value, String label, String sub) {}
     public interface FontPickerCallback { void onSelect(String prefValue); void onRequestImport(String slotKey); void onRequestDelete(SettingsDeviceModels.UserFontItem item); }
 
-    private GeneralDialogsHelper() {}
+    private GeneralSettingsPages() {}
 
-    static FormControlsKit.GoldenDialog showChoiceDialog(Context ctx, NativeTheme t, String title, List<ChoiceItem> items, String selected, Consumer<String> onPick, Consumer<FormControlsKit.GoldenDialog> onDismiss) {
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, title, 400); LinearLayout body = dlg.body();
+    static SettingsPage openChoice(SettingsHost host, Context ctx, NativeTheme t, String title, List<ChoiceItem> items, String selected, Consumer<String> onPick, Consumer<SettingsPage> onClose) {
+        SettingsPage page = new SettingsPage(host, ctx, t, title); LinearLayout body = page.body();
         for (int i = 0; i < items.size(); i++) {
             ChoiceItem it = items.get(i); if (i > 0) body.addView(div(ctx, t));
-            body.addView(optionRow(ctx, t, it.label(), it.sub(), it.value().equals(selected), () -> { safeDismiss(dlg); if (onPick != null) onPick.accept(it.value()); }), new LinearLayout.LayoutParams(MP, WC));
+            body.addView(optionRow(ctx, t, it.label(), it.sub(), it.value().equals(selected), () -> { safeClose(page); if (onPick != null) onPick.accept(it.value()); }), new LinearLayout.LayoutParams(MP, WC));
         }
-        dlg.addFooterButton(NativeTheme.t("关闭"), "ghost", () -> safeDismiss(dlg));
-        dlg.setOnDismiss(onDismiss == null ? null : () -> onDismiss.accept(dlg)); return safeShow(dlg);
+        page.addFooterButton(NativeTheme.t("关闭"), "ghost", () -> safeClose(page));
+        page.setOnClose(onClose == null ? null : () -> onClose.accept(page)); return safeOpen(page);
     }
-    static FormControlsKit.GoldenDialog showConfirmDialog(Context ctx, NativeTheme t, String title, String msg, String okLabel, boolean danger, Runnable onOk, Consumer<FormControlsKit.GoldenDialog> onDismiss) {
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, title, 400);
+    static SettingsPage openConfirmation(SettingsHost host, Context ctx, NativeTheme t, String title, String msg, String okLabel, boolean danger, Runnable onOk, Consumer<SettingsPage> onClose) {
+        SettingsPage page = new SettingsPage(host, ctx, t, title);
         TextView msgTv = tv(ctx, t, 14f, false, t.fgSub); msgTv.setText(msg); msgTv.setLineSpacing(t.dpF(3f), 1f);
-        dlg.body().addView(msgTv, new LinearLayout.LayoutParams(MP, WC));
-        dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeDismiss(dlg));
-        dlg.addFooterButton(okLabel, danger ? "danger" : "primary", () -> { safeDismiss(dlg); if (onOk != null) onOk.run(); });
-        dlg.setOnDismiss(onDismiss == null ? null : () -> onDismiss.accept(dlg)); return safeShow(dlg);
+        page.body().addView(msgTv, new LinearLayout.LayoutParams(MP, WC));
+        page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeClose(page));
+        page.addFooterButton(okLabel, danger ? "danger" : "primary", () -> { safeClose(page); if (onOk != null) onOk.run(); });
+        page.setOnClose(onClose == null ? null : () -> onClose.accept(page)); return safeOpen(page);
     }
     // ── 1. HSV / RGB / Hex 自定义强调色取色器 ─────────────────────────────────
-    static FormControlsKit.GoldenDialog showAccentPicker(Context ctx, NativeTheme t, String initialHex, Consumer<String> onApply, Consumer<FormControlsKit.GoldenDialog> onDismiss) {
+    static SettingsPage showAccentPicker(SettingsHost host, Context ctx, NativeTheme t, String initialHex, Consumer<String> onApply, Consumer<SettingsPage> onClose) {
         String init = SettingsGeneralModels.normalizeHex6(initialHex);
         float[] hsv = SettingsGeneralModels.hexToHsv(init.isEmpty() ? SettingsGeneralModels.DEFAULT_ACCENT_HEX : init);
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("自定颜色"), 420);
-        LinearLayout body = dlg.body(); SvCanvasView svView = new SvCanvasView(ctx, t); HueBarView hueView = new HueBarView(ctx, t);
+        SettingsPage page = new SettingsPage(host, ctx, t, NativeTheme.t("自定颜色"));
+        LinearLayout body = page.body(); SvCanvasView svView = new SvCanvasView(ctx, t); HueBarView hueView = new HueBarView(ctx, t);
         View swatch = new View(ctx); GradientDrawable swBg = new GradientDrawable(), hexBg = new GradientDrawable();
         float cr = t.dpF(8f);
         swBg.setCornerRadius(cr); swBg.setStroke(t.borderPx(1f), t.border); swatch.setBackground(swBg);
@@ -125,21 +125,21 @@ public final class GeneralDialogsHelper {
         LinearLayout hexRow = new LinearLayout(ctx); hexRow.setOrientation(LinearLayout.HORIZONTAL); hexRow.setGravity(Gravity.CENTER_VERTICAL);
         hexRow.addView(swatch, llp(t.dp(36), t.dp(36), 0, 0, t.dp(10), 0)); hexRow.addView(hexEdit, new LinearLayout.LayoutParams(0, WC, 1f));
         body.addView(hexRow, llp(MP, WC, 0, t.dp(14), 0, 0)); body.addView(rgbTv, llp(MP, WC, 0, t.dp(6), 0, 0)); sync.run();
-        dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeDismiss(dlg));
-        dlg.addFooterButton(NativeTheme.t("确定"), "primary", () -> {
+        page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeClose(page));
+        page.addFooterButton(NativeTheme.t("确定"), "primary", () -> {
             String typed = SettingsGeneralModels.normalizeHex6(hexEdit.getText() == null ? "" : hexEdit.getText().toString());
-            safeDismiss(dlg); if (onApply != null) onApply.accept(typed.isEmpty() ? SettingsGeneralModels.hsvToHex(hsv[0], hsv[1], hsv[2]) : typed);
+            safeClose(page); if (onApply != null) onApply.accept(typed.isEmpty() ? SettingsGeneralModels.hsvToHex(hsv[0], hsv[1], hsv[2]) : typed);
         });
-        dlg.setOnDismiss(onDismiss == null ? null : () -> onDismiss.accept(dlg)); return safeShow(dlg);
+        page.setOnClose(onClose == null ? null : () -> onClose.accept(page)); return safeOpen(page);
     }
-    // ── 2. 字体选择与导入管理弹窗 ─────────────────────────────────────────────
-    static FormControlsKit.GoldenDialog showFontPicker(Context ctx, NativeTheme t, String slotKey, String currentPref, List<SettingsDeviceModels.UserFontItem> userFonts, FontPickerCallback cb, Consumer<FormControlsKit.GoldenDialog> onDismiss) {
+    // ── 2. 字体选择与导入管理页面 ─────────────────────────────────────────────
+    static SettingsPage showFontPicker(SettingsHost host, Context ctx, NativeTheme t, String slotKey, String currentPref, List<SettingsDeviceModels.UserFontItem> userFonts, FontPickerCallback cb, Consumer<SettingsPage> onClose) {
         boolean isUi = "uifont".equals(slotKey);
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t(isUi ? "界面字体" : "回复字体"), 420);
-        LinearLayout body = dlg.body(); List<SettingsGeneralModels.ChoiceOption> builtins = isUi ? SettingsGeneralModels.UI_FONT_OPTIONS : SettingsGeneralModels.READ_FONT_OPTIONS;
+        SettingsPage page = new SettingsPage(host, ctx, t, NativeTheme.t(isUi ? "界面字体" : "回复字体"));
+        LinearLayout body = page.body(); List<SettingsGeneralModels.ChoiceOption> builtins = isUi ? SettingsGeneralModels.UI_FONT_OPTIONS : SettingsGeneralModels.READ_FONT_OPTIONS;
         for (int i = 0; i < builtins.size(); i++) {
             SettingsGeneralModels.ChoiceOption o = builtins.get(i); if (i > 0) body.addView(div(ctx, t));
-            body.addView(optionRow(ctx, t, NativeTheme.t(o.label()), "", o.value().equals(currentPref), () -> { safeDismiss(dlg); if (cb != null) cb.onSelect(o.value()); }), new LinearLayout.LayoutParams(MP, WC));
+            body.addView(optionRow(ctx, t, NativeTheme.t(o.label()), "", o.value().equals(currentPref), () -> { safeClose(page); if (cb != null) cb.onSelect(o.value()); }), new LinearLayout.LayoutParams(MP, WC));
         }
         View sep = div(ctx, t); ((LinearLayout.LayoutParams) sep.getLayoutParams()).setMargins(0, t.dp(8), 0, t.dp(8)); body.addView(sep);
         TextView head = tv(ctx, t, 12.5f, true, t.fgMuted); head.setText(NativeTheme.t("导入的字体")); body.addView(head, new LinearLayout.LayoutParams(MP, WC));
@@ -150,14 +150,14 @@ public final class GeneralDialogsHelper {
             for (int i = 0; i < userFonts.size(); i++) {
                 SettingsDeviceModels.UserFontItem f = userFonts.get(i); if (i > 0) body.addView(div(ctx, t));
                 String pref = "u:" + f.id(), meta = (f.fmt().isEmpty() ? "font" : f.fmt()) + " · " + formatFileSize(f.sizeBytes());
-                LinearLayout row = optionRow(ctx, t, f.name(), meta, pref.equals(currentPref), () -> { safeDismiss(dlg); if (cb != null) cb.onSelect(pref); });
-                row.addView(iconBtn(ctx, "ic_trash", t.errColor, NativeTheme.t("删除"), t.dp(8), () -> { safeDismiss(dlg); if (cb != null) cb.onRequestDelete(f); }), new LinearLayout.LayoutParams(t.dp(34), t.dp(34)));
+                LinearLayout row = optionRow(ctx, t, f.name(), meta, pref.equals(currentPref), () -> { safeClose(page); if (cb != null) cb.onSelect(pref); });
+                row.addView(iconBtn(ctx, "ic_trash", t.errColor, NativeTheme.t("删除"), t.dp(8), () -> { safeClose(page); if (cb != null) cb.onRequestDelete(f); }), new LinearLayout.LayoutParams(t.dp(34), t.dp(34)));
                 body.addView(row, new LinearLayout.LayoutParams(MP, WC));
             }
         }
-        dlg.addFooterButton(NativeTheme.t("导入字体…"), "ghost", () -> { safeDismiss(dlg); if (cb != null) cb.onRequestImport(slotKey); });
-        dlg.addFooterButton(NativeTheme.t("关闭"), "primary", () -> safeDismiss(dlg));
-        dlg.setOnDismiss(onDismiss == null ? null : () -> onDismiss.accept(dlg)); return safeShow(dlg);
+        page.addFooterButton(NativeTheme.t("导入字体…"), "ghost", () -> { safeClose(page); if (cb != null) cb.onRequestImport(slotKey); });
+        page.addFooterButton(NativeTheme.t("关闭"), "primary", () -> safeClose(page));
+        page.setOnClose(onClose == null ? null : () -> onClose.accept(page)); return safeOpen(page);
     }
     // ── 3. 160×160 JPEG 方形头像安全解码与交互裁剪器 ──────────────────────────
     private static int computeSafeSample(int w, int h, int target) {
@@ -204,12 +204,12 @@ public final class GeneralDialogsHelper {
             if (rot != src) src.recycle(); return rot;
         } catch (Throwable ignored) { /* EXIF 读取或旋转失败时保留原图 */ return src; }
     }
-    static FormControlsKit.GoldenDialog showAvatarCropper(Context ctx, NativeTheme t, Bitmap sourceBitmap, Consumer<String> onCroppedDataUrl, Consumer<FormControlsKit.GoldenDialog> onDismiss) {
+    static SettingsPage showAvatarCropper(SettingsHost host, Context ctx, NativeTheme t, Bitmap sourceBitmap, Consumer<String> onCroppedDataUrl, Consumer<SettingsPage> onClose) {
         AvatarCropView[] ref = new AvatarCropView[1];
         Runnable cleanup = () -> { if (ref[0] != null) ref[0].releaseBitmap(); if (sourceBitmap != null && !sourceBitmap.isRecycled()) sourceBitmap.recycle(); };
         try {
-            FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("换头像"), 420);
-            LinearLayout body = dlg.body(); AvatarCropView cropView = new AvatarCropView(ctx, t, sourceBitmap); ref[0] = cropView;
+            SettingsPage page = new SettingsPage(host, ctx, t, NativeTheme.t("换头像"));
+            LinearLayout body = page.body(); AvatarCropView cropView = new AvatarCropView(ctx, t, sourceBitmap); ref[0] = cropView;
             body.addView(cropView, new LinearLayout.LayoutParams(MP, t.dp(260)));
             SeekBar zoomBar = new SeekBar(ctx); zoomBar.setMax(300); zoomBar.setProgress(0);
             zoomBar.setProgressTintList(ColorStateList.valueOf(t.accent)); zoomBar.setThumbTintList(ColorStateList.valueOf(t.accent));
@@ -220,13 +220,13 @@ public final class GeneralDialogsHelper {
                 @Override public void onStopTrackingTouch(SeekBar sb) {}
             });
             body.addView(zoomBar, llp(MP, WC, 0, t.dp(12), 0, 0));
-            dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeDismiss(dlg));
-            dlg.addFooterButton(NativeTheme.t("保存"), "primary", () -> {
-                String dataUrl = cropView.exportCroppedDataUrl(); safeDismiss(dlg);
+            page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeClose(page));
+            page.addFooterButton(NativeTheme.t("保存"), "primary", () -> {
+                String dataUrl = cropView.exportCroppedDataUrl(); safeClose(page);
                 if (dataUrl != null && !dataUrl.isEmpty() && onCroppedDataUrl != null) onCroppedDataUrl.accept(dataUrl);
             });
-            dlg.setOnDismiss(() -> { cleanup.run(); if (onDismiss != null) onDismiss.accept(dlg); });
-            dlg.show(); return dlg;
+            page.setOnClose(() -> { cleanup.run(); if (onClose != null) onClose.accept(page); });
+            page.open(); return page;
         } catch (RuntimeException ignored) { /* 窗口无效或展示失败时释放源位图防泄漏 */ cleanup.run(); return null; }
     }
     // ── Shared Section Renderers & Package Helpers ───────────────────────────
@@ -280,8 +280,8 @@ public final class GeneralDialogsHelper {
     static View div(Context ctx, NativeTheme t) { View d = new View(ctx); d.setBackgroundColor(t.divider); d.setLayoutParams(new LinearLayout.LayoutParams(MP, t.borderPx(1f))); return d; }
     static LinearLayout.LayoutParams llp(int w, int h, int ms, int mt, int me, int mb) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h); lp.setMarginStart(ms); lp.topMargin = mt; lp.setMarginEnd(me); lp.bottomMargin = mb; return lp; }
     static ImageView iconBtn(Context ctx, String icon, int tint, String desc, int pad, Runnable cb) { ImageView iv = new ImageView(ctx); iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE); iv.setContentDescription(desc); iv.setClickable(true); iv.setFocusable(true); iv.setStateListAnimator(null); if (pad > 0) iv.setPadding(pad, pad, pad, pad); ThemeIcons.applyTo(iv, icon, tint); iv.setOnClickListener(v -> cb.run()); return iv; }
-    private static FormControlsKit.GoldenDialog safeShow(FormControlsKit.GoldenDialog dlg) { try { dlg.show(); return dlg; } catch (RuntimeException ignored) { /* 窗口无效或销毁阶段忽略展示异常 */ return null; } }
-    private static void safeDismiss(FormControlsKit.GoldenDialog dlg) { if (dlg != null) { try { if (dlg.isShowing()) dlg.dismiss(); } catch (IllegalArgumentException ignored) { /* 窗口分离阶段忽略 */ } } }
+    private static SettingsPage safeOpen(SettingsPage page) {page.open();return page.isOpen()?page:null;}
+    private static void safeClose(SettingsPage page) {if(page!=null)page.close();}
     private static LinearLayout optionRow(Context ctx, NativeTheme t, String label, String sub, boolean active, Runnable cb) {
         LinearLayout row = new LinearLayout(ctx); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(t.dp(4), t.dp(10), t.dp(4), t.dp(10)); row.setClickable(true); row.setFocusable(true); row.setStateListAnimator(null); row.setOnClickListener(v -> cb.run());

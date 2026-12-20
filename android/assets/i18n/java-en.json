@@ -3569,5 +3569,20 @@
   "附加请求头（每行 名称: 值）": "Extra headers (name: value, one per line)",
   "上下文窗口（tokens，当前接口全部模型）": "Context window (tokens, all models in profile)",
   "可选思考档位（按实际支持填写）": "Supported reasoning efforts",
-  "仅查询 /models，不触发模型对话。推理与工具状态来自实际任务。": "Only queries /models. Inference and tool results come from actual tasks."
+  "仅查询 /models，不触发模型对话。推理与工具状态来自实际任务。": "Only queries /models. Inference and tool results come from actual tasks.",
+  "偏好设置": "Preferences",
+  "工作环境": "Workspace",
+  "维护与支持": "Maintenance & support",
+  "外观、字体与输入习惯": "Appearance, fonts and input",
+  "账户、API 接口与默认模型": "Accounts, API providers and models",
+  "权限模式与上下文压缩": "Permissions and context compression",
+  "后台常驻与并行任务": "Background service and parallel work",
+  "文件占用与清理": "Storage usage and cleanup",
+  "设备工具、Shizuku 与 Root": "Device tools, Shizuku and root",
+  "应用、引擎与开发工具包": "App, engine and devkit",
+  "模型用量与电量统计": "Usage and power statistics",
+  "运行状态与诊断": "Runtime and diagnostics",
+  "请确认以下操作": "Review the following action",
+  "确认操作": "Review action",
+  "跟随默认": "Use default"
 }

@@ -51,7 +51,7 @@ final class DeviceRootCardHelper {
 
         rootSwitch = new FormControlsKit.ToggleSwitch(ctx, theme);
         rootSwitch.setOnCheckedChange(this::onToggle);
-        rootRow = new FormControlsKit.SettingRow(ctx, theme, "", "", rootSwitch);
+        rootRow = new FormControlsKit.SettingRow(ctx, theme, "", "", rootSwitch).asPreference();
         rootRow.setClampDescription(true);
         rootDivider = DeviceShizukuCard.makeDivider(ctx, theme);
         container.addView(rootRow, new LinearLayout.LayoutParams(mp, wc));
@@ -59,7 +59,7 @@ final class DeviceRootCardHelper {
 
         rootIdSeg = new FormControlsKit.SegmentedBar(ctx, theme);
         rootIdSeg.setOnSelect(this::onIdentitySelected);
-        rootIdRow = new FormControlsKit.SettingRow(ctx, theme, "", "", rootIdSeg);
+        rootIdRow = new FormControlsKit.SettingRow(ctx, theme, "", "", rootIdSeg).asPreference();
         rootIdRow.setClampDescription(true);
         rootIdDivider = DeviceShizukuCard.makeDivider(ctx, theme);
         rootIdRow.setVisibility(View.GONE);

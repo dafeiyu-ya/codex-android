@@ -55,7 +55,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private final ExecutorService io = daemonPool("hachimia-set-trouble-io", 2), actionIo = daemonPool("hachimia-set-trouble-act", 2);
     private final AtomicInteger envPollGen = new AtomicInteger(0), fixPollGen = new AtomicInteger(0), statusSeq = new AtomicInteger(0), reconcileSeq = new AtomicInteger(0), ledgerSeq = new AtomicInteger(0);
     private final boolean[] busy = new boolean[8];
-    private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap; private final PageShellKit.SectionHeader header;
+    private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap;
     private final PageShellKit.CardList actionsCard, envCard, reconcileCard, ledgerCard, statusCard;
     private final FormControlsKit.SettingRow shareLogsRow, issueRow, factoryResetRow, exportRow;
     private final FormControlsKit.SettingBlock envBlock, reconcileBlock, ledgerBlock, statusBlock;
@@ -65,7 +65,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     private final LinearLayout envFailListBox, reconcileListBox, ledgerListBox, statusKvBox, doctorPanel;
     private final MaxHeightScrollView ledgerScrollWrap, doctorScrollWrap;
     private final GradientDrawable statusKvBg = new GradientDrawable(), doctorBg = new GradientDrawable();
-    private NativeTheme theme; private FormControlsKit.GoldenDialog activeDialog;
+    private NativeTheme theme; private SettingsPage activePage;
     private SettingsOpsModels.EnvFacts envFacts; private SettingsOpsModels.ReconcileStatus reconcileStatus;
     private SettingsOpsModels.ReconcileFixProgress fixProgress; private SettingsOpsModels.RuntimeStatusBox runtimeStatus;
     private List<SettingsOpsModels.LedgerEntry> ledgerItems = List.of();
@@ -79,9 +79,8 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         Context app = ctx.getApplicationContext(); this.appCtx = app != null ? app : ctx; this.theme = theme; this.host = host;
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         pageWrap = new PageShellKit.PageWrap(ctx, theme, SkinPageMetrics.PAGE_MAX_W_NARROW_DP); LinearLayout root = pageWrap.content();
-        header = new PageShellKit.SectionHeader(ctx, theme, "ic_wrench", theme.accent, "", null); ((LinearLayout.LayoutParams) header.getLayoutParams()).topMargin = theme.dp(4); root.addView(header);
 
-        actionsCard = makeCard(ctx); shareLogsBtn = makeBtn(ctx, "", "primary", true, ()->ai.codexia.NativeHostBridge.openCodex(getContext())); shareLogsRow = makeRow(ctx, shareLogsBtn, false);
+        actionsCard = makeCard(ctx); shareLogsBtn = makeBtn(ctx, "", "primary", true, ()->ai.codexia.CodexAccount.open(host,this.theme)); shareLogsRow = makeRow(ctx, shareLogsBtn, false);
         exportRow=makeRow(ctx,makeBtn(ctx,"导出诊断包","ghost",true,this::confirmShareLogs),false);
         issueBtn = makeBtn(ctx, "", "ghost", true, () -> launchIssueDraft(activeVisit)); issueRow = makeRow(ctx, issueBtn, false);
         factoryResetBtn = makeBtn(ctx, "", "danger", true, ()->host.switchCategory("update")); factoryResetRow = makeRow(ctx, factoryResetBtn, false);
@@ -126,17 +125,17 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     @Override public String catId() { return CAT_ID; }
     @Override public View asView() { return this; }
     @Override public void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) { if (destroyed) return; scrollView.scrollTo(0, 0); activateAndReload(visitToken, true); if (triggerAction) launchIssueDraft(visitToken); }
-    @Override public void onLeave() { visible = false; stopAllPolling(); dismissActiveDialog(); }
+    @Override public void onLeave() { visible = false; stopAllPolling(); closeActivePage(); }
     @Override public void onPause() { paused = true; stopAllPolling(); }
     @Override public void onResume(int visitToken) { if (!destroyed) activateAndReload(visitToken, ledgerExpanded); }
-    @Override public boolean onBackPressed() { FormControlsKit.GoldenDialog d = activeDialog; if (d != null && d.isShowing()) { dismissActiveDialog(); return true; } return false; }
+    @Override public boolean onBackPressed() { SettingsPage d = activePage; if (d != null && d.isOpen()) { closeActivePage(); return true; } return false; }
     @Override public void onLanguageChanged() { refreshTexts(); renderAllDynamic(); }
     @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); windowVisible = visibility == VISIBLE; if (!windowVisible) stopAllPolling(); }
     @Override protected void onDetachedFromWindow() { windowVisible = false; stopAllPolling(); super.onDetachedFromWindow(); }
-    @Override public void destroy() { destroyed = true; visible = false; paused = true; windowVisible = false; stopAllPolling(); dismissActiveDialog(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); actionIo.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; visible = false; paused = true; windowVisible = false; stopAllPolling(); closeActivePage(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); actionIo.shutdownNow(); }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; pageWrap.applyTheme(next); header.setIcon("ic_wrench", next.accent); header.applyTheme(next);
+        theme = next; pageWrap.applyTheme(next);
         for (PageShellKit.CardList c : new PageShellKit.CardList[] { actionsCard, envCard, reconcileCard, ledgerCard, statusCard }) c.applyTheme(next);
         for (FormControlsKit.SettingRow r : new FormControlsKit.SettingRow[] { shareLogsRow, issueRow, factoryResetRow, exportRow }) r.applyTheme(next);
         for (FormControlsKit.SettingBlock b : new FormControlsKit.SettingBlock[] { envBlock, reconcileBlock, ledgerBlock, statusBlock }) b.applyTheme(next);
@@ -152,7 +151,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         stopAllPolling(); loadRuntimeStatus(visitToken, false); loadEnvFacts(visitToken); loadReconcile(visitToken, false, false); if (fetchLedgerNow) loadLedger(visitToken);
     }
     private void refreshTexts() {
-        header.setTitle(NativeTheme.t("排障"));
+
         setCopy(shareLogsRow,"Codex 诊断","查看启动和登录状态，复制脱敏报告。 ");shareLogsBtn.setText(NativeTheme.t("查看"));
         setCopy(exportRow,"打包诊断","导出版本、设备与自检摘要，通过系统分享面板发送。");
         setCopy(issueRow, "到 GitHub 反馈", "打开新建 Issue 页面并预填机型、系统版本与自检结果（不含日志与对话）。"); issueBtn.setText(NativeTheme.t(busy[B_ISSUE] ? "加载中…" : "到 GitHub 反馈"));
@@ -167,32 +166,32 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     // ── 快捷操作：导出诊断包 / GitHub 反馈 / 恢复初始设置 ──────────────────
     private void confirmShareLogs() {
         if (destroyed || busy[B_SHARE]) return;
-        showConfirmDialog(NativeTheme.t("打包诊断"), NativeTheme.t("导出诊断包并调用系统分享？\n\n包含：版本、机型、系统和本机自检计数。不导出原始日志。\n不含：密钥、凭据、邮箱、消息正文与会话记录。"),
+        openConfirmation(NativeTheme.t("打包诊断"), NativeTheme.t("导出诊断包并调用系统分享？\n\n包含：版本、机型、系统和本机自检计数。不导出原始日志。\n不含：密钥、凭据、邮箱、消息正文与会话记录。"),
             NativeTheme.t("继续"), "primary", () -> { int v = activeVisit; if (runGuarded(B_SHARE, shareLogsBtn, actionIo, () -> SettingsOpsClient.shareLogs(appCtx), res -> { if (!res.ok()) toastIfVisible(v, NativeTheme.f("没分享成：{0}", !res.message().isEmpty() ? res.message() : res.error())); })) toastIfVisible(v, NativeTheme.t("正在打包日志…")); });
     }
     private void launchIssueDraft(int visit) {
         if (!runGuarded(B_ISSUE, issueBtn, actionIo, () -> SettingsOpsClient.fetchIssueDraft(appCtx), res -> {
             issueBtn.setText(NativeTheme.t("到 GitHub 反馈"));
-            if (host.isCatVisible(CAT_ID, visit)) { if (!res.ok() || res.draft() == null) toastIfVisible(visit, res.error().isEmpty() ? NativeTheme.t("操作失败") : res.error()); else showIssueDraftDialog(res.draft()); }
+            if (host.isCatVisible(CAT_ID, visit)) { if (!res.ok() || res.draft() == null) toastIfVisible(visit, res.error().isEmpty() ? NativeTheme.t("操作失败") : res.error()); else openIssueDraft(res.draft()); }
         })) return;
         issueBtn.setText(NativeTheme.t("加载中…"));
     }
-    private void showIssueDraftDialog(SettingsOpsModels.IssueDraft draft) {
-        showTrackedDialog(NativeTheme.t("到 GitHub 反馈"), dlg -> {
-            Context ctx = getContext(); addText(dlg.body(), NativeTheme.t("将打开 GitHub 的新建 Issue 页面，下面这些会预先填好，提交前还能改："), 13f, false, theme.fgMuted, false, 0, 10);
-            if (!draft.title().isEmpty()) addText(dlg.body(), draft.title(), 13.5f, true, theme.fg, false, 0, 8);
+    private void openIssueDraft(SettingsOpsModels.IssueDraft draft) {
+        openTrackedPage(NativeTheme.t("到 GitHub 反馈"), page -> {
+            Context ctx = getContext(); addText(page.body(), NativeTheme.t("将打开 GitHub 的新建 Issue 页面，下面这些会预先填好，提交前还能改："), 13f, false, theme.fgMuted, false, 0, 10);
+            if (!draft.title().isEmpty()) addText(page.body(), draft.title(), 13.5f, true, theme.fg, false, 0, 8);
             GradientDrawable bg = new GradientDrawable(); LinearLayout box = vBox(ctx); box.setBackground(bg); styleCodeBox(box, bg, theme, true);
             addText(box, draft.previewDeviceSection(1500) + (draft.truncated() ? ("\n" + NativeTheme.t("…（已截断）")) : ""), 12f, false, theme.fgSub, true, 0, 0);
-            dlg.body().addView(box, lp(MP, WC, 0, 0, 0, theme.dp(12)));
-            dlg.body().addView(btnBar(ctx, theme.dp(4), theme.dp(8), makeBtn(ctx, NativeTheme.t("取消"), "ghost", false, dlg::dismiss),
+            page.body().addView(box, lp(MP, WC, 0, 0, 0, theme.dp(12)));
+            page.body().addView(btnBar(ctx, theme.dp(4), theme.dp(8), makeBtn(ctx, NativeTheme.t("取消"), "ghost", false, page::close),
                 makeBtn(ctx, NativeTheme.t("复制全文"), "ghost", false, () -> host.copyText(NativeTheme.t("到 GitHub 反馈"), draft.body())),
-                makeBtn(ctx, NativeTheme.t("在浏览器打开"), "primary", false, () -> { dlg.dismiss(); if (!draft.url().isEmpty()) host.openExternalUrl(draft.url()); })));
+                makeBtn(ctx, NativeTheme.t("在浏览器打开"), "primary", false, () -> { page.close(); if (!draft.url().isEmpty()) host.openExternalUrl(draft.url()); })));
         });
     }
     private void confirmFactoryReset() {
         if (destroyed || busy[B_RESET]) return;
         String msg = NativeTheme.t("重置为初始配置（网关会短暂重启并中断当前运行任务）。") + "\n\n" + NativeTheme.t("重置范围：Codex CLI 用户级配置（CLAUDE.md、rules、技能、插件、命令、子代理、钩子、settings、MCP、记忆）、应用与端侧设置、shell 启动文件；应用自带文件按安装包重铺，并退出安全模式。") + "\n\n" + NativeTheme.t("保留内容：原配置备份至 ~/.ccapp-reset/<时间>；会话、工作区、工具包、组件及 ssh/git 配置不受影响。");
-        showConfirmDialog(NativeTheme.t("恢复初始设置？"), msg, NativeTheme.t("恢复初始设置"), "danger", () -> { int v = activeVisit; runGuarded(B_RESET, factoryResetBtn, actionIo, () -> SettingsOpsClient.factoryReset(appCtx), res -> { if (!res.ok()) toastIfVisible(v, !res.message().isEmpty() ? res.message() : (!res.error().isEmpty() ? res.error() : NativeTheme.t("没弹出确认框"))); }); });
+        openConfirmation(NativeTheme.t("恢复初始设置？"), msg, NativeTheme.t("恢复初始设置"), "danger", () -> { int v = activeVisit; runGuarded(B_RESET, factoryResetBtn, actionIo, () -> SettingsOpsClient.factoryReset(appCtx), res -> { if (!res.ok()) toastIfVisible(v, !res.message().isEmpty() ? res.message() : (!res.error().isEmpty() ? res.error() : NativeTheme.t("没弹出确认框"))); }); });
     }
 
     // ── 本机自检（/api/env-facts，运行中 5s 轮询） ─────────────────────────
@@ -251,7 +250,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         if (targets.isEmpty()) return;
         Set<String> lines = new LinkedHashSet<>(); for (SettingsOpsModels.ReconcileFinding f : targets) lines.add("· " + f.msg() + "\n   → " + tMap(FIX_WHAT, f.act(), ""));
         String body = NativeTheme.t(all ? "按下面的顺序修补，做完自动再核对一次：" : "修补这一项：") + "\n\n" + String.join("\n", lines) + "\n\n" + NativeTheme.t("重装要联网下载；你自己的文件、会话和设置不受影响。继续？");
-        showConfirmDialog(NativeTheme.t(all ? "全部修补" : "修补"), body, NativeTheme.t("继续"), "primary", () -> startReconcileFix(activeVisit, all, all ? List.of() : List.of(one.key())));
+        openConfirmation(NativeTheme.t(all ? "全部修补" : "修补"), body, NativeTheme.t("继续"), "primary", () -> startReconcileFix(activeVisit, all, all ? List.of() : List.of(one.key())));
     }
     private void startReconcileFix(int visit, boolean all, List<String> keys) {
         reconcileSeq.incrementAndGet(); int myGen = fixPollGen.incrementAndGet(); mainHandler.removeCallbacks(fixPollTask); mainHandler.removeCallbacks(fixRefreshTask);
@@ -356,7 +355,7 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         statusKvBox.setVisibility(VISIBLE); String lang = NativeHostBridge.lang(); boolean en = (lang != null && !lang.isEmpty()) ? !lang.startsWith("zh") : !"zh".equalsIgnoreCase(appLocale().getLanguage());
         List<SettingsOpsModels.RuntimeRow> rows = runtimeStatus.rows(en); Context ctx = getContext();
         for (int i = 0; i < rows.size(); i++) {
-            if (i > 0) statusKvBox.addView(GeneralDialogsHelper.div(ctx, theme));
+            if (i > 0) statusKvBox.addView(GeneralSettingsPages.div(ctx, theme));
             SettingsOpsModels.RuntimeRow r = rows.get(i); LinearLayout row = hRow(ctx); row.setGravity(Gravity.TOP); row.setPadding(0, theme.dp(6), 0, theme.dp(6));
             TextView kTv = makeTv(ctx, theme, 12.5f, false, theme.fgMuted); kTv.setText(tMap(RT_KEY, r.key(), r.key())); kTv.setMinWidth(theme.dp(74));
             TextView vTv = makeTv(ctx, theme, 12.5f, false, theme.fg); if ("gateway".equals(r.key()) || "upstream".equals(r.key()) || "workspace".equals(r.key())) vTv.setTypeface(theme.monoTypeface);
@@ -376,17 +375,17 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
         doctorCopyBtn.setEnabled(!busy[B_DOC] && !doctorOutput.isEmpty()); doctorScrollWrap.setVisibility(doctorExpanded ? VISIBLE : GONE); doctorOutTv.setText(doctorOutput);
     }
 
-    // ── 弹窗、轮询、映射与通用视图工具 ────────────────────────────────────
-    private void showConfirmDialog(String title, String bodyText, String okLabel, String okVariant, Runnable onConfirm) {
-        showTrackedDialog(title, dlg -> { Context ctx = getContext(); addText(dlg.body(), bodyText, 13.5f, false, theme.fgSub, false, 0, 14); dlg.body().addView(btnBar(ctx, theme.dp(2), theme.dp(8), makeBtn(ctx, NativeTheme.t("取消"), "ghost", false, dlg::dismiss), makeBtn(ctx, okLabel, okVariant, false, () -> { dlg.dismiss(); if (onConfirm != null) onConfirm.run(); }))); });
+    // ── 页面、轮询、映射与通用视图工具 ────────────────────────────────────
+    private void openConfirmation(String title, String bodyText, String okLabel, String okVariant, Runnable onConfirm) {
+        openTrackedPage(title, page -> { Context ctx = getContext(); addText(page.body(), bodyText, 13.5f, false, theme.fgSub, false, 0, 14); page.body().addView(btnBar(ctx, theme.dp(2), theme.dp(8), makeBtn(ctx, NativeTheme.t("取消"), "ghost", false, page::close), makeBtn(ctx, okLabel, okVariant, false, () -> { page.close(); if (onConfirm != null) onConfirm.run(); }))); });
     }
-    private void showTrackedDialog(String title, Consumer<FormControlsKit.GoldenDialog> buildBody) {
+    private void openTrackedPage(String title, Consumer<SettingsPage> buildBody) {
         if (destroyed) return;
-        dismissActiveDialog(); FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, title); activeDialog = dlg; buildBody.accept(dlg);
-        dlg.setOnDismiss(() -> { if (activeDialog == dlg) activeDialog = null; });
-        try { dlg.show(); } catch (RuntimeException ignored) { /* 窗口无效或销毁阶段忽略展示异常 */ if (activeDialog == dlg) activeDialog = null; }
+        closeActivePage(); SettingsPage page = new SettingsPage(host, getContext(), theme, title); activePage = page; buildBody.accept(page);
+        page.setOnClose(() -> { if (activePage == page) activePage = null; });
+        page.open();
     }
-    private void dismissActiveDialog() { FormControlsKit.GoldenDialog d = activeDialog; activeDialog = null; if (d != null) { try { if (d.isShowing()) d.dismiss(); } catch (IllegalArgumentException ignored) { /* 窗口分离阶段忽略 */ } } }
+    private void closeActivePage() { SettingsPage d = activePage; activePage = null; if (d != null) { try { if (d.isOpen()) d.close(); } catch (IllegalArgumentException ignored) { /* 窗口分离阶段忽略 */ } } }
     private void stopAllPolling() { envPollGen.incrementAndGet(); fixPollGen.incrementAndGet(); mainHandler.removeCallbacks(envPollTask); mainHandler.removeCallbacks(fixPollTask); mainHandler.removeCallbacks(fixRefreshTask); }
     private <T> void runPolled(AtomicInteger gen, Runnable task, int visit, Supplier<T> work, BiConsumer<T, Integer> onLive) {
         int myGen = gen.incrementAndGet(); mainHandler.removeCallbacks(task); submit(io, () -> { T r = work.get(); if (!destroyed && gen.get() == myGen) mainHandler.post(() -> { if (!destroyed && gen.get() == myGen && isPollLive(visit)) onLive.accept(r, myGen); }); });
@@ -414,9 +413,9 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
             default -> v.isEmpty() ? "—" : v;
         };
     }
-    private PageShellKit.CardList makeCard(Context ctx) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme); c.setContentPaddingDp(14, 2); return c; }
+    private PageShellKit.CardList makeCard(Context ctx) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme).asPreferences(); c.setContentPaddingDp(14, 2); return c; }
     private FormControlsKit.SettingBlock makeBlock(Context ctx, boolean clamp) { FormControlsKit.SettingBlock b = new FormControlsKit.SettingBlock(ctx, theme, "", ""); if (clamp) b.headerRow().setClampDescription(true); return b; }
-    private FormControlsKit.SettingRow makeRow(Context ctx, View ctrl, boolean compact) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl); r.setCompactControl(compact); r.setClampDescription(true); return r; }
+    private FormControlsKit.SettingRow makeRow(Context ctx, View ctrl, boolean compact) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl).asPreference(); r.setCompactControl(compact); r.setClampDescription(true); return r; }
     private void mountCard(LinearLayout root, PageShellKit.CardList card, FormControlsKit.SettingBlock block, int mbDp) { card.addRow(block); root.addView(card, lp(MP, WC, 0, 0, 0, theme.dp(mbDp))); }
     private void addBody(FormControlsKit.SettingBlock b, View v, int w, int topDp, int botDp) { v.setLayoutParams(lp(w, WC, 0, theme.dp(topDp), 0, theme.dp(botDp))); b.addBodyView(v); }
     private void addTitleRow(LinearLayout card, String title, boolean bold, View trailing) {
@@ -439,10 +438,10 @@ public final class TroubleSettingsPane extends FrameLayout implements SettingsCa
     }
     private static LinearLayout vBox(Context ctx) { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private static LinearLayout hRow(Context ctx) { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
-    private static View btnBar(Context ctx, int topPx, int gapPx, View... btns) { GeneralDialogsHelper.WrapRow bar = new GeneralDialogsHelper.WrapRow(ctx, gapPx, gapPx); bar.setClipChildren(false); bar.setClipToPadding(false); bar.setLayoutParams(lp(MP, WC, 0, topPx, 0, 0)); for (View b : btns) bar.addView(b, new ViewGroup.LayoutParams(WC, WC)); return bar; }
+    private static View btnBar(Context ctx, int topPx, int gapPx, View... btns) { GeneralSettingsPages.WrapRow bar = new GeneralSettingsPages.WrapRow(ctx, gapPx, gapPx); bar.setClipChildren(false); bar.setClipToPadding(false); bar.setLayoutParams(lp(MP, WC, 0, topPx, 0, 0)); for (View b : btns) bar.addView(b, new ViewGroup.LayoutParams(WC, WC)); return bar; }
     private static TextView makeTv(Context ctx, NativeTheme t, float sp, boolean bold, int col) { TextView tv = new TextView(ctx); tv.setIncludeFontPadding(false); styleTv(tv, t, sp, bold, col); return tv; }
     private static void styleTv(TextView tv, NativeTheme t, float sp, boolean bold, int col) { tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, t.uiSp(sp)); tv.setTypeface(bold ? t.uiBoldTypeface : t.uiTypeface); tv.setTextColor(col); }
-    private static LinearLayout.LayoutParams lp(int w, int h, int ms, int mt, int me, int mb) { return GeneralDialogsHelper.llp(w, h, ms, mt, me, mb); }
+    private static LinearLayout.LayoutParams lp(int w, int h, int ms, int mt, int me, int mb) { return GeneralSettingsPages.llp(w, h, ms, mt, me, mb); }
     private static final class MaxHeightScrollView extends ScrollView {
         private int maxHeightPx; MaxHeightScrollView(Context ctx, int maxH) { super(ctx); maxHeightPx = Math.max(1, maxH); setOverScrollMode(OVER_SCROLL_NEVER); }
         void setMaxHeightPx(int maxH) { maxHeightPx = Math.max(1, maxH); requestLayout(); }

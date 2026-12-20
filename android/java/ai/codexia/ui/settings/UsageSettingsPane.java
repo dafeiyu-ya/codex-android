@@ -44,7 +44,7 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
     private final AtomicInteger reqGen = new AtomicInteger(0);
     private final ScrollView scrollView; private final PageShellKit.CardList quotaCard, entriesCard;
     private final PageShellKit.StatusPill statusPill; private final FormControlsKit.SettingRow statsRow, energyRow;
-    private final LinearLayout quotaBox; private final TextView headingView, quotaTitleView, providerView, openUsageBtn, refreshBtn, statsBtn, energyBtn;
+    private final LinearLayout quotaBox; private final TextView quotaTitleView, providerView, openUsageBtn, refreshBtn, statsBtn, energyBtn;
     private NativeTheme theme; private NativeUsageClient.AccountOverview overview; private UsageModels.QuotaLimits cachedLimits;
     private String loadErr = ""; private int activeVisit; private boolean visible, windowVisible = true, loading, refreshBusy;
     private Runnable pendingSignal; private volatile boolean destroyed;
@@ -54,9 +54,8 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
         Context app = ctx.getApplicationContext(); this.appCtx = app != null ? app : ctx; this.theme = theme; this.host = host;
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         LinearLayout wrap = vCol(ctx); wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = makeTv(ctx, theme, 17f, true, theme.fg, false, ""); wrap.addView(headingView, lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
-        quotaCard = new PageShellKit.CardList(ctx, theme); quotaCard.setContentPaddingDp(14, 2);
+        quotaCard = new PageShellKit.CardList(ctx, theme).asPreferences(); quotaCard.setContentPaddingDp(14, 2);
         LinearLayout panel = vCol(ctx); panel.setPadding(0, theme.dp(12), 0, theme.dp(12));
         LinearLayout head = new LinearLayout(ctx); head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = vCol(ctx);
@@ -71,17 +70,17 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
 
         openUsageBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "primary", false, () -> host.openPage("usage", ""));
         refreshBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "ghost", false, () -> loadOverview(activeVisit, true));
-        GeneralDialogsHelper.WrapRow ctaBar = new GeneralDialogsHelper.WrapRow(ctx, theme.dp(8), theme.dp(8));
+        GeneralSettingsPages.WrapRow ctaBar = new GeneralSettingsPages.WrapRow(ctx, theme.dp(8), theme.dp(8));
         ctaBar.setClipChildren(false); ctaBar.setClipToPadding(false);
         ctaBar.addView(openUsageBtn, new ViewGroup.LayoutParams(WC, WC)); ctaBar.addView(refreshBtn, new ViewGroup.LayoutParams(WC, WC));
         panel.addView(ctaBar, lp(MP, WC, 0, theme.dp(12), 0, 0));
         quotaCard.addRow(panel); wrap.addView(quotaCard, lp(MP, WC, 0, 0, 0, theme.dp(12)));
 
-        entriesCard = new PageShellKit.CardList(ctx, theme); entriesCard.setContentPaddingDp(14, 2);
+        entriesCard = new PageShellKit.CardList(ctx, theme).asPreferences(); entriesCard.setContentPaddingDp(14, 2);
         statsBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "ghost", true, () -> host.openPage("usage", ""));
-        statsRow = new FormControlsKit.SettingRow(ctx, theme, "", "", statsBtn); statsRow.setCompactControl(true);
+        statsRow = new FormControlsKit.SettingRow(ctx, theme, "", "", statsBtn).asPreference(); statsRow.setCompactControl(true);
         energyBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "ghost", true, () -> host.openPage("usage", ""));
-        energyRow = new FormControlsKit.SettingRow(ctx, theme, "", "", energyBtn); energyRow.setCompactControl(true);
+        energyRow = new FormControlsKit.SettingRow(ctx, theme, "", "", energyBtn).asPreference(); energyRow.setCompactControl(true);
         entriesCard.addRow(statsRow); entriesCard.addRow(energyRow); wrap.addView(entriesCard, new LinearLayout.LayoutParams(MP, WC));
         scrollView.addView(wrap, new ViewGroup.LayoutParams(MP, WC)); addView(scrollView, new LayoutParams(MP, MP));
         refreshStaticCopy(); renderQuota(); applyTheme(theme);
@@ -105,13 +104,13 @@ public final class UsageSettingsPane extends FrameLayout implements SettingsCatP
     @Override public void destroy() { destroyed = true; visible = false; cancelSignal(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; styleTv(headingView, next, 17f, true, next.fg, false); styleTv(quotaTitleView, next, 14.5f, true, next.fg, false); styleTv(providerView, next, 12.5f, false, next.fgMuted, false);
+        theme = next; styleTv(quotaTitleView, next, 14.5f, true, next.fg, false); styleTv(providerView, next, 12.5f, false, next.fgMuted, false);
         quotaCard.applyTheme(next); statusPill.applyTheme(next); entriesCard.applyTheme(next); statsRow.applyTheme(next); energyRow.applyTheme(next);
         PageShellKit.StyledButton.styleButton(openUsageBtn, next, "primary", false); PageShellKit.StyledButton.styleButton(refreshBtn, next, "ghost", false);
         PageShellKit.StyledButton.styleButton(statsBtn, next, "ghost", true); PageShellKit.StyledButton.styleButton(energyBtn, next, "ghost", true); renderQuota();
     }
     private void refreshStaticCopy() {
-        headingView.setText(NativeTheme.t("用量与耗电")); quotaTitleView.setText(NativeTheme.t("额度与消费")); openUsageBtn.setText(NativeTheme.t("查看用量")); syncRefreshBtn();
+        quotaTitleView.setText(NativeTheme.t("额度与消费")); openUsageBtn.setText(NativeTheme.t("查看用量")); syncRefreshBtn();
         statsRow.setTitle(NativeTheme.t("使用统计")); statsRow.setDescription(NativeTheme.t("按天 / 按型号 / 月报图")); statsBtn.setText(NativeTheme.t("打开"));
         energyRow.setTitle(NativeTheme.t("耗电")); energyRow.setDescription(NativeTheme.t("本应用的 CPU 时间与整机掉电")); energyBtn.setText(NativeTheme.t("详情"));
     }

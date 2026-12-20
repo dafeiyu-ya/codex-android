@@ -1,63 +1,59 @@
 package ai.codexia;
 
-import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import ai.codexia.ui.settings.SettingsPage;
+import ai.codexia.ui.settings.SettingsHost;
+import ai.codexia.ui.theme.NativeTheme;
+import ai.codexia.ui.widgets.PageShellKit;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 /** Codex account flow kept outside the web gateway. No credentials or URLs on the event bus. */
-final class CodexAccount {
+public final class CodexAccount {
+    public static void open(SettingsHost host,NativeTheme theme){WorkspaceGateway.accountPage(host,theme);}
     private final MainActivity act;
     private final Session session;
     private final Runnable closed;
-    private AlertDialog dialog;
+    private final SettingsPage page;
+    private final SettingsHost host;
+    private final NativeTheme theme;
     private Session.View view;
     private final TextView status,code,detail;
-    private final Button login,device,open,cancel,logout,network,keep;
+    private final TextView login,device,open,cancel,logout,network,keep;
     private final LinearLayout body;
     private boolean signingIn;
-    CodexAccount(MainActivity a, Session s, Runnable onClose){
-        act=a;session=s;closed=onClose;
-        body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);
-        int px=(int)(20*a.getResources().getDisplayMetrics().density);body.setPadding(px,0,px,px);
-        status=label(16);code=label(22);
+    CodexAccount(MainActivity a,Session s,SettingsHost host,NativeTheme t,Runnable onClose){
+        act=a;session=s;closed=onClose;this.host=host;theme=t;
+        page=new SettingsPage(host,a,t,"Codex · 账户与诊断");page.setOnClose(closed);body=page.body();
+        page.caption("Codex CLI  ·  "+Pins.VERSION);status=page.paragraph("");code=page.paragraph("");code.setTextSize(22);code.setTextIsSelectable(true);
         login=button("浏览器登录",()->{signingIn=true;s.login(Session.LoginMethod.BROWSER);});
         device=button("设备码登录",()->{signingIn=true;s.login(Session.LoginMethod.DEVICE);});
         open=button("打开 auth.openai.com",this::openBrowser);
         cancel=button("取消授权",s::cancelLogin);
-        logout=button("退出账号",()->new AlertDialog.Builder(act).setMessage("退出当前 Codex 账号？")
-                .setNegativeButton("取消",null).setPositiveButton("退出",(d,w)->s.logout()).show());
+        logout=button("退出账号",()->SettingsPage.confirm(host,act,theme,"退出账号？","结束当前 ChatGPT 登录，保留本机历史。","退出",true,s::logout));
         network=button("网络设置",this::networkSettings);
         keep=button(GatewayService.active?"停止后台常驻":"开启后台常驻",()->{
             try {GatewayService.toggle(act);close();}
-            catch(RuntimeException denied){Toast.makeText(act,"无法启动后台工作台",Toast.LENGTH_LONG).show();}
+            catch(RuntimeException denied){host.toast("无法启动后台工作台");}
         });
-        detail=label(13);button("复制诊断",()->{
-            act.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Pocket CLI",report()));
-            Toast.makeText(act,"已复制诊断",Toast.LENGTH_SHORT).show();});
+        page.caption("运行诊断");detail=page.hint("");detail.setTextIsSelectable(true);
+        button("复制诊断",()->host.copyText("Pocket CLI",report()));
     }
-    private TextView label(float size){TextView t=new TextView(act);t.setTextSize(size);t.setPadding(0,12,0,12);body.addView(t);return t;}
-    private Button button(String title,Runnable click){Button b=new Button(act);b.setText(title);b.setAllCaps(false);b.setOnClickListener(v->click.run());body.addView(b);return b;}
+    private TextView button(String title,Runnable click){
+        TextView b=PageShellKit.StyledButton.makeButton(act,theme,title,"subtle",false,click);b.setMinHeight(theme.dp(46));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=theme.dp(8);body.addView(b,p);return b;
+    }
     private String report(){return "Android API "+Build.VERSION.SDK_INT+" / "+Build.SUPPORTED_ABIS[0]+"\n"+(view==null?"":view.diagnostics);}
-    void show(Session.View state){
-        ScrollView scroll=new ScrollView(act);scroll.addView(body);
-        dialog=new AlertDialog.Builder(act).setTitle("Codex CLI · "+Pins.VERSION).setView(scroll).setNegativeButton("关闭",null).create();
-        dialog.setOnDismissListener(d->closed.run());dialog.show();update(state);
-    }
+    void show(Session.View state){page.open();update(state);}
     void update(Session.View state){
         if(state==null)return;
         view=state;
         boolean auth=state.phase==Session.Phase.AUTH,ready=state.phase==Session.Phase.READY;
         status.setText((state.loggedIn&&!state.api?"ChatGPT · 已登录\n":"")+state.status+(state.loginHelp.isEmpty()?"":"\n"+state.loginHelp));
-        code.setVisibility(auth&&!state.code.isEmpty()?View.VISIBLE:View.GONE);code.setText(state.code);
+        code.setSaveEnabled(false);code.setVisibility(auth&&!state.code.isEmpty()?View.VISIBLE:View.GONE);code.setText(state.code);
         login.setVisibility(ready&&!state.api&&!state.loggedIn?View.VISIBLE:View.GONE);device.setVisibility(login.getVisibility());
         open.setVisibility(auth?View.VISIBLE:View.GONE);cancel.setVisibility(open.getVisibility());
         logout.setVisibility(ready&&!state.api&&state.loggedIn?View.VISIBLE:View.GONE);
@@ -71,7 +67,7 @@ final class CodexAccount {
         if(view==null||view.phase!=Session.Phase.AUTH)return;
         String url=view.authUrl.isEmpty()?"https://auth.openai.com/codex/device":view.authUrl;
         try{act.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}
-        catch(RuntimeException ex){Toast.makeText(act,"无法打开浏览器",Toast.LENGTH_LONG).show();}
+        catch(RuntimeException ex){host.toast("无法打开浏览器");}
     }
     private static boolean freshNetworkLogin(Session.View s,boolean dns) {
         if(!dns && !s.loggedIn && s.phase==Session.Phase.READY && s.loginHelp.isEmpty())return true;
@@ -82,13 +78,12 @@ final class CodexAccount {
         boolean dns=act.getSharedPreferences("codex",0).getBoolean("dns",false);
         boolean fresh=freshNetworkLogin(view,dns);
         String question=dns?"恢复直连。":"仅在本机开设带随机口令的 CONNECT 端口，由 Android 解析 auth.openai.com、chatgpt.com 和 api.openai.com，不解密 TLS。";
-        new AlertDialog.Builder(act).setMessage(question+"会立即重启 Codex，不删除凭据和会话。"+
-                (fresh?"重新申请登录后请打开新授权页，不会重放旧授权码。":""))
-            .setNegativeButton("取消",null).setPositiveButton(fresh?"切换并重新授权":"切换并重连",(d,w)->{
-                if(view.phase!=Session.Phase.READY && view.phase!=Session.Phase.FAILED)return;
+        SettingsPage.confirm(host,act,theme,"切换连接方式",question+"会立即重启 Codex，不删除凭据和会话。"+
+            (fresh?"重新申请登录后请打开新授权页，不会重放旧授权码。":""),fresh?"切换并重新授权":"切换并重连",false,()->{
+                if(view.phase!=Session.Phase.READY&&view.phase!=Session.Phase.FAILED)return;
                 act.getSharedPreferences("codex",0).edit().putBoolean("dns",!dns).apply();
                 signingIn=fresh;network.setVisibility(View.GONE);session.changeNetwork(!dns,fresh);
-            }).show();
+            });
     }
-    void close(){if(dialog!=null)dialog.dismiss();}
+    void close(){page.close();}
 }

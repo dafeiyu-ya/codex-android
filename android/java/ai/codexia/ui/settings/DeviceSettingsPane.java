@@ -9,7 +9,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -51,7 +50,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService statusIo = ParallelNet.newBoundedDaemonPool("hachimia-set-dev-io", 3), actionIo = daemonIo("hachimia-set-dev-act");
     private final ScrollView scrollView;
-    private final TextView headingView, notifyRetryBtn, notifySysBtn, devRetryBtn, a11yIdleSaveBtn, a11yStateTv, a11yHowTv, a11ySysBtn;
+    private final TextView notifyRetryBtn, notifySysBtn, devRetryBtn, a11yIdleSaveBtn, a11yStateTv, a11yHowTv, a11ySysBtn;
     private final DeviceShizukuCard shizukuCard;
     private final TextView sourceLabel;
     private final DeviceWorkIslandCard islandCard;
@@ -77,7 +76,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private long grantDeadlineMs;
     private String grantWasMode = "";
     private Runnable pendingNotifyPoll, pendingDevPoll;
-    private FormControlsKit.GoldenDialog confirmDialog;
+    private SettingsPage confirmPage;
 
     public DeviceSettingsPane(Context ctx, NativeTheme theme, SettingsHost host) {
         super(ctx);
@@ -88,25 +87,23 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         LinearLayout wrap = DeviceShizukuCard.vBox(ctx); wrap.setClipChildren(false); wrap.setClipToPadding(false);
         wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = DeviceShizukuCard.makeTv(ctx, theme, 17f, true, theme.fg);
-        wrap.addView(headingView, DeviceShizukuCard.lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
         shizukuCard = new DeviceShizukuCard(ctx, theme, host, new DeviceShizukuCard.Callbacks() {
             @Override public int activeVisit() { return activeVisit; }
             @Override public boolean isVisible(int visit) { return isPaneVisible(visit); }
             @Override public boolean execStatusIo(Runnable task) { return submit(statusIo, task); }
             @Override public boolean execActionIo(Runnable task) { return submit(actionIo, task); }
-            @Override public void showConfirm(String t, String b, String ok, Runnable onOk, Runnable onCan) { showConfirmDialog(t, b, ok, onOk, onCan); }
+            @Override public void showConfirm(String t, String b, String ok, Runnable onOk, Runnable onCan) { openConfirmation(t, b, ok, onOk, onCan); }
             @Override public void toast(int visit, String msg) { toastIfVisible(visit, msg); }
         });
 
 
         sourceLabel=DeviceShizukuCard.makeTv(ctx,theme,13f,false,theme.fgSub);
         wrap.addView(sourceLabel,DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(8)));
-        TextView device=PageShellKit.StyledButton.makeButton(ctx,theme,"特权命令身份与项目信任","primary",true,()->ai.codexia.DeviceAccess.manage(getContext()));
+        TextView device=PageShellKit.StyledButton.makeButton(ctx,theme,"特权命令身份与项目信任","primary",true,()->ai.codexia.DeviceAccess.settings(host,this.theme));
         wrap.addView(device, DeviceShizukuCard.lp(MP,WC,0,0,0,theme.dp(12)));
         // Section 2: Notifications Card
-        notifyCard = new PageShellKit.CardList(ctx, theme); notifyCard.setContentPaddingDp(14, 2); notifyCard.setVisibility(GONE);
+        notifyCard = new PageShellKit.CardList(ctx, theme).asPreferences(); notifyCard.setContentPaddingDp(14, 2); notifyCard.setVisibility(GONE);
         notifyBlock = new FormControlsKit.SettingBlock(ctx, theme, "", "");
         notifyErrBox = DeviceShizukuCard.vBox(ctx); notifyErrBox.setVisibility(GONE);
         notifyErrBanner = new PageShellKit.BannerView(ctx, theme, "warn", "");
@@ -118,9 +115,9 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         notifyWarnBanner = new PageShellKit.BannerView(ctx, theme, "warn", ""); notifyWarnBanner.setVisibility(GONE);
         notifyBodyBox.addView(notifyWarnBanner, DeviceShizukuCard.lp(MP, WC, 0, 0, 0, theme.dp(8)));
         notifyDoneSw = new FormControlsKit.ToggleSwitch(ctx, theme); notifyDoneSw.setOnCheckedChange(c -> onNotifyToggle("done", notifyDoneSw, c));
-        notifyDoneRow = new FormControlsKit.SettingRow(ctx, theme, "", "", notifyDoneSw);
+        notifyDoneRow = new FormControlsKit.SettingRow(ctx, theme, "", "", notifyDoneSw).asPreference();
         notifyAskSw = new FormControlsKit.ToggleSwitch(ctx, theme); notifyAskSw.setOnCheckedChange(c -> onNotifyToggle("ask", notifyAskSw, c));
-        notifyAskRow = new FormControlsKit.SettingRow(ctx, theme, "", "", notifyAskSw);
+        notifyAskRow = new FormControlsKit.SettingRow(ctx, theme, "", "", notifyAskSw).asPreference();
         notifyBodyBox.addView(notifyDoneRow, new LinearLayout.LayoutParams(MP, WC)); addTrackedDivider(ctx, notifyBodyBox);
         notifyBodyBox.addView(notifyAskRow, new LinearLayout.LayoutParams(MP, WC));
         notifySysBtn = smBtn(ctx, "ghost", () -> openSysSettings(() -> SettingsCoreClient.openNotifySettings(appCtx)));
@@ -139,12 +136,12 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         wrap.addView(islandCard, DeviceShizukuCard.lp(MP, WC, 0, 0, 0, theme.dp(12)));
 
         // Section 3: 13 Device Tools & Accessibility Card
-        devCard = new PageShellKit.CardList(ctx, theme); devCard.setContentPaddingDp(14, 2); devCard.setVisibility(GONE);
+        devCard = new PageShellKit.CardList(ctx, theme).asPreferences(); devCard.setContentPaddingDp(14, 2); devCard.setVisibility(GONE);
         devMasterBlock = new FormControlsKit.SettingBlock(ctx, theme, "", ""); devMasterBlock.headerRow().setClampDescription(true);
         devMasterSw = new FormControlsKit.ToggleSwitch(ctx, theme); devMasterSw.setOnCheckedChange(c -> {
             if(!c){sendDevSet(Map.of("on",false),false,false);return;}
             devMasterSw.setChecked(false,false);
-            showConfirmDialog("开启设备工具？","允许在新对话中使用下方启用的设备工具。具体调用需逐次确认，剪贴板或应用信息可能发送给模型。","开启",()->{
+            openConfirmation("开启设备工具？","允许在新对话中使用下方启用的设备工具。具体调用需逐次确认，剪贴板或应用信息可能发送给模型。","开启",()->{
                 ai.codexia.DeviceTools.userApproved();sendDevSet(Map.of("on",true),true,false);
             },()->devMasterSw.setChecked(false,false));
         });
@@ -159,14 +156,14 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         devBodyBox.addView(devToolsBox, DeviceShizukuCard.lp(MP, WC, 0, theme.dp(2), 0, theme.dp(6)));
 
         a11ySeg = new FormControlsKit.SegmentedBar(ctx, theme); a11ySeg.setOnSelect(this::onA11yModeSelected);
-        a11yRow = new FormControlsKit.SettingRow(ctx, theme, "", "", a11ySeg); a11yRow.setClampDescription(true);
+        a11yRow = new FormControlsKit.SettingRow(ctx, theme, "", "", a11ySeg).asPreference(); a11yRow.setClampDescription(true);
         addTrackedDivider(ctx, devBodyBox); devBodyBox.addView(a11yRow, new LinearLayout.LayoutParams(MP, WC));
 
         LinearLayout idleCtrl = DeviceShizukuCard.hRow(ctx);
         a11yIdleInput = DeviceShizukuCard.makeNumInput(ctx, 3, a11yIdleBg, f -> { a11yIdleFocused = f; DeviceShizukuCard.styleInputBg(this.theme, a11yIdleBg, f); }, this::saveA11yIdle);
         a11yIdleInput.setMinWidth(theme.dp(72)); a11yIdleSaveBtn = smBtn(ctx, "ghost", this::saveA11yIdle);
         idleCtrl.addView(a11yIdleInput, DeviceShizukuCard.lp(theme.dp(76), WC, 0, 0, theme.dp(8), 0)); idleCtrl.addView(a11yIdleSaveBtn, new LinearLayout.LayoutParams(WC, WC));
-        a11yIdleRow = new FormControlsKit.SettingRow(ctx, theme, "", "", idleCtrl); a11yIdleRow.setVisibility(GONE);
+        a11yIdleRow = new FormControlsKit.SettingRow(ctx, theme, "", "", idleCtrl).asPreference(); a11yIdleRow.setVisibility(GONE);
         devBodyBox.addView(a11yIdleRow, new LinearLayout.LayoutParams(MP, WC));
 
         LinearLayout statusRow = DeviceShizukuCard.hRow(ctx);
@@ -212,7 +209,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         if (!isAttachedToWindow() || getWindowVisibility() == VISIBLE) windowVisible = true;
         scrollView.scrollTo(0, 0); stopAllPolling(); loadAll(visitToken);
     }
-    @Override public void onLeave() { leaveGen++; paneAttached = false; grantDeadlineMs = 0L; shizukuCard.onLeave(); stopAllPolling(); dismissDialog(); }
+    @Override public void onLeave() { leaveGen++; paneAttached = false; grantDeadlineMs = 0L; shizukuCard.onLeave(); stopAllPolling(); closePage(); }
     @Override public void onPause() { stopAllPolling(); }
     @Override public void onResume(int visitToken) {
         if (destroyed) return;
@@ -221,16 +218,16 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         stopAllPolling(); loadAll(visitToken);
         if (grantDeadlineMs > SystemClock.uptimeMillis() && grantLeaveGen == leaveGen) startA11yGrantPoll(grantLeaveGen, grantWasOn, grantWasMode, grantDeadlineMs);
     }
-    @Override public boolean onBackPressed() { if (confirmDialog != null && confirmDialog.isShowing()) { dismissDialog(); return true; } return false; }
+    @Override public boolean onBackPressed() { if (confirmPage != null && confirmPage.isOpen()) { closePage(); return true; } return false; }
     @Override public void onLanguageChanged() { refreshTexts(); shizukuCard.onLanguageChanged(); islandCard.onLanguageChanged(); if (notifyStatus != null) renderNotify(notifyStatus); if (lastDev != null) renderDev(lastDev, devErrBox.getVisibility() == VISIBLE); }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); windowVisible = getWindowVisibility() == VISIBLE; }
     @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); windowVisible = (visibility == VISIBLE); if (!windowVisible) stopAllPolling(); }
     @Override protected void onDetachedFromWindow() { windowVisible = false; stopAllPolling(); super.onDetachedFromWindow(); }
-    @Override public void destroy() { destroyed = true; leaveGen++; paneAttached = false; windowVisible = false; grantDeadlineMs = 0L; stopAllPolling(); dismissDialog(); shizukuCard.destroy(); islandCard.destroy(); mainHandler.removeCallbacksAndMessages(null); statusIo.shutdownNow(); actionIo.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; leaveGen++; paneAttached = false; windowVisible = false; grantDeadlineMs = 0L; stopAllPolling(); closePage(); shizukuCard.destroy(); islandCard.destroy(); mainHandler.removeCallbacksAndMessages(null); statusIo.shutdownNow(); actionIo.shutdownNow(); }
 
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; DeviceShizukuCard.styleTv(headingView, next, 17f, true, next.fg); shizukuCard.applyTheme(next); islandCard.applyTheme(next);
+        theme = next; shizukuCard.applyTheme(next); islandCard.applyTheme(next);
         notifyCard.applyTheme(next); notifyBlock.applyTheme(next); notifyErrBanner.applyTheme(next); notifyWarnBanner.applyTheme(next);
         notifyDoneRow.applyTheme(next); notifyDoneSw.applyTheme(next); notifyAskRow.applyTheme(next); notifyAskSw.applyTheme(next);
         PageShellKit.StyledButton.styleButton(notifyRetryBtn, next, "ghost", true); PageShellKit.StyledButton.styleButton(notifySysBtn, next, "ghost", true);
@@ -246,7 +243,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     }
 
     private void refreshTexts() {
-        sourceLabel.setTextColor(theme.fgSub);headingView.setText(NativeTheme.t("设备与权限"));
+        sourceLabel.setTextColor(theme.fgSub);
         notifyBlock.headerRow().setTitle(NativeTheme.t("通知"));
         notifyDoneRow.setTitle(NativeTheme.t("任务跑完时通知（应用在后台时才发）"));
         notifyAskRow.setTitle(NativeTheme.t("项目读取或修改待确认时通知（需在应用内确认）"));
@@ -428,28 +425,28 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         int visit = activeVisit;
         submit(actionIo, () -> { SettingsCoreClient.OpResult r = call.get(); if (!r.ok()) mainHandler.post(() -> toastIfVisible(visit, NativeTheme.f("操作失败：{0}", r.message().isEmpty() ? "?" : r.message()))); });
     }
-    private void showConfirmDialog(String title, String bodyText, String okLabel, Runnable onOk, Runnable onCancel) {
+    private void openConfirmation(String title, String bodyText, String okLabel, Runnable onOk, Runnable onCancel) {
         if (destroyed || !canShowInContext(getContext())) { if (onCancel != null) onCancel.run(); return; }
-        dismissDialog();
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, title);
-        confirmDialog = dlg; final boolean[] confirmed = { false };
+        closePage();
+        SettingsPage page = new SettingsPage(host, getContext(), theme, title);
+        confirmPage = page; final boolean[] confirmed = { false };
         TextView tv = DeviceShizukuCard.makeTv(getContext(), theme, 14f, false, theme.fgSub); tv.setLineSpacing(theme.dpF(3f), 1f); tv.setText(bodyText);
-        dlg.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
-        dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeDismiss(dlg));
-        dlg.addFooterButton(okLabel, "primary", () -> { confirmed[0] = true; safeDismiss(dlg); if (onOk != null) onOk.run(); });
-        dlg.setOnDismiss(() -> { if (confirmDialog == dlg) confirmDialog = null; if (!confirmed[0] && onCancel != null) onCancel.run(); });
-        try { dlg.show(); } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) { /* 宿主窗口已销毁时安全忽略弹窗显示异常 */ if (confirmDialog == dlg) confirmDialog = null; if (onCancel != null) onCancel.run(); }
+        page.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
+        page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeClose(page));
+        page.addFooterButton(okLabel, "primary", () -> { confirmed[0] = true; safeClose(page); if (onOk != null) onOk.run(); });
+        page.setOnClose(() -> { if (confirmPage == page) confirmPage = null; if (!confirmed[0] && onCancel != null) onCancel.run(); });
+        page.open();
     }
 
     private void addTrackedDivider(Context ctx, ViewGroup parent) { View d = DeviceShizukuCard.makeDivider(ctx, theme); dividers.add(d); parent.addView(d, new LinearLayout.LayoutParams(MP, theme.borderPx(1f))); }
-    private void dismissDialog() { FormControlsKit.GoldenDialog d = confirmDialog; confirmDialog = null; safeDismiss(d); }
+    private void closePage() { SettingsPage d = confirmPage; confirmPage = null; safeClose(d); }
     private static boolean canShowInContext(Context c) { while (c instanceof ContextWrapper cw && !(c instanceof Activity)) c = cw.getBaseContext(); return !(c instanceof Activity act) ? c != null : (!act.isFinishing() && !act.isDestroyed()); }
-    private static void safeDismiss(FormControlsKit.GoldenDialog d) { if (d == null) return; try { if (d.isShowing()) d.dismiss(); } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) { /* 宿主窗口已销毁时安全忽略弹窗关闭异常 */ } }
+    private static void safeClose(SettingsPage d) {if(d!=null)d.close();}
     private boolean isPaneVisible(int visit) { return !destroyed && windowVisible && host != null && host.isCatVisible(CAT_ID, visit); }
     private void toastIfVisible(int visit, String msg) { if (isPaneVisible(visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
     private TextView smBtn(Context ctx, String var, Runnable cb) { return PageShellKit.StyledButton.makeButton(ctx, theme, "", var, true, cb); }
     private View wrapBtnBar(Context ctx, int topPx, View... btns) {
-        CliVersionsDialog.FlowWrapBar bar = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
+        SettingsLayout.FlowWrapBar bar = new SettingsLayout.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
         bar.setPadding(0, topPx, 0, 0); bar.setLayoutParams(new LinearLayout.LayoutParams(MP, WC));
         for (View b : btns) bar.addView(b, new ViewGroup.LayoutParams(WC, WC)); return bar;
     }

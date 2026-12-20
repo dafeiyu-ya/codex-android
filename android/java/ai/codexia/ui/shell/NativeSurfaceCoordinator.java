@@ -162,6 +162,18 @@ public final class NativeSurfaceCoordinator {
         drawerView.setSettingsOpen(true);
     }
 
+    boolean showingProviders(){return settingsOverlay.showingProviders();}
+    void chooseProvider(String id){
+        openSettings("provider",false,false);settingsOverlay.chooseProvider(id);
+    }
+    void confirmTools(String label,String details,boolean destructive,Runnable accept){
+        if(!settingsOverlay.isOpen())openSettings("update",false,false);
+        settingsOverlay.showConfirmation(label,details,NativeTheme.t("继续"),destructive,accept);
+    }
+    boolean settingsMessage(String msg){
+        if(!settingsOverlay.isOpen())return false;
+        settingsOverlay.feedback(msg);return true;
+    }
     void closeSettings() {
         if (settingsOverlay.isOpen()) {
             settingsOverlay.close();
@@ -423,7 +435,7 @@ public final class NativeSurfaceCoordinator {
                 if (destroyed || text == null) return;
                 ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label == null ? "hachimia" : label, text));
-                toast(NativeTheme.t("已复制"));
+                settingsOverlay.feedback(NativeTheme.t("已复制"));
             }
 
             @Override public int currentVisitToken() { return 0; }

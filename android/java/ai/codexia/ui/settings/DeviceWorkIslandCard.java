@@ -70,7 +70,7 @@ final class DeviceWorkIslandCard extends FrameLayout {
         this.cb = cb;
 
         setClipChildren(false); setClipToPadding(false); setVisibility(GONE);
-        card = new PageShellKit.CardList(ctx, theme); card.setContentPaddingDp(14, 2);
+        card = new PageShellKit.CardList(ctx, theme).asPreferences(); card.setContentPaddingDp(14, 2);
         masterBlock = new FormControlsKit.SettingBlock(ctx, theme, "", "");
         masterBlock.headerRow().setClampDescription(true);
         masterSw = new FormControlsKit.ToggleSwitch(ctx, theme); masterSw.setOnCheckedChange(this::onMasterToggle);
@@ -86,17 +86,17 @@ final class DeviceWorkIslandCard extends FrameLayout {
         bodyBox = DeviceShizukuCard.vBox(ctx); bodyBox.setVisibility(GONE);
 
         sysSw = new FormControlsKit.ToggleSwitch(ctx, theme); sysSw.setOnCheckedChange(c -> onHostSet(Map.of("systemIsland", c)));
-        sysRow = new FormControlsKit.SettingRow(ctx, theme, "", "", sysSw);
+        sysRow = new FormControlsKit.SettingRow(ctx, theme, "", "", sysSw).asPreference();
         bodyBox.addView(sysRow, new LinearLayout.LayoutParams(MP, WC));
 
         styleModeSeg = new FormControlsKit.SegmentedBar(ctx, theme);
         styleModeSeg.setOnSelect(k -> onHostSet(Map.of("styleMode", WorkIslandModels.normalizeStyleMode(k))));
-        styleModeRow = new FormControlsKit.SettingRow(ctx, theme, "", "", styleModeSeg); styleModeRow.setVisibility(GONE);
+        styleModeRow = new FormControlsKit.SettingRow(ctx, theme, "", "", styleModeSeg).asPreference(); styleModeRow.setVisibility(GONE);
         bodyBox.addView(styleModeRow, new LinearLayout.LayoutParams(MP, WC));
 
         iconModeSeg = new FormControlsKit.SegmentedBar(ctx, theme);
         iconModeSeg.setOnSelect(k -> onHostSet(Map.of("iconMode", WorkIslandModels.normalizeIconMode(k))));
-        iconModeRow = new FormControlsKit.SettingRow(ctx, theme, "", "", iconModeSeg); iconModeRow.setVisibility(GONE);
+        iconModeRow = new FormControlsKit.SettingRow(ctx, theme, "", "", iconModeSeg).asPreference(); iconModeRow.setVisibility(GONE);
         bodyBox.addView(iconModeRow, new LinearLayout.LayoutParams(MP, WC));
         addTrackedDivider(ctx, bodyBox);
 
@@ -383,7 +383,7 @@ final class DeviceWorkIslandCard extends FrameLayout {
     }
 
     private View wrapBtnBar(Context ctx, int topPx, View... btns) {
-        CliVersionsDialog.FlowWrapBar bar = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
+        SettingsLayout.FlowWrapBar bar = new SettingsLayout.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
         bar.setPadding(0, topPx, 0, 0);
         bar.setLayoutParams(new LinearLayout.LayoutParams(MP, WC));
         for (View b : btns) bar.addView(b, new ViewGroup.LayoutParams(WC, WC));

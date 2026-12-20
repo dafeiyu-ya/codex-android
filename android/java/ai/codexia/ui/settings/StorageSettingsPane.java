@@ -12,7 +12,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -47,7 +46,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     private final Context appCtx; private final SettingsHost host;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = daemonIo("hachimia-set-storage"), cleanIo = daemonIo("hachimia-set-storage-clean");
-    private final ScrollView scrollView; private final TextView headingView, scanBtn, resultView;
+    private final ScrollView scrollView; private final TextView scanBtn, resultView;
     private final PageShellKit.CardList summaryCard; private final FormControlsKit.SettingRow spaceRow, keepRow, autoRow;
     private final FormControlsKit.SegmentedBar autoCleanSeg; private final LinearLayout cardsBox;
     private final Set<String> tmpPicks = new LinkedHashSet<>(), purgingIds = new TreeSet<>();
@@ -55,7 +54,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     private NativeTheme theme; private SettingsOpsModels.StorageReport report = SettingsOpsModels.StorageReport.EMPTY;
     private String committedAutoClean = "week", resultKind = "", resultText = "", lastCardsKey = "";
     private boolean scanning, scanTriggering, cleaning, tmpOpen, tmpPicksInit, autoScanKicked, visible, windowVisible = true;
-    private int activeVisit, pollFails, themeEpoch; private Runnable pendingPoll; private FormControlsKit.GoldenDialog activeDialog;
+    private int activeVisit, pollFails, themeEpoch; private Runnable pendingPoll; private SettingsPage activePage;
     private volatile boolean destroyed;
 
     public StorageSettingsPane(Context ctx, NativeTheme theme, SettingsHost host) {
@@ -63,14 +62,13 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         Context app = ctx.getApplicationContext(); this.appCtx = app != null ? app : ctx; this.theme = theme; this.host = host;
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         LinearLayout wrap = vCol(ctx); wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = makeTv(ctx, theme, 17f, true, theme.fg, false, ""); wrap.addView(headingView, lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
         summaryCard = makeCard(ctx);
         scanBtn = makeBtn(ctx, "", "primary", () -> triggerScan(activeVisit));
-        spaceRow = new FormControlsKit.SettingRow(ctx, theme, "", "", scanBtn); spaceRow.setCompactControl(true);
-        keepRow = new FormControlsKit.SettingRow(ctx, theme, "", "", null); keepRow.setClampDescription(true);
+        spaceRow = new FormControlsKit.SettingRow(ctx, theme, "", "", scanBtn).asPreference(); spaceRow.setCompactControl(true);
+        keepRow = new FormControlsKit.SettingRow(ctx, theme, "", "", null).asPreference(); keepRow.setClampDescription(true);
         autoCleanSeg = new FormControlsKit.SegmentedBar(ctx, theme); autoCleanSeg.setOnSelect(this::onAutoCleanSelected);
-        autoRow = new FormControlsKit.SettingRow(ctx, theme, "", "", autoCleanSeg); autoRow.setClampDescription(true);
+        autoRow = new FormControlsKit.SettingRow(ctx, theme, "", "", autoCleanSeg).asPreference(); autoRow.setClampDescription(true);
         summaryCard.addRow(spaceRow); summaryCard.addRow(keepRow); summaryCard.addRow(autoRow);
         wrap.addView(summaryCard, lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
@@ -84,7 +82,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     @Override public String catId() { return "storage"; }
     @Override public View asView() { return this; }
     @Override public void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) { if (!destroyed) { activeVisit = visitToken; visible = true; scrollView.scrollTo(0, 0); syncResultView(); loadStorage(visitToken); } }
-    @Override public void onLeave() { visible = false; cancelPoll(); dismissDialog(); }
+    @Override public void onLeave() { visible = false; cancelPoll(); closePage(); }
     @Override public void onPause() { visible = false; cancelPoll(); }
     @Override public void onResume(int visitToken) { if (!destroyed) { activeVisit = visitToken; visible = true; loadStorage(visitToken); } }
     @Override protected void onWindowVisibilityChanged(int visibility) {
@@ -92,17 +90,17 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         if (!windowVisible) cancelPoll(); else if (visible && !destroyed && scanning && host.isCatVisible("storage", activeVisit)) schedulePoll(POLL_MS, activeVisit);
     }
     @Override protected void onDetachedFromWindow() { visible = false; cancelPoll(); super.onDetachedFromWindow(); }
-    @Override public boolean onBackPressed() { if (activeDialog != null && activeDialog.isShowing()) { dismissDialog(); return true; } return false; }
+    @Override public boolean onBackPressed() { if (activePage != null && activePage.isOpen()) { closePage(); return true; } return false; }
     @Override public void onLanguageChanged() { if (!destroyed) { lastCardsKey = ""; refreshStaticCopy(); paintAll(); } }
-    @Override public void destroy() { destroyed = true; visible = false; cancelPoll(); dismissDialog(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); cleanIo.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; visible = false; cancelPoll(); closePage(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); cleanIo.shutdownNow(); }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; themeEpoch++; styleTv(headingView, next, 17f, true, next.fg, false);
+        theme = next; themeEpoch++;
         summaryCard.applyTheme(next); spaceRow.applyTheme(next); keepRow.applyTheme(next); autoRow.applyTheme(next);
         autoCleanSeg.applyTheme(next); PageShellKit.StyledButton.styleButton(scanBtn, next, "primary", true); syncScanButton(); syncResultView(); renderCards();
     }
     private void refreshStaticCopy() {
-        headingView.setText(NativeTheme.t("存储")); spaceRow.setTitle(NativeTheme.t("占用空间")); scanBtn.setText(NativeTheme.t("扫描"));
+        spaceRow.setTitle(NativeTheme.t("占用空间")); scanBtn.setText(NativeTheme.t("扫描"));
         keepRow.setTitle(NativeTheme.t("会话保留")); keepRow.setDescription(NativeTheme.t("永久保留") + " · " + NativeTheme.t("默认永久保留本地会话，仅手动删除时移入回收站。"));
         autoRow.setTitle(NativeTheme.t("自动清理"));
         autoCleanSeg.setOptions(new String[] { "off", "day", "week", "month" }, new String[] { NativeTheme.t("关"), NativeTheme.t("每天"), NativeTheme.t("每周"), NativeTheme.t("每月") });
@@ -226,7 +224,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         TextView chkBox = makeTv(ctx, theme, 11.5f, true, theme.tokens.onAccent, false, ""); chkBox.setGravity(Gravity.CENTER); chkBox.setBackground(chkBg); syncCheckBox(chkBox, chkBg, checked, locked);
         row.addView(chkBox, lp(theme.dp(18), theme.dp(18), 0, theme.dp(2), theme.dp(10), 0));
         LinearLayout col = vCol(ctx); col.addView(makeTv(ctx, theme, 13f, false, locked ? theme.fgMuted : theme.fg, false, item.rel()), new LinearLayout.LayoutParams(MP, WC));
-        GeneralDialogsHelper.WrapRow meta = new GeneralDialogsHelper.WrapRow(ctx, theme.dp(6), theme.dp(4)); meta.setClipChildren(false); meta.setClipToPadding(false);
+        GeneralSettingsPages.WrapRow meta = new GeneralSettingsPages.WrapRow(ctx, theme.dp(6), theme.dp(4)); meta.setClipChildren(false); meta.setClipToPadding(false);
         meta.addView(makeTv(ctx, theme, 12f, false, theme.fgMuted, true, SettingsOpsModels.formatBytes(item.bytes())), new ViewGroup.LayoutParams(WC, WC));
         meta.addView(makeTv(ctx, theme, 12f, false, theme.fgMuted, false, NativeTheme.f("最后改动：{0}", relTime(item.newestMs()))), new ViewGroup.LayoutParams(WC, WC));
         if (item.inUse()) meta.addView(new PageShellKit.StatusPill(ctx, theme, "warn", NativeTheme.t("正在用"), false), new ViewGroup.LayoutParams(WC, WC));
@@ -243,7 +241,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         SettingsOpsModels.StorageCat jk = report.category("junk");
         long bytes = jk != null ? jk.bytes() : 0L, autoBytes = jk != null ? jk.cleanableBytes() : 0L; int autoCount = jk != null ? jk.cleanableCount() : 0;
         String desc = NativeTheme.f("调试日志、shell 快照、MCP 日志、工作台配置备份，共 {0}；可清的 {1} 项 {2}（30 天前的，备份留最新 5 份）", SettingsOpsModels.formatBytes(bytes), autoCount, SettingsOpsModels.formatBytes(autoBytes));
-        TextView cleanBtn = makeBtn(ctx, NativeTheme.t("立即清理"), "ghost", () -> showConfirmDialog(NativeTheme.t("工作台杂物"), desc, NativeTheme.t("立即清理"), "danger", () -> runClean("junk", null)));
+        TextView cleanBtn = makeBtn(ctx, NativeTheme.t("立即清理"), "ghost", () -> openConfirmation(NativeTheme.t("工作台杂物"), desc, NativeTheme.t("立即清理"), "danger", () -> runClean("junk", null)));
         setBtnEnabled(cleanBtn, autoBytes > 0L && !cleaning);
         PageShellKit.CardList card = makeCard(ctx); card.addRow(buildCardHead(ctx, NativeTheme.t("工作台杂物"), desc, cleanBtn)); return card;
     }
@@ -277,7 +275,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
             NativeTheme.f("{0} 个，{1}；放满 30 天自动清掉", report.trashCount(), SettingsOpsModels.formatBytes(report.trashBytes())), false,
             makeBtn(ctx, NativeTheme.t("打开"), "ghost", () -> host.openPage("sessions", "trash"))));
         for (SettingsOpsModels.OrphanCompItem oc : orphans) {
-            TextView delBtn = makeBtn(ctx, NativeTheme.t("删除"), "danger", () -> showConfirmDialog(NativeTheme.f("组件的运行数据（{0}）", oc.id()),
+            TextView delBtn = makeBtn(ctx, NativeTheme.t("删除"), "danger", () -> openConfirmation(NativeTheme.f("组件的运行数据（{0}）", oc.id()),
                 NativeTheme.f("删掉 {0} 留下的运行数据？以后再装要重新下载。", oc.id()), NativeTheme.t("删除"), "danger", () -> purgeOrphan(oc.id())));
             setBtnEnabled(delBtn, !purgingIds.contains(oc.id()));
             String meta = NativeTheme.f("卸掉的组件 {0} 留下的运行数据", oc.id()) + " · " + SettingsOpsModels.formatBytes(oc.bytes());
@@ -291,7 +289,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
     private void onDeleteSelectedTemps() {
         List<String> picks = report.filterSelectablePicks(tmpPicks); tmpPicks.clear(); tmpPicks.addAll(picks);
         if (picks.isEmpty()) { setResult("err", NativeTheme.t("没有勾选")); return; }
-        showConfirmDialog(NativeTheme.t("临时文件"), NativeTheme.f("删除勾选的 {0} 项临时文件？删了找不回来。", picks.size()),
+        openConfirmation(NativeTheme.t("临时文件"), NativeTheme.f("删除勾选的 {0} 项临时文件？删了找不回来。", picks.size()),
             NativeTheme.t("删除勾选的"), "danger", () -> runClean("tmp", picks));
     }
 
@@ -334,20 +332,20 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         })) { purgingIds.remove(id); renderCards(); }
     }
 
-    private void showConfirmDialog(String title, String bodyText, String okLabel, String okVariant, Runnable onOk) {
+    private void openConfirmation(String title, String bodyText, String okLabel, String okVariant, Runnable onOk) {
         if (destroyed || !canShowInContext(getContext())) return;
-        dismissDialog();
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, title, 420); activeDialog = dlg;
+        closePage();
+        SettingsPage page = new SettingsPage(host, getContext(), theme, title); activePage = page;
         TextView tv = makeTv(getContext(), theme, 14f, false, theme.fgSub, false, bodyText); tv.setLineSpacing(theme.dpF(3f), 1f);
-        dlg.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
-        dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeDismiss(dlg));
-        dlg.addFooterButton(okLabel, okVariant, () -> { safeDismiss(dlg); if (onOk != null) onOk.run(); });
-        dlg.setOnDismiss(() -> { if (activeDialog == dlg) activeDialog = null; });
-        try { dlg.show(); } catch (WindowManager.BadTokenException | IllegalArgumentException ignored) { /* 宿主窗口已销毁时安全忽略弹窗显示异常 */ if (activeDialog == dlg) activeDialog = null; }
+        page.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
+        page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> safeClose(page));
+        page.addFooterButton(okLabel, okVariant, () -> { safeClose(page); if (onOk != null) onOk.run(); });
+        page.setOnClose(() -> { if (activePage == page) activePage = null; });
+        page.open();
     }
-    private void dismissDialog() { FormControlsKit.GoldenDialog d = activeDialog; activeDialog = null; safeDismiss(d); }
+    private void closePage() { SettingsPage d = activePage; activePage = null; safeClose(d); }
     private static boolean canShowInContext(Context c) { while (c instanceof ContextWrapper cw && !(c instanceof Activity)) c = cw.getBaseContext(); return !(c instanceof Activity act) ? c != null : (!act.isFinishing() && !act.isDestroyed()); }
-    private static void safeDismiss(FormControlsKit.GoldenDialog d) { if (d == null) return; try { if (d.isShowing()) d.dismiss(); } catch (WindowManager.BadTokenException | IllegalArgumentException ignored) { /* 窗口已销毁时安全忽略弹窗关闭异常 */ } }
+    private static void safeClose(SettingsPage d) {if(d!=null)d.close();}
     private void cancelPoll() { pollGen.incrementAndGet(); if (pendingPoll != null) { mainHandler.removeCallbacks(pendingPoll); pendingPoll = null; } }
     private void schedulePoll(long delayMs, int visit) {
         if (destroyed || !isLive(visit)) return;
@@ -367,7 +365,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         if (destroyed) return false;
         try { ex.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 页面销毁过程中忽略异步任务 */ return false; }
     }
-    private PageShellKit.CardList makeCard(Context ctx) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme); c.setContentPaddingDp(14, 2); return c; }
+    private PageShellKit.CardList makeCard(Context ctx) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme).asPreferences(); c.setContentPaddingDp(14, 2); return c; }
     private View buildCardHead(Context ctx, String title, String desc, View... actions) {
         LinearLayout box = vCol(ctx); box.setPadding(0, theme.dp(12), 0, theme.dp(12));
         box.addView(makeTv(ctx, theme, 14.5f, true, theme.fg, false, title), new LinearLayout.LayoutParams(MP, WC));
@@ -389,7 +387,7 @@ public final class StorageSettingsPane extends FrameLayout implements SettingsCa
         return row;
     }
     private View wrapBar(Context ctx, int topPx, View... btns) {
-        GeneralDialogsHelper.WrapRow bar = new GeneralDialogsHelper.WrapRow(ctx, theme.dp(8), theme.dp(8));
+        GeneralSettingsPages.WrapRow bar = new GeneralSettingsPages.WrapRow(ctx, theme.dp(8), theme.dp(8));
         bar.setClipChildren(false); bar.setClipToPadding(false); bar.setLayoutParams(lp(MP, WC, 0, topPx, 0, 0));
         for (View b : btns) if (b != null) bar.addView(b, new ViewGroup.LayoutParams(WC, WC));
         return bar;

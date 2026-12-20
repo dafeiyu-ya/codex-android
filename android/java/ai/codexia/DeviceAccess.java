@@ -2,6 +2,9 @@ package ai.codexia;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import ai.codexia.ui.settings.SettingsPage;
+import ai.codexia.ui.settings.SettingsHost;
+import ai.codexia.ui.theme.NativeTheme;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Handler;
@@ -52,7 +55,7 @@ public final class DeviceAccess implements Session.Access {
             "message",label,"lastSuccess",ready?lastSuccess:0,"selected",ready?s.label:"");
     }
     private static void disconnect(){serial++;selected=null;lastSuccess=0;WorkspaceGateway.revokeDevices();}
-    private static void showAudit(Activity a){
+    private static String auditText(){
         StringBuilder text=new StringBuilder();org.json.JSONArray rows=auditInfo().optJSONArray("items");
         for(int i=0;i<rows.length();i++){
             org.json.JSONObject x=rows.optJSONObject(i);
@@ -60,7 +63,7 @@ public final class DeviceAccess implements Session.Access {
             String state=switch(rc){case -1->"授权失效";case -2->"超时";case -3->"未授权";case -5->"已取消";case -6->"启动失败";default->"exit "+rc;};
             text.append(android.text.format.DateFormat.format("HH:mm:ss",x.optLong("t"))).append("  ").append(x.optString("by")).append("\n").append(x.optString("cmd")).append(" · ").append(state).append(" · ").append(x.optLong("ms")).append(" ms\n\n");
         }
-        new AlertDialog.Builder(a).setTitle("本次启动 · 最近 30 次特权调用").setMessage(text.length()==0?"暂无设备操作":text.toString()).setPositiveButton("关闭",null).show();
+        return text.length()==0?"暂无设备操作":text.toString();
     }
     private static volatile int serial;
     private static int nextRequest=1301;
@@ -81,7 +84,10 @@ public final class DeviceAccess implements Session.Access {
         try{return Shizuku.pingBinder()&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED&&Shizuku.getUid()==s.uid;}
         catch(Throwable t){return false;}
     }
-    private static void message(Context c,String msg){Toast.makeText(c,msg,Toast.LENGTH_LONG).show();}
+    private static void message(Context c,String msg){
+        MainActivity a=WorkspaceGateway.visibleActivity();if(a!=null&&a.settingsMessage(msg))return;
+        Toast.makeText(c,msg,Toast.LENGTH_LONG).show();
+    }
     private static void choose(Activity a,Source source,Runnable ok){
         if(a.isDestroyed()||a.isFinishing())return;
         Source prior=selected;selected=source;
@@ -152,7 +158,7 @@ public final class DeviceAccess implements Session.Access {
             else if(n==1)new AlertDialog.Builder(a).setTitle("直接使用 Root？").setMessage("系统将向 Pocket CLI 授权。Root 管理器可能按整个应用 UID 记住授权，其他终端和脚本也可能使用它。建议优先使用 Shizuku，或只允许本次。")
                 .setNegativeButton("取消",null).setPositiveButton("请求 Root",(x,y)->root(a,ok)).show();
             else if(n==2){disconnect();message(a,"已断开应用内通道，不清除项目信任。系统授权请在对应管理器中撤销。");}
-            else if(n==3)showAudit(a);
+            else if(n==3)new AlertDialog.Builder(a).setTitle("本次启动 · 最近 30 次特权调用").setMessage(auditText()).setPositiveButton("关闭",null).show();
             else new AlertDialog.Builder(a).setTitle("清除全部会话和项目授权？").setMessage("会停止当前交互任务。撤销系统授权请前往 Shizuku 或 Root 管理器。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(x,y)->{
                     disconnect();WorkspaceGateway.revokeAll();IO.execute(()->{
@@ -162,6 +168,28 @@ public final class DeviceAccess implements Session.Access {
                     });
                 }).show();
         }).setNegativeButton("取消",null).show();
+    }
+    public static void settings(SettingsHost host,NativeTheme theme){
+        MainActivity a=WorkspaceGateway.visibleActivity();if(a==null)return;
+        SettingsPage page=new SettingsPage(host,a,theme,"特权身份与项目信任");
+        android.widget.TextView state=page.paragraph(info(a).optString("message"));
+        Runnable update=()->{if(page.isOpen())state.setText(info(a).optString("message"));};
+        page.link("连接 Shizuku","通过系统服务申请授权",false,()->shizuku(a,update));
+        page.link("连接 Root","通过现有 Root 管理器申请授权",false,()->SettingsPage.confirm(host,a,theme,"使用 Root？",
+            "Root 管理器可能按整个应用 UID 记住授权，其他终端或脚本也可能使用。建议优先选择 Shizuku 或仅允许本次。","请求 Root",true,()->root(a,update)));
+        page.link("断开特权通道","保留项目信任，不撤销系统授权",false,()->{disconnect();update.run();});
+        page.link("最近特权命令","仅本次启动的最近 30 次调用",false,()->{
+            SettingsPage audit=new SettingsPage(host,a,theme,"最近特权命令");audit.paragraph(auditText());audit.open();
+        });
+        page.caption("授权管理");
+        page.link("断开并清除全部项目信任","停止当前交互任务",false,()->SettingsPage.confirm(host,a,theme,"清除全部会话和项目授权？",
+            "会停止当前交互任务。系统授权须在 Shizuku 或 Root 管理器中撤销。","清除",true,()->{
+                disconnect();update.run();WorkspaceGateway.revokeAll();IO.execute(()->{
+                    boolean done;try{projects(true);done=projects(false)==0;}catch(Exception e){done=false;}
+                    String note=done?"已清除应用内授权":"部分项目信任未能清除";
+                    WorkspaceGateway.revokeAll();UI.post(()->{if(page.current())host.toast(note);});
+                });
+            }));page.open();
     }
     public static void manage(Context ctx){
         Context c=ctx;while(c instanceof ContextWrapper w&&!(c instanceof Activity))c=w.getBaseContext();

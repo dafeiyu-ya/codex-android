@@ -54,7 +54,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
     private final PageShellKit.CardList versionsCard, prefsCard;
     private final PageShellKit.BannerView errorBanner;
     private final LinearLayout itemsBox;
-    private final TextView headingView, versionsTitleView, lastCheckView, checkBtn, verifyBtn, repairBtn, logBtn, verifySamplesView;
+    private final TextView versionsTitleView, lastCheckView, checkBtn, verifyBtn, repairBtn, logBtn, verifySamplesView;
     private final FormControlsKit.SettingRow channelRow, flavorRow, autoRow, noticesRow, ghProxyRow;
     private final FormControlsKit.SettingRow[] prefRows;
     private final View[] prefDividers;
@@ -66,7 +66,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
     private boolean hasLoadedStatus, wasBusy, checkingAction, verifyRepairBusy, noticesVal = true, windowVisible = true;
     private volatile boolean destroyed;
     private int activeVisit; private long followUntilMs; private Runnable pendingPoll;
-    private FormControlsKit.GoldenDialog activeDialog;
+    private SettingsPage activePage;
 
     public UpdateSettingsPane(Context ctx, NativeTheme theme, SettingsHost host) {
         super(ctx);
@@ -76,28 +76,26 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         LinearLayout wrap = new LinearLayout(ctx); wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setClipChildren(false); wrap.setClipToPadding(false); wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = CliVersionsDialog.makeTv(ctx, theme, 17f, true, theme.fg);
-        wrap.addView(headingView, CliVersionsDialog.lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
-        versionsCard = new PageShellKit.CardList(ctx, theme); versionsCard.setContentPaddingDp(14, 2);
+        versionsCard = new PageShellKit.CardList(ctx, theme).asPreferences(); versionsCard.setContentPaddingDp(14, 2);
         LinearLayout verBox = new LinearLayout(ctx); verBox.setOrientation(LinearLayout.VERTICAL); verBox.setPadding(0, theme.dp(12), 0, theme.dp(12));
-        versionsTitleView = CliVersionsDialog.makeTv(ctx, theme, 14.5f, true, theme.fg); verBox.addView(versionsTitleView, new LinearLayout.LayoutParams(MP, WC));
-        lastCheckView = CliVersionsDialog.makeTv(ctx, theme, 12f, false, theme.fgMuted); verBox.addView(lastCheckView, CliVersionsDialog.lp(MP, WC, 0, theme.dp(3), 0, 0));
+        versionsTitleView = SettingsLayout.makeTv(ctx, theme, 14.5f, true, theme.fg); verBox.addView(versionsTitleView, new LinearLayout.LayoutParams(MP, WC));
+        lastCheckView = SettingsLayout.makeTv(ctx, theme, 12f, false, theme.fgMuted); verBox.addView(lastCheckView, SettingsLayout.lp(MP, WC, 0, theme.dp(3), 0, 0));
         checkBtn = smBtn(ctx, "primary", this::onCheckUpdates); verifyBtn = smBtn(ctx, "ghost", () -> onVerifyOrRepair(true));
         repairBtn = smBtn(ctx, "ghost", () -> onVerifyOrRepair(false)); logBtn = smBtn(ctx, "ghost", () -> host.openPage("changelog", ""));
-        CliVersionsDialog.FlowWrapBar topActs = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8)); topActs.setPadding(0, theme.dp(10), 0, 0);
+        SettingsLayout.FlowWrapBar topActs = new SettingsLayout.FlowWrapBar(ctx, theme.dp(8), theme.dp(8)); topActs.setPadding(0, theme.dp(10), 0, 0);
         for (View b : new View[] { checkBtn, verifyBtn, repairBtn, logBtn }) topActs.addView(b, new ViewGroup.LayoutParams(WC, WC));
         verBox.addView(topActs, new LinearLayout.LayoutParams(MP, WC));
         errorBanner = new PageShellKit.BannerView(ctx, theme, "err", ""); errorBanner.setVisibility(GONE);
-        verBox.addView(errorBanner, CliVersionsDialog.lp(MP, WC, 0, theme.dp(10), 0, 0));
+        verBox.addView(errorBanner, SettingsLayout.lp(MP, WC, 0, theme.dp(10), 0, 0));
         itemsBox = new LinearLayout(ctx); itemsBox.setOrientation(LinearLayout.VERTICAL);
-        verBox.addView(itemsBox, CliVersionsDialog.lp(MP, WC, 0, theme.dp(6), 0, 0));
-        verifySamplesView = CliVersionsDialog.makeTv(ctx, theme, 11.5f, false, theme.fgMuted);
+        verBox.addView(itemsBox, SettingsLayout.lp(MP, WC, 0, theme.dp(6), 0, 0));
+        verifySamplesView = SettingsLayout.makeTv(ctx, theme, 11.5f, false, theme.fgMuted);
         verifySamplesView.setTypeface(theme.monoTypeface); verifySamplesView.setLineSpacing(theme.dpF(2f), 1f); verifySamplesView.setVisibility(GONE);
-        verBox.addView(verifySamplesView, CliVersionsDialog.lp(MP, WC, 0, theme.dp(8), 0, 0));
-        versionsCard.addRow(verBox); wrap.addView(versionsCard, CliVersionsDialog.lp(MP, WC, 0, 0, 0, theme.dp(12)));
+        verBox.addView(verifySamplesView, SettingsLayout.lp(MP, WC, 0, theme.dp(8), 0, 0));
+        versionsCard.addRow(verBox); wrap.addView(versionsCard, SettingsLayout.lp(MP, WC, 0, 0, 0, theme.dp(12)));
 
-        prefsCard = new PageShellKit.CardList(ctx, theme); prefsCard.setContentPaddingDp(14, 2);
+        prefsCard = new PageShellKit.CardList(ctx, theme).asPreferences(); prefsCard.setContentPaddingDp(14, 2);
         LinearLayout prefsBox = new LinearLayout(ctx); prefsBox.setOrientation(LinearLayout.VERTICAL);
         channelSeg = makeSeg(ctx, ignored -> {}); channelRow = makePrefRow(ctx, channelSeg, false);
         flavorSeg = makeSeg(ctx, this::onFlavorSelected); flavorRow = makePrefRow(ctx, flavorSeg, true); flavorRow.setVisibility(GONE);
@@ -119,28 +117,28 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
     @Override public String catId() { return "update"; }
     @Override public View asView() { return this; }
     @Override public void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) { if (!destroyed) { activeVisit = visitToken; windowVisible = true; scrollView.scrollTo(0, 0); loadAll(visitToken, true); } }
-    @Override public void onLeave() { leaveGen.incrementAndGet(); windowVisible = false; cancelPolling(); dismissDialogs(); }
+    @Override public void onLeave() { leaveGen.incrementAndGet(); windowVisible = false; cancelPolling(); closePages(); }
     @Override public void onPause() { windowVisible = false; cancelPolling(); }
     @Override public void onResume(int visitToken) { if (!destroyed) { activeVisit = visitToken; windowVisible = true; loadAll(visitToken, false); } }
     @Override public boolean onBackPressed() {
-        if (activeDialog != null && activeDialog.isShowing()) { dismissActiveDialog(); return true; }
+        if (activePage != null && activePage.isOpen()) { closeActivePage(); return true; }
         return false;
     }
     @Override public void onLanguageChanged() { refreshTexts(); renderedStatus = null; if (status != null) paintStatus(status, true); }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); windowVisible = getWindowVisibility() == VISIBLE; }
     @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); windowVisible = (visibility == VISIBLE); if (!windowVisible) cancelPolling(); }
     @Override protected void onDetachedFromWindow() { windowVisible = false; cancelPolling(); super.onDetachedFromWindow(); }
-    @Override public void destroy() { destroyed = true; leaveGen.incrementAndGet(); windowVisible = false; cancelPolling(); dismissDialogs(); mainHandler.removeCallbacksAndMessages(null); statusIo.shutdownNow(); actionIo.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; leaveGen.incrementAndGet(); windowVisible = false; cancelPolling(); closePages(); mainHandler.removeCallbacksAndMessages(null); statusIo.shutdownNow(); actionIo.shutdownNow(); }
 
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
         theme = next;
-        CliVersionsDialog.styleTv(headingView, next, 17f, true, next.fg); CliVersionsDialog.styleTv(versionsTitleView, next, 14.5f, true, next.fg);
-        CliVersionsDialog.styleTv(lastCheckView, next, 12f, false, status != null && !status.error().isEmpty() ? next.errColor : next.fgMuted);
+        SettingsLayout.styleTv(versionsTitleView, next, 14.5f, true, next.fg);
+        SettingsLayout.styleTv(lastCheckView, next, 12f, false, status != null && !status.error().isEmpty() ? next.errColor : next.fgMuted);
         versionsCard.applyTheme(next); prefsCard.applyTheme(next); errorBanner.applyTheme(next);
         PageShellKit.StyledButton.styleButton(checkBtn, next, "primary", true); PageShellKit.StyledButton.styleButton(verifyBtn, next, "ghost", true);
         PageShellKit.StyledButton.styleButton(repairBtn, next, "ghost", true); PageShellKit.StyledButton.styleButton(logBtn, next, "ghost", true);
-        CliVersionsDialog.styleTv(verifySamplesView, next, 11.5f, false, next.fgMuted); verifySamplesView.setTypeface(next.monoTypeface);
+        SettingsLayout.styleTv(verifySamplesView, next, 11.5f, false, next.fgMuted); verifySamplesView.setTypeface(next.monoTypeface);
         for (FormControlsKit.SettingRow r : prefRows) r.applyTheme(next);
         for (View d : prefDividers) { d.setBackgroundColor(next.divider); ViewGroup.LayoutParams p = d.getLayoutParams(); if (p != null) p.height = next.borderPx(1f); }
         channelSeg.applyTheme(next); flavorSeg.applyTheme(next); autoSwitch.applyTheme(next); noticesSwitch.applyTheme(next); ghProxySwitch.applyTheme(next);
@@ -148,7 +146,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
     }
 
     private void refreshTexts() {
-        headingView.setText(NativeTheme.t("更新")); versionsTitleView.setText(NativeTheme.t("版本"));
+        versionsTitleView.setText(NativeTheme.t("版本"));
         checkBtn.setText(NativeTheme.t("检查应用、CLI 与组件更新")); verifyBtn.setText(NativeTheme.t("完整校验工具包"));
         repairBtn.setText(NativeTheme.t("修复开发工具包")); logBtn.setText(NativeTheme.t("更新日志"));
         errorBanner.setAction(NativeTheme.t("重试"), () -> loadAll(activeVisit, false));
@@ -236,7 +234,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         itemsBox.removeAllViews(); List<SettingsOpsModels.UpdateItem> items = st.items();
         for (int i = 0; i < items.size(); i++) {
             View div = new View(getContext()); div.setBackgroundColor(theme.divider);
-            itemsBox.addView(div, CliVersionsDialog.lp(MP, theme.borderPx(1f), 0, theme.dp(i == 0 ? 6 : 2), 0, 0));
+            itemsBox.addView(div, SettingsLayout.lp(MP, theme.borderPx(1f), 0, theme.dp(i == 0 ? 6 : 2), 0, 0));
             itemsBox.addView(buildItemRow(st, items.get(i)), new LinearLayout.LayoutParams(MP, WC));
         }
         SettingsOpsModels.UpdateVerify v = st.verify();
@@ -250,26 +248,26 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         LinearLayout box = new LinearLayout(c), head = new LinearLayout(c), left = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL); box.setPadding(0, theme.dp(10), 0, theme.dp(10));
         head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL); left.setOrientation(LinearLayout.VERTICAL);
-        TextView nameTv = CliVersionsDialog.makeTv(c, theme, 14.5f, true, theme.fg); nameTv.setText(it.name()); left.addView(nameTv, new LinearLayout.LayoutParams(MP, WC));
+        TextView nameTv = SettingsLayout.makeTv(c, theme, 14.5f, true, theme.fg); nameTv.setText(it.name()); left.addView(nameTv, new LinearLayout.LayoutParams(MP, WC));
         String ver = (it.current().isEmpty() ? "?" : it.current()) + (!it.latest().isEmpty() && !it.latest().equals(it.current()) && !"uptodate".equals(it.state()) ? " → " + it.latest() : "");
-        TextView verTv = CliVersionsDialog.makeTv(c, theme, 12f, false, theme.fgMuted); verTv.setFontFeatureSettings(NativeFontLoader.MONO_FONT_FEATURE_SETTINGS); verTv.setText(ver);
-        left.addView(verTv, CliVersionsDialog.lp(MP, WC, 0, theme.dp(2), 0, 0)); head.addView(left, new LinearLayout.LayoutParams(0, WC, 1f));
-        head.addView(new PageShellKit.StatusPill(c, theme, statePillKind(it.state()), stateLabel(it.state()), it.isBusy()), CliVersionsDialog.lp(WC, WC, theme.dp(8), 0, 0, 0));
+        TextView verTv = SettingsLayout.makeTv(c, theme, 12f, false, theme.fgMuted); verTv.setFontFeatureSettings(NativeFontLoader.MONO_FONT_FEATURE_SETTINGS); verTv.setText(ver);
+        left.addView(verTv, SettingsLayout.lp(MP, WC, 0, theme.dp(2), 0, 0)); head.addView(left, new LinearLayout.LayoutParams(0, WC, 1f));
+        head.addView(new PageShellKit.StatusPill(c, theme, statePillKind(it.state()), stateLabel(it.state()), it.isBusy()), SettingsLayout.lp(WC, WC, theme.dp(8), 0, 0, 0));
         box.addView(head, new LinearLayout.LayoutParams(MP, WC));
-        if (it.isBusy()) { ProgressStripView bar = new ProgressStripView(c); bar.configure(theme, it.progressPct()); box.addView(bar, CliVersionsDialog.lp(MP, theme.dp(5), 0, theme.dp(7), 0, 0)); }
+        if (it.isBusy()) { ProgressStripView bar = new ProgressStripView(c); bar.configure(theme, it.progressPct()); box.addView(bar, SettingsLayout.lp(MP, theme.dp(5), 0, theme.dp(7), 0, 0)); }
         String detail = buildStageDetail(it);
         if (!detail.isEmpty()) {
-            TextView dTv = CliVersionsDialog.makeTv(c, theme, 12f, false, ("error".equals(it.state()) || "damaged".equals(it.state()) || "missing".equals(it.state())) ? theme.errColor : theme.fgMuted);
-            dTv.setLineSpacing(theme.dpF(2f), 1f); dTv.setText(detail); box.addView(dTv, CliVersionsDialog.lp(MP, WC, 0, theme.dp(4), 0, 0));
+            TextView dTv = SettingsLayout.makeTv(c, theme, 12f, false, ("error".equals(it.state()) || "damaged".equals(it.state()) || "missing".equals(it.state())) ? theme.errColor : theme.fgMuted);
+            dTv.setLineSpacing(theme.dpF(2f), 1f); dTv.setText(detail); box.addView(dTv, SettingsLayout.lp(MP, WC, 0, theme.dp(4), 0, 0));
         }
-        CliVersionsDialog.FlowWrapBar acts = new CliVersionsDialog.FlowWrapBar(c, theme.dp(8), theme.dp(6));
+        SettingsLayout.FlowWrapBar acts = new SettingsLayout.FlowWrapBar(c, theme.dp(8), theme.dp(6));
         boolean isDk = "devkit".equals(it.id()), isCli = it.isCli(), busy = it.isBusy(), allowHostOps = !NativeHostBridge.bridgeOnly(); String pLbl = primaryActionLabel(it);
         if("app".equals(it.id())&&!busy&&!it.latest().isEmpty()){
             if("ready".equals(it.state()))addActBtn(acts,c,"保存已验证的 APK","primary",()->{
                 if(!ai.codexia.SignedUpdates.save(c,it.latest()))host.toast("请重新检查更新或选择文件管理器");
             });
             if("available".equals(it.state())||"error".equals(it.state()))addActBtn(acts,c,"error".equals(it.state())?"重试下载":"下载更新","primary",()->{
-                showModal("下载 Pocket CLI "+it.latest()+"？","从本项目 GitHub 正式版下载 ARM64 安装包（约 "+SettingsOpsModels.formatBytes(it.total())+"）。核对签名和版本后，由你保存并打开 APK。不会自动安装或中断对话。", "下载",false,()->{
+                openDetail("下载 Pocket CLI "+it.latest()+"？","从本项目 GitHub 正式版下载 ARM64 安装包（约 "+SettingsOpsModels.formatBytes(it.total())+"）。核对签名和版本后，由你保存并打开 APK。不会自动安装或中断对话。", "下载",false,()->{
                     if(!ai.codexia.SignedUpdates.download(c,it.latest()))host.toast("版本状态已变化或正在校验，请稍后重试");
                     armFollow();loadAll(activeVisit,false);
                 },null);
@@ -316,7 +314,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         NativeHostBridge.requestDevkitInstall(getContext());
     }
     private void onPickLocalDevkit() {
-        if (!NativeHostBridge.bridgeOnly()) showModal(NativeTheme.t("本地文件…"), NativeTheme.t("从本地文件安装开发工具包？\n\n选一个 devkit-ai.geminia.tar.gz（或 .tar），可以在 GitHub 发布页下载。装之前会核对它是不是已发布的版本；装的时候暂停服务 1–2 分钟。\n你用 pip / npm -g 装进工具包的东西会被保留。"), NativeTheme.t("确定"), false, host::requestPickDevkit, null);
+        if (!NativeHostBridge.bridgeOnly()) openDetail(NativeTheme.t("本地文件…"), NativeTheme.t("从本地文件安装开发工具包？\n\n选一个 devkit-ai.geminia.tar.gz（或 .tar），可以在 GitHub 发布页下载。装之前会核对它是不是已发布的版本；装的时候暂停服务 1–2 分钟。\n你用 pip / npm -g 装进工具包的东西会被保留。"), NativeTheme.t("确定"), false, host::requestPickDevkit, null);
     }
     private void onUninstallItem(String itemId) {
         if (NativeHostBridge.bridgeOnly()) return;
@@ -327,7 +325,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         if ("28".equals(val) && status != null && status.isOnly36()) { flavorSeg.setSelected(prev); host.toast(NativeTheme.t("系统已不让装 targetSdk 28，只能用 36")); return; }
         if (val.equals(prev)) return;
         if (!"auto".equals(val) && status != null && !val.equals(status.flavor())) {
-            showModal(NativeTheme.t("安装包方案"), NativeTheme.f("换成 targetSdk {0} 的安装包？\n\n会下载同一版本的另一套安装包（约 14 MB）覆盖安装，对话、设置、工具包都保留。安装时应用会重启一次。", val), NativeTheme.t("确定"), false, () -> commitFlavor(val, prev), () -> flavorSeg.setSelected(prev)); return;
+            openDetail(NativeTheme.t("安装包方案"), NativeTheme.f("换成 targetSdk {0} 的安装包？\n\n会下载同一版本的另一套安装包（约 14 MB）覆盖安装，对话、设置、工具包都保留。安装时应用会重启一次。", val), NativeTheme.t("确定"), false, () -> commitFlavor(val, prev), () -> flavorSeg.setSelected(prev)); return;
         }
         commitFlavor(val, prev);
     }
@@ -337,7 +335,7 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
             if (r.ok()) host.onDataMutated("/api/app/upd_set");
             if (myLeave != leaveGen.get()) return;
             int visit = activeVisit;
-            if (!r.ok()) { flavorSeg.setSelected(prev); String err = errOr(r.error(), "保存失败"); if (r.refused() && host.isCatVisible("update", visit)) showModal(NativeTheme.t("安装包方案"), err, null, false, null, null); else toastIfVisible(visit, err); }
+            if (!r.ok()) { flavorSeg.setSelected(prev); String err = errOr(r.error(), "保存失败"); if (r.refused() && host.isCatVisible("update", visit)) openDetail(NativeTheme.t("安装包方案"), err, null, false, null, null); else toastIfVisible(visit, err); }
             armFollow(); loadAll(visit, false);
         });
     }
@@ -361,20 +359,20 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
         pendingPoll = task; mainHandler.postDelayed(task, Math.max(200L, delayMs));
     }
     private void cancelPolling() { pollGen.incrementAndGet(); if (pendingPoll != null) { mainHandler.removeCallbacks(pendingPoll); pendingPoll = null; } }
-    private void showModal(String title, String body, String okLabel, boolean danger, Runnable onOk, Runnable onCancel) {
-        if (destroyed || !CliVersionsDialog.canShowInContext(getContext())) return;
-        dismissActiveDialog();
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, title, 420);
-        activeDialog = dlg; final boolean[] ok = { false };
-        TextView tv = CliVersionsDialog.makeTv(getContext(), theme, 14f, false, theme.fgSub); tv.setLineSpacing(theme.dpF(3f), 1f); tv.setText(body);
-        dlg.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
-        if (okLabel == null) dlg.addFooterButton(NativeTheme.t("关闭"), "primary", () -> CliVersionsDialog.safeDismiss(dlg));
-        else { dlg.addFooterButton(NativeTheme.t("取消"), "ghost", () -> CliVersionsDialog.safeDismiss(dlg)); dlg.addFooterButton(okLabel, danger ? "danger" : "primary", () -> { ok[0] = true; CliVersionsDialog.safeDismiss(dlg); if (onOk != null) onOk.run(); }); }
-        dlg.setOnDismiss(() -> { if (activeDialog == dlg) activeDialog = null; if (!ok[0] && onCancel != null) onCancel.run(); });
-        if (!CliVersionsDialog.safeShow(dlg) && activeDialog == dlg) activeDialog = null;
+    private void openDetail(String title, String body, String okLabel, boolean danger, Runnable onOk, Runnable onCancel) {
+        if (destroyed || !SettingsLayout.canShowInContext(getContext())) return;
+        closeActivePage();
+        SettingsPage page = new SettingsPage(host, getContext(), theme, title);
+        activePage = page; final boolean[] ok = { false };
+        TextView tv = SettingsLayout.makeTv(getContext(), theme, 14f, false, theme.fgSub); tv.setLineSpacing(theme.dpF(3f), 1f); tv.setText(body);
+        page.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
+        if (okLabel == null) page.addFooterButton(NativeTheme.t("关闭"), "primary", () -> SettingsLayout.safeClose(page));
+        else { page.addFooterButton(NativeTheme.t("取消"), "ghost", () -> SettingsLayout.safeClose(page)); page.addFooterButton(okLabel, danger ? "danger" : "primary", () -> { ok[0] = true; SettingsLayout.safeClose(page); if (onOk != null) onOk.run(); }); }
+        page.setOnClose(() -> { if (activePage == page) activePage = null; if (!ok[0] && onCancel != null) onCancel.run(); });
+        if (!SettingsLayout.safeOpen(page) && activePage == page) activePage = null;
     }
-    private void dismissActiveDialog() { FormControlsKit.GoldenDialog d = activeDialog; activeDialog = null; CliVersionsDialog.safeDismiss(d); }
-    private void dismissDialogs() { dismissActiveDialog(); }
+    private void closeActivePage() { SettingsPage d = activePage; activePage = null; SettingsLayout.safeClose(d); }
+    private void closePages() { closeActivePage(); }
     private void refreshChannelOptions() {
         String pinLbl = (status != null && "pinned".equals(status.channel()) && !status.pin().isEmpty()) ? NativeTheme.f("固定 {0}", status.pin()) : NativeTheme.t("固定版本…");
         channelSeg.setOptions(new String[] { "stable", "latest", "pinned" }, new String[] { "stable", "latest", pinLbl });
@@ -389,8 +387,8 @@ public final class UpdateSettingsPane extends FrameLayout implements SettingsCat
     }
     private FormControlsKit.SegmentedBar makeSeg(Context ctx, Consumer<String> cb) { FormControlsKit.SegmentedBar s = new FormControlsKit.SegmentedBar(ctx, theme); s.setOnSelect(cb); return s; }
     private FormControlsKit.ToggleSwitch makeToggle(Context ctx, Consumer<Boolean> cb) { FormControlsKit.ToggleSwitch s = new FormControlsKit.ToggleSwitch(ctx, theme); s.setOnCheckedChange(cb); return s; }
-    private FormControlsKit.SettingRow makePrefRow(Context ctx, View ctrl, boolean clamp) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl); if (clamp) r.setClampDescription(true); return r; }
-    private TextView addActBtn(CliVersionsDialog.FlowWrapBar bar, Context ctx, String lbl, String var, Runnable cb) { TextView b = PageShellKit.StyledButton.makeButton(ctx, theme, lbl, var, true, cb); bar.addView(b, new ViewGroup.LayoutParams(WC, WC)); return b; }
+    private FormControlsKit.SettingRow makePrefRow(Context ctx, View ctrl, boolean clamp) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl).asPreference(); if (clamp) r.setClampDescription(true); return r; }
+    private TextView addActBtn(SettingsLayout.FlowWrapBar bar, Context ctx, String lbl, String var, Runnable cb) { TextView b = PageShellKit.StyledButton.makeButton(ctx, theme, lbl, var, true, cb); bar.addView(b, new ViewGroup.LayoutParams(WC, WC)); return b; }
     private TextView smBtn(Context ctx, String var, Runnable cb) { return PageShellKit.StyledButton.makeButton(ctx, theme, "", var, true, cb); }
     private void toastIfVisible(int visit, String msg) { if (!destroyed && host.isCatVisible("update", visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
     private boolean submit(ExecutorService ex, Runnable task) { if (destroyed) return false; try { ex.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 销毁过程中忽略异步任务 */ return false; } }

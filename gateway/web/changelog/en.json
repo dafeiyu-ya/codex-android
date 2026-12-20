@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.27.0",
+    "date": "2026-12-20",
+    "title": "Full-screen settings and inline editing",
+    "md": "- Navigate nine grouped categories, with a persistent rail on wide screens and a common back stack.\n- Manage providers, credentials, account diagnostics and model selection in settings. Search fetched models, keep actions within reach, and review unsaved edits before leaving.\n- Appearance choices, device identity, storage cleanup and updates use detail pages. Destructive actions still require confirmation. Android permissions and file pickers stay system-owned."
+  },
+  {
     "v": "0.26.0",
     "date": "2026-12-20",
     "title": "Native Responses providers and separate credentials",

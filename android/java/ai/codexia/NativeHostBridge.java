@@ -55,6 +55,12 @@ public final class NativeHostBridge {
             c=w.getBaseContext();
         }
     }
+    public static void chooseProvider(Context c,String id){
+        while(c instanceof android.content.ContextWrapper wrapper){
+            if(c instanceof MainActivity a){a.runOnUiThread(()->a.chooseProvider(id));return;}
+            c=wrapper.getBaseContext();
+        }
+    }
     public static String appPkg() { return AppConfig.APP_PKG; }
     public static boolean bridgeOnly() { return AppConfig.BRIDGE_ONLY; }
     public static boolean withDevBridge() { return AppConfig.WITH_DEV_BRIDGE; }

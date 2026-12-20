@@ -60,7 +60,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     private final FormControlsKit.SettingRow[] allRows;
     private final FormControlsKit.SettingBlock dirBlock;
     private final LinearLayout permPickerBtn, dirListBox, dirAddRow;
-    private final TextView headingView, permValueView, compactSaveBtn, dirToggleBtn, dirAddBtn;
+    private final TextView permValueView, compactSaveBtn, dirToggleBtn, dirAddBtn;
     private final ImageView permChevView;
     private final GradientDrawable permBtnBg = new GradientDrawable(), compactInputBg = new GradientDrawable(), dirInputBg = new GradientDrawable();
     private final FormControlsKit.ToggleSwitch extImgSwitch, idleSwitch, safeSwitch;
@@ -72,7 +72,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     private boolean safeMode, dirsExpanded, compactFocused, dirFocused, needsReloadAfterSaves;
     private volatile boolean destroyed;
     private int activeVisit;
-    private FormControlsKit.GoldenDialog permDialog, dangerDialog;
+    private SettingsPage permPage, dangerPage;
     private final UiPrefsStore.Listener prefListener = (key, val) -> { if (!destroyed && "cc.ui".equals(key)) syncExtImgFromStore(); };
 
     public BehaviorSettingsPane(Context ctx, NativeTheme theme, SettingsHost host) {
@@ -84,9 +84,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         LinearLayout wrap = new LinearLayout(ctx); wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setClipChildren(false); wrap.setClipToPadding(false);
         wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = makeTv(ctx, theme, 17f, true, theme.fg);
-        wrap.addView(headingView, lp(MP, WC, 0, 0, 0, theme.dp(10)));
-        card = new PageShellKit.CardList(ctx, theme); card.setContentPaddingDp(14, 2);
+        card = new PageShellKit.CardList(ctx, theme).asPreferences(); card.setContentPaddingDp(14, 2);
 
         permPickerBtn = hRow(ctx); permPickerBtn.setClickable(true); permPickerBtn.setFocusable(true);
         permPickerBtn.setStateListAnimator(null); permPickerBtn.setBackground(permBtnBg);
@@ -95,7 +93,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         permPickerBtn.addView(permValueView, new LinearLayout.LayoutParams(0, WC, 1f));
         permChevView = new ImageView(ctx); permChevView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         permPickerBtn.addView(permChevView, lp(theme.dp(16), theme.dp(16), theme.dp(8), 0, 0, 0));
-        permPickerBtn.setOnClickListener(v -> showPermPickerDialog());
+        permPickerBtn.setOnClickListener(v -> openPermissionPicker());
         permRow = addRow(ctx, permPickerBtn, true);
         guardRow = addRow(ctx, null, true);
         extImgSwitch = makeSwitch(ctx, this::onExtImgChanged); extImgRow = addRow(ctx, extImgSwitch, false);
@@ -134,7 +132,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         FormControlsKit.ToggleSwitch sw = new FormControlsKit.ToggleSwitch(ctx, theme); sw.setOnCheckedChange(cb); return sw;
     }
     private FormControlsKit.SettingRow addRow(Context ctx, View ctrl, boolean clamp) {
-        FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl);
+        FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(ctx, theme, "", "", ctrl).asPreference();
         if (clamp) r.setClampDescription(true);
         card.addRow(r); return r;
     }
@@ -144,18 +142,18 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     @Override public void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) {
         if (!destroyed) { activeVisit = visitToken; scrollView.scrollTo(0, 0); syncExtImgFromStore(); loadRemoteState(visitToken); }
     }
-    @Override public void onLeave() { dismissDialogs(); }
+    @Override public void onLeave() { closePages(); }
     @Override public void onResume(int visitToken) { if (!destroyed) { activeVisit = visitToken; syncExtImgFromStore(); loadRemoteState(visitToken); } }
     @Override public boolean onBackPressed() {
-        if (dangerDialog != null && dangerDialog.isShowing()) { dangerDialog.dismiss(); return true; }
-        if (permDialog != null && permDialog.isShowing()) { permDialog.dismiss(); return true; }
+        if (dangerPage != null && dangerPage.isOpen()) { dangerPage.close(); return true; }
+        if (permPage != null && permPage.isOpen()) { permPage.close(); return true; }
         return false;
     }
     @Override public void onLanguageChanged() { refreshTexts(); renderDirs(); }
-    @Override public void destroy() { destroyed = true; UiPrefsStore.removeListener(prefListener); dismissDialogs(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; UiPrefsStore.removeListener(prefListener); closePages(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; styleTv(headingView, next, 17f, true, next.fg); card.applyTheme(next);
+        theme = next; card.applyTheme(next);
         for (FormControlsKit.SettingRow r : allRows) r.applyTheme(next);
         dirBlock.applyTheme(next); extImgSwitch.applyTheme(next); idleSwitch.applyTheme(next); safeSwitch.applyTheme(next);
         permPickerBtn.setPadding(next.dp(12), next.dp(8), next.dp(10), next.dp(8)); styleInputBg(permBtnBg, false);
@@ -168,7 +166,7 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         refreshTexts();
     }
     private void refreshTexts(){
-        headingView.setText(NativeTheme.t("Codex 行为"));
+
         setRow(permRow,"权限模式","只保存偏好，不自动授权。可在项目或会话中覆盖。");
         permValueView.setText(permShortLabel(effectivePermMode));
         guardRow.setVisibility(GONE);
@@ -214,11 +212,11 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
         renderDirs();
     }
 
-    private void showPermPickerDialog() {
+    private void openPermissionPicker() {
         if (destroyed) return;
-        dismissDialogs();
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, NativeTheme.t("切换权限模式"));
-        permDialog = dlg;
+        closePages();
+        SettingsPage page = new SettingsPage(host, getContext(), theme, NativeTheme.t("切换权限模式"));
+        permPage = page;
         for (String mode : SettingsDeviceModels.PERM_MODES) {
             boolean active = mode.equals(effectivePermMode), danger = "insane".equals(mode);
             LinearLayout row = hRow(getContext()); row.setClickable(true); row.setFocusable(true);
@@ -230,10 +228,10 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
             TextView tv = makeTv(getContext(), theme, 14f, active, danger ? theme.errColor : theme.fg);
             tv.setText(permOptionLabel(mode)); row.addView(tv, new LinearLayout.LayoutParams(0, WC, 1f));
             if (active) { ImageView ck = new ImageView(getContext()); ThemeIcons.applyTo(ck, "ic_check", danger ? theme.errColor : theme.accent); row.addView(ck, lp(theme.dp(18), theme.dp(18), theme.dp(8), 0, 0, 0)); }
-            row.setOnClickListener(v -> { dlg.dismiss(); applyPermMode(mode); });
-            dlg.body().addView(row, new LinearLayout.LayoutParams(MP, WC));
+            row.setOnClickListener(v -> { page.close(); applyPermMode(mode); });
+            page.body().addView(row, new LinearLayout.LayoutParams(MP, WC));
         }
-        dlg.setOnDismiss(() -> { if (permDialog == dlg) permDialog = null; }); dlg.show();
+        page.setOnClose(() -> { if (permPage == page) permPage = null; }); page.open();
     }
     private void applyPermMode(String mode) {
         int visit = activeVisit; saveGen.incrementAndGet(); pendingSaves.incrementAndGet(); permPickerBtn.setEnabled(false);
@@ -356,10 +354,10 @@ public final class BehaviorSettingsPane extends FrameLayout implements SettingsC
     }
 
     private void toastIfVisible(int visit, String msg) { if (!destroyed && host.isCatVisible("codex", visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
-    private void dismissDialogs() {
-        if (dangerDialog != null && dangerDialog.isShowing()) dangerDialog.dismiss();
-        if (permDialog != null && permDialog.isShowing()) permDialog.dismiss();
-        dangerDialog = null; permDialog = null;
+    private void closePages() {
+        if (dangerPage != null && dangerPage.isOpen()) dangerPage.close();
+        if (permPage != null && permPage.isOpen()) permPage.close();
+        dangerPage = null; permPage = null;
     }
     private boolean submitIo(Runnable task) { if (destroyed) return false; try { io.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 销毁过程中忽略新任务 */ return false; } }
     private void styleInputBg(GradientDrawable bg, boolean focused) {

@@ -61,7 +61,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread th = new Thread(r, "hachimia-set-general"); th.setDaemon(true); return th; });
     private final AtomicInteger localUiGen = new AtomicInteger(0);
-    private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap; private final PageShellKit.SectionHeader header;
+    private final ScrollView scrollView; private final PageShellKit.PageWrap pageWrap;
     private final List<PageShellKit.CardList> cards = new ArrayList<>(5);
     private final List<FormControlsKit.SettingRow> settingRows = new ArrayList<>(12);
     private final List<FormControlsKit.SettingBlock> settingBlocks = new ArrayList<>(4);
@@ -74,12 +74,12 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private FormControlsKit.SegmentedBar skinSeg, modeSeg, inputStyleSeg, uiFontSeg, readFontSeg, fsSeg, motionSeg, foldSeg;
     private TextView langBtn, avatarInitialTv, pickAvatarBtn, resetProfileBtn, importFontBtn, msgActsResetBtn, topbarResetBtn, navPinsBtn, enterBtn;
     private FrameLayout avatarBox; private ImageView avatarIv; private EditText profileNameEdit;
-    private GeneralDialogsHelper.WrapRow accentWrap;
+    private GeneralSettingsPages.WrapRow accentWrap;
     private ChatWallpaperSectionView wallpaperSection; private ChatBgmSectionView bgmSection;
     private SurfaceOpacitySectionView opacitySection;
     private LinearLayout fontsListBox, msgActsBox;
     private TopbarReorderWidget topbarWidget;
-    private NativeTheme theme; private Bitmap curAvatarBmp, pendingAvatarBmp; private String lastAvatarDataUrl; private FormControlsKit.GoldenDialog activeDialog;
+    private NativeTheme theme; private Bitmap curAvatarBmp, pendingAvatarBmp; private String lastAvatarDataUrl; private SettingsPage activePage;
     private SettingsGeneralModels.ProfileData curProfile = SettingsGeneralModels.ProfileData.EMPTY;
     private List<SettingsDeviceModels.UserFontItem> userFonts = List.of();
     private SettingsGeneralModels.MsgActsConfig curMsgActs = SettingsGeneralModels.MsgActsConfig.DEFAULT;
@@ -91,8 +91,6 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setClipToPadding(false);
         pageWrap = new PageShellKit.PageWrap(ctx, theme, SkinPageMetrics.PAGE_MAX_W_NARROW_DP);
         LinearLayout root = pageWrap.content();
-        header = new PageShellKit.SectionHeader(ctx, theme, "ic_set_general", theme.accent, "", null);
-        ((LinearLayout.LayoutParams) header.getLayoutParams()).topMargin = theme.dp(4); root.addView(header);
         buildProfileCard(ctx, root); buildAppearanceCard(ctx, root); buildTypographyCard(ctx, root); buildChromeCard(ctx, root); buildInteractionCard(ctx, root);
         scrollView.addView(pageWrap, new ViewGroup.LayoutParams(MP, WC)); addView(scrollView, new LayoutParams(MP, MP));
         syncLabels(); syncFromPrefs(); applyTheme(theme);
@@ -104,9 +102,9 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     @Override public void onLeave() {
         enterGen++; panePaused = false; bgmSection.stopPreview(); clearPendingAvatar();
         if (!destroyed && !syncingProfileInput) commitNickname();
-        dismissActiveDialog();
+        closeActivePage();
     }
-    @Override public boolean onBackPressed() { if (activeDialog != null && activeDialog.isShowing()) { dismissActiveDialog(); return true; } return false; }
+    @Override public boolean onBackPressed() { if (activePage != null && activePage.isOpen()) { closeActivePage(); return true; } return false; }
     @Override public void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) {
         if (destroyed) return;
         enterGen++; panePaused = false; clearPendingAvatar(); syncFromPrefs(); refreshRemoteAsync(visitToken);
@@ -120,7 +118,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     @Override public void applyTheme(NativeTheme nextTheme) {
         if (nextTheme == null || destroyed) return;
         theme = nextTheme; setBackgroundColor(SkinPageMetrics.pageBgColor(theme.tokens, theme.dark));
-        pageWrap.applyTheme(theme); header.setIcon("ic_set_general", theme.accent); header.applyTheme(theme);
+        pageWrap.applyTheme(theme);
         for (PageShellKit.CardList c : cards) c.applyTheme(theme); for (FormControlsKit.SettingRow r : settingRows) r.applyTheme(theme);
         for (FormControlsKit.SettingBlock b : settingBlocks) b.applyTheme(theme); for (FormControlsKit.SegmentedBar s : segBars) s.applyTheme(theme);
         for (TextView b : ghostBtns) PageShellKit.StyledButton.styleButton(b, theme, "ghost", true);
@@ -129,12 +127,12 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     }
     @Override public void onLanguageChanged() { if (!destroyed) { syncLabels(); topbarWidget.refreshLanguage(); syncFromPrefs(); renderAccentSwatches(); renderMsgActsAndFonts(); } }
     @Override public void destroy() {
-        destroyed = true; enterGen++; panePaused = false; clearPendingAvatar(); dismissActiveDialog();
+        destroyed = true; enterGen++; panePaused = false; clearPendingAvatar(); closeActivePage();
         wallpaperSection.destroy(); bgmSection.destroy(); mainHandler.removeCallbacksAndMessages(null);
         io.shutdownNow(); lastAvatarDataUrl = null; swapAvatarBitmap(null);
     }
     // ── Card Builders ────────────────────────────────────────────────────────
-    private PageShellKit.CardList newCard(Context ctx, LinearLayout root) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme); root.addView(c, GeneralDialogsHelper.llp(MP, WC, 0, cards.isEmpty() ? 0 : theme.dp(SkinPageMetrics.G3_DP), 0, 0)); cards.add(c); return c; }
+    private PageShellKit.CardList newCard(Context ctx, LinearLayout root) { PageShellKit.CardList c = new PageShellKit.CardList(ctx, theme).asPreferences(); root.addView(c, GeneralSettingsPages.llp(MP, WC, 0, cards.isEmpty() ? 0 : theme.dp(SkinPageMetrics.G3_DP), 0, 0)); cards.add(c); return c; }
     private void buildProfileCard(Context ctx, LinearLayout root) {
         PageShellKit.CardList card = newCard(ctx, root);
         langBtn = ghostBtn(ctx, this::openLanguagePicker); langRow = addRow(card, langBtn, true); profileBlock = addBlock(card, null);
@@ -142,9 +140,9 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         avatarBox = new FrameLayout(ctx); avatarBox.setBackground(avatarBg); avatarBox.setClickable(true); avatarBox.setFocusable(true); avatarBox.setOnClickListener(v -> startAvatarPick());
         avatarIv = new ImageView(ctx); avatarIv.setScaleType(ImageView.ScaleType.CENTER_CROP); avatarIv.setClipToOutline(true);
         avatarIv.setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getWidth() * 0.5f); } });
-        avatarInitialTv = GeneralDialogsHelper.tv(ctx, theme, 16f, true, theme.tokens.onAccent); avatarInitialTv.setGravity(Gravity.CENTER);
+        avatarInitialTv = GeneralSettingsPages.tv(ctx, theme, 16f, true, theme.tokens.onAccent); avatarInitialTv.setGravity(Gravity.CENTER);
         avatarBox.addView(avatarIv, new LayoutParams(MP, MP)); avatarBox.addView(avatarInitialTv, new LayoutParams(MP, MP));
-        line.addView(avatarBox, GeneralDialogsHelper.llp(theme.dp(40), theme.dp(40), 0, 0, theme.dp(10), 0));
+        line.addView(avatarBox, GeneralSettingsPages.llp(theme.dp(40), theme.dp(40), 0, 0, theme.dp(10), 0));
         profileNameEdit = new EditText(ctx); profileNameEdit.setIncludeFontPadding(false); profileNameEdit.setSingleLine(true);
         profileNameEdit.setImeOptions(EditorInfo.IME_ACTION_DONE); profileNameEdit.setBackground(profileNameBg);
         profileNameEdit.setFilters(new InputFilter[] { new InputFilter.LengthFilter(SettingsGeneralModels.MAX_PROFILE_NAME_CHARS) });
@@ -153,14 +151,14 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         line.addView(profileNameEdit, new LinearLayout.LayoutParams(0, WC, 1f)); profileBlock.addBodyView(line);
         LinearLayout acts = new LinearLayout(ctx); acts.setOrientation(LinearLayout.HORIZONTAL); acts.setPadding(0, theme.dp(8), 0, 0);
         pickAvatarBtn = ghostBtn(ctx, this::startAvatarPick); resetProfileBtn = ghostBtn(ctx, this::resetProfile);
-        acts.addView(pickAvatarBtn, new LinearLayout.LayoutParams(WC, WC)); acts.addView(resetProfileBtn, GeneralDialogsHelper.llp(WC, WC, theme.dp(8), 0, 0, 0));
+        acts.addView(pickAvatarBtn, new LinearLayout.LayoutParams(WC, WC)); acts.addView(resetProfileBtn, GeneralSettingsPages.llp(WC, WC, theme.dp(8), 0, 0, 0));
         profileBlock.addBodyView(acts);
     }
     private void buildAppearanceCard(Context ctx, LinearLayout root) {
         PageShellKit.CardList card = newCard(ctx, root);
         skinSeg = segBar(ctx, k -> { ThemePrefs n = ThemePrefs.read(appCtx).withSkin(k); ThemePrefs.saveSkin(appCtx, k); saveWebTheme(n); }); skinRow = addRow(card, skinSeg, false);
         modeSeg = segBar(ctx, m -> { ThemePrefs n = ThemePrefs.read(appCtx).withMode(m); ThemePrefs.saveMode(appCtx, m); saveWebTheme(n); }); modeRow = addRow(card, modeSeg, false);
-        accentWrap = new GeneralDialogsHelper.WrapRow(ctx, theme.dp(7), theme.dp(7)); addAccentSwatch(ctx, "", "default");
+        accentWrap = new GeneralSettingsPages.WrapRow(ctx, theme.dp(7), theme.dp(7)); addAccentSwatch(ctx, "", "default");
         for (SettingsGeneralModels.AccentPreset p : SettingsGeneralModels.ACCENT_PRESETS) addAccentSwatch(ctx, p.hex(), p.label());
         addAccentSwatch(ctx, "custom", "自定颜色"); accentRow = addRow(card, accentWrap, false);
         inputStyleSeg = segBar(ctx, s -> UiPrefsStore.putString(appCtx, "cc.inputStyle", UiPrefsCodec.normalizeInputStyle(s)));
@@ -198,7 +196,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     }
     // ── Labels, Sync & Swatch Rendering ──────────────────────────────────────
     private void syncLabels() {
-        header.setTitle(NativeTheme.t("通用")); setRowCopy(langRow, "语言", null);
+        setRowCopy(langRow, "语言", null);
         setRowCopy(profileBlock.headerRow(), "头像与昵称", "显示在侧栏左下角；导出使用月报时也会印上");
         avatarBox.setContentDescription(NativeTheme.t("换头像")); pickAvatarBtn.setText(NativeTheme.t("换头像")); resetProfileBtn.setText(NativeTheme.t("还原")); profileNameEdit.setHint(NativeTheme.t("昵称"));
         setRowCopy(skinRow, "外观", "默认拾色（系统莫奈取色），可切换原生、「求索」「逐月」"); skinSeg.setOptions(buildSkinOptions());
@@ -306,32 +304,32 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     }
     private String readRawAccentSeed() { String raw = AccentAdjuster.normalizeHex6(NativeHostBridge.readUiPrefs(appCtx).get(ThemePrefs.KEY_ACCENT)); return !raw.isEmpty() ? raw : AccentAdjuster.normalizeHex6(MiniJson.str(UiPrefsCodec.parseUiMap(UiPrefsStore.getUiJson(appCtx)), "accent", "")); }
     private int previewAccent(String hex, boolean isShise, int baseBg) { return isShise ? OklchMonet.shiseScheme(hex, theme.dark, 1f, false).accent : AccentAdjuster.readableColor(ThemeTokens.parseHex(hex), baseBg, 4.5); }
-    private void renderMsgActsAndFonts() { GeneralDialogsHelper.renderMsgActsBox(msgActsBox, theme, curMsgActs, (isUser, act) -> commitMsgActs(curMsgActs.toggle(isUser, act))); GeneralDialogsHelper.renderImportedFontsBox(fontsListBox, theme, userFonts, this::confirmDeleteFont); }
+    private void renderMsgActsAndFonts() { GeneralSettingsPages.renderMsgActsBox(msgActsBox, theme, curMsgActs, (isUser, act) -> commitMsgActs(curMsgActs.toggle(isUser, act))); GeneralSettingsPages.renderImportedFontsBox(fontsListBox, theme, userFonts, this::confirmDeleteFont); }
     // ── Actions & Persistence ────────────────────────────────────────────────
     private void openLanguagePicker() {
         String cur = SettingsGeneralModels.normalizeLangPref(UiPrefsStore.getString(appCtx, "ccapp.lang", "auto"));
-        List<GeneralDialogsHelper.ChoiceItem> items = new ArrayList<>(SettingsGeneralModels.LANGUAGES.size() + 1);
-        items.add(new GeneralDialogsHelper.ChoiceItem("auto", NativeTheme.t("跟随系统"), ""));
-        for (SettingsGeneralModels.LangOption l : SettingsGeneralModels.LANGUAGES) items.add(new GeneralDialogsHelper.ChoiceItem(l.code(), l.nativeName(), ""));
-        showTrackedDialog(onDis -> GeneralDialogsHelper.showChoiceDialog(getContext(), theme, NativeTheme.t("语言"), items, cur, code -> { String norm = SettingsGeneralModels.normalizeLangPref(code); UiPrefsStore.putString(appCtx, "ccapp.lang", norm); NativeHostBridge.setLang(norm); host.onLanguageChanged(norm); }, onDis));
+        List<GeneralSettingsPages.ChoiceItem> items = new ArrayList<>(SettingsGeneralModels.LANGUAGES.size() + 1);
+        items.add(new GeneralSettingsPages.ChoiceItem("auto", NativeTheme.t("跟随系统"), ""));
+        for (SettingsGeneralModels.LangOption l : SettingsGeneralModels.LANGUAGES) items.add(new GeneralSettingsPages.ChoiceItem(l.code(), l.nativeName(), ""));
+        openTrackedPage(onDis -> GeneralSettingsPages.openChoice(host, getContext(), theme, NativeTheme.t("语言"), items, cur, code -> { String norm = SettingsGeneralModels.normalizeLangPref(code); UiPrefsStore.putString(appCtx, "ccapp.lang", norm); NativeHostBridge.setLang(norm); host.onLanguageChanged(norm); }, onDis));
     }
     private void openEnterKeyPicker() {
         String cur = "newline".equals(UiPrefsStore.getString(appCtx, "cc.enterKey", "send")) ? "newline" : "send";
-        List<GeneralDialogsHelper.ChoiceItem> items = new ArrayList<>(2);
-        for (SettingsGeneralModels.ChoiceOption o : SettingsGeneralModels.ENTER_KEY_OPTIONS) items.add(new GeneralDialogsHelper.ChoiceItem(o.value(), NativeTheme.t(o.label()), ""));
-        showTrackedDialog(onDis -> GeneralDialogsHelper.showChoiceDialog(getContext(), theme, NativeTheme.t("回车键"), items, cur, val -> { String norm = "newline".equals(val) ? "newline" : "send"; UiPrefsStore.putString(appCtx, "cc.enterKey", norm); enterBtn.setText(NativeTheme.t("newline".equals(norm) ? "换行（Ctrl + 回车或点发送键发出）" : "发送（Shift + 回车换行）")); }, onDis));
+        List<GeneralSettingsPages.ChoiceItem> items = new ArrayList<>(2);
+        for (SettingsGeneralModels.ChoiceOption o : SettingsGeneralModels.ENTER_KEY_OPTIONS) items.add(new GeneralSettingsPages.ChoiceItem(o.value(), NativeTheme.t(o.label()), ""));
+        openTrackedPage(onDis -> GeneralSettingsPages.openChoice(host, getContext(), theme, NativeTheme.t("回车键"), items, cur, val -> { String norm = "newline".equals(val) ? "newline" : "send"; UiPrefsStore.putString(appCtx, "cc.enterKey", norm); enterBtn.setText(NativeTheme.t("newline".equals(norm) ? "换行（Ctrl + 回车或点发送键发出）" : "发送（Shift + 回车换行）")); }, onDis));
     }
     private void saveWebTheme(ThemePrefs next) { UiPrefsStore.putString(appCtx, "ccapp.theme", next.encodeWebThemePref()); host.onThemePreferenceChanged(); }
-    private void openAccentPicker() { showTrackedDialog(onDis -> GeneralDialogsHelper.showAccentPicker(getContext(), theme, readRawAccentSeed(), this::applyAccentHex, onDis)); }
+    private void openAccentPicker() { openTrackedPage(onDis -> GeneralSettingsPages.showAccentPicker(host, getContext(), theme, readRawAccentSeed(), this::applyAccentHex, onDis)); }
     private void applyAccentHex(String rawHex) { String norm = SettingsGeneralModels.normalizeHex6(rawHex); ThemePrefs.saveAccent(appCtx, norm); persistUiPatch("accent", norm.isEmpty() ? null : norm); host.onThemePreferenceChanged(); renderAccentSwatches(); }
     private void openFontPicker(String slot) {
         ThemePrefs tp = ThemePrefs.read(appCtx);
-        GeneralDialogsHelper.FontPickerCallback cb = new GeneralDialogsHelper.FontPickerCallback() {
+        GeneralSettingsPages.FontPickerCallback cb = new GeneralSettingsPages.FontPickerCallback() {
             @Override public void onSelect(String prefVal) { applyFontSlot(slot, prefVal); }
             @Override public void onRequestImport(String slotKey) { startFontImport(slotKey); }
             @Override public void onRequestDelete(SettingsDeviceModels.UserFontItem item) { confirmDeleteFont(item); }
         };
-        showTrackedDialog(onDis -> GeneralDialogsHelper.showFontPicker(getContext(), theme, slot, "uifont".equals(slot) ? tp.uifont : tp.readfont, userFonts, cb, d -> { onDis.accept(d); if (!destroyed) syncFontBars(ThemePrefs.read(appCtx)); }));
+        openTrackedPage(onDis -> GeneralSettingsPages.showFontPicker(host, getContext(), theme, slot, "uifont".equals(slot) ? tp.uifont : tp.readfont, userFonts, cb, d -> { onDis.accept(d); if (!destroyed) syncFontBars(ThemePrefs.read(appCtx)); }));
     }
     private void saveFontSlot(String slot, String prefVal) { if ("uifont".equals(slot)) { ThemePrefs.saveUiFont(appCtx, prefVal); UiPrefsStore.putString(appCtx, "ccapp.uifont", prefVal); } else { ThemePrefs.saveReadFont(appCtx, prefVal); UiPrefsStore.putString(appCtx, "ccapp.readfont", prefVal); } }
     private void applyFontSlot(String slot, String prefVal) { saveFontSlot(slot, prefVal); syncFontBars(ThemePrefs.read(appCtx)); host.onThemePreferenceChanged(); }
@@ -341,7 +339,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
             if (destroyed || eGen != enterGen || uris == null || uris.length == 0 || uris[0] == null) return;
             Uri uri = uris[0]; String name = NativeHostBridge.readContentDisplayName(appCtx, uri); host.toast(NativeTheme.f("正在导入 {0}…", name));
             runIo(() -> {
-                SettingsCoreClient.FontUploadResult up = SettingsCoreClient.uploadFont(appCtx, uri, name, GeneralDialogsHelper.FONT_CACHE_SINK);
+                SettingsCoreClient.FontUploadResult up = SettingsCoreClient.uploadFont(appCtx, uri, name, GeneralSettingsPages.FONT_CACHE_SINK);
                 SettingsCoreClient.FontsResult list = up.ok() ? SettingsCoreClient.fetchFonts(appCtx) : null;
                 mainHandler.post(() -> {
                     if (destroyed) return;
@@ -362,7 +360,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private void performDeleteFont(SettingsDeviceModels.UserFontItem item) {
         final int eGen = enterGen;
         runIo(() -> {
-            SettingsCoreClient.OpResult del = SettingsCoreClient.deleteFont(appCtx, item.id(), GeneralDialogsHelper.FONT_CACHE_SINK);
+            SettingsCoreClient.OpResult del = SettingsCoreClient.deleteFont(appCtx, item.id(), GeneralSettingsPages.FONT_CACHE_SINK);
             SettingsCoreClient.FontsResult list = del.ok() ? SettingsCoreClient.fetchFonts(appCtx) : null;
             mainHandler.post(() -> {
                 if (destroyed) return;
@@ -380,14 +378,14 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         final int g = enterGen; host.pickFiles(mime, false, u -> { if (!destroyed && g == enterGen) cb.accept(u); });
     }
     private void confirmDelete(String msg, Runnable ok) {
-        showTrackedDialog(d -> GeneralDialogsHelper.showConfirmDialog(getContext(), theme, NativeTheme.t("删除"), msg, NativeTheme.t("删除"), true, ok, d));
+        openTrackedPage(d -> GeneralSettingsPages.openConfirmation(host, getContext(), theme, NativeTheme.t("删除"), msg, NativeTheme.t("删除"), true, ok, d));
     }
     private void startAvatarPick() {
         pickForEnter("image/*", uris -> {
             if (uris == null || uris.length == 0 || uris[0] == null) return;
             Uri uri = uris[0]; final int eGen = enterGen;
             runIo(() -> {
-                Bitmap bmp = GeneralDialogsHelper.decodeAvatarBitmapSafely(appCtx, uri);
+                Bitmap bmp = GeneralSettingsPages.decodeAvatarBitmapSafely(appCtx, uri);
                 if (destroyed) { recycleSafe(bmp); return; }
                 mainHandler.post(() -> {
                     if (destroyed || eGen != enterGen) { recycleSafe(bmp); return; }
@@ -397,7 +395,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
             });
         });
     }
-    private void openAvatarCropper(Bitmap bmp) { showTrackedDialog(onDis -> GeneralDialogsHelper.showAvatarCropper(getContext(), theme, bmp, dataUrl -> saveProfile(curProfile.name(), dataUrl), onDis)); }
+    private void openAvatarCropper(Bitmap bmp) { openTrackedPage(onDis -> GeneralSettingsPages.showAvatarCropper(host, getContext(), theme, bmp, dataUrl -> saveProfile(curProfile.name(), dataUrl), onDis)); }
     private void clearPendingAvatar() { Bitmap b = pendingAvatarBmp; pendingAvatarBmp = null; recycleSafe(b); }
     private void commitNickname() { String clean = SettingsGeneralModels.sanitizeProfileName(profileNameEdit.getText() == null ? "" : profileNameEdit.getText().toString()); if (!clean.equals(curProfile.name())) saveProfile(clean, curProfile.avatarDataUrl()); }
     private void resetProfile() { curProfile = SettingsGeneralModels.ProfileData.EMPTY; syncingProfileInput = true; profileNameEdit.setText(""); syncingProfileInput = false; UiPrefsStore.remove(appCtx, "cc.profile"); host.onProfileChanged("{}"); renderProfileAvatar(); }
@@ -407,7 +405,7 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
     private void persistUiPatch(String key, Object val) { localUiGen.incrementAndGet(); UiPrefsStore.updateUiField(appCtx, key, val); host.onUiPrefChanged(key, val); saveUiPrefRemote(key, val); }
     private void saveUiPrefRemote(String key, Object val) { Map<String, Object> p = new LinkedHashMap<>(); p.put(key, val); runIo(() -> SettingsCoreClient.saveUiPrefs(appCtx, p)); }
     // ── Small Helpers ────────────────────────────────────────────────────────
-    private void renderProfileAvatar() { avatarInitialTv.setText(curProfile.initial("", NativeHostBridge.appLabel())); String url = curProfile.avatarDataUrl(); if (url.equals(lastAvatarDataUrl)) return; lastAvatarDataUrl = url; swapAvatarBitmap(url.isEmpty() ? null : GeneralDialogsHelper.decodeAvatarDataUrl(url)); }
+    private void renderProfileAvatar() { avatarInitialTv.setText(curProfile.initial("", NativeHostBridge.appLabel())); String url = curProfile.avatarDataUrl(); if (url.equals(lastAvatarDataUrl)) return; lastAvatarDataUrl = url; swapAvatarBitmap(url.isEmpty() ? null : GeneralSettingsPages.decodeAvatarDataUrl(url)); }
     private void swapAvatarBitmap(Bitmap next) {
         Bitmap old = curAvatarBmp; curAvatarBmp = next;
         if (next != null) { avatarIv.setImageBitmap(next); avatarIv.setVisibility(VISIBLE); avatarInitialTv.setVisibility(GONE); }
@@ -432,14 +430,14 @@ public final class GeneralSettingsPane extends FrameLayout implements SettingsCa
         for (SettingsGeneralModels.ChoiceOption o : base) opts.add(new FormControlsKit.SegmentedBar.Option(o.value(), NativeTheme.t(o.label())));
         opts.add(new FormControlsKit.SegmentedBar.Option("pick", custom)); bar.setOptions(opts); bar.setSelected(isUser ? "pick" : curPref);
     }
-    private FormControlsKit.SettingRow addRow(PageShellKit.CardList card, View ctrl, boolean compact) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(getContext(), theme, "", null, ctrl); r.setCompactControl(compact); settingRows.add(r); card.addRow(r); return r; }
+    private FormControlsKit.SettingRow addRow(PageShellKit.CardList card, View ctrl, boolean compact) { FormControlsKit.SettingRow r = new FormControlsKit.SettingRow(getContext(), theme, "", null, ctrl).asPreference(); r.setCompactControl(compact); settingRows.add(r); card.addRow(r); return r; }
     private FormControlsKit.SettingBlock addBlock(PageShellKit.CardList card, View headerCtrl) { FormControlsKit.SettingBlock b = new FormControlsKit.SettingBlock(getContext(), theme, "", null); if (headerCtrl != null) { b.headerRow().setControl(headerCtrl); b.headerRow().setCompactControl(true); } settingBlocks.add(b); card.addRow(b); return b; }
     private FormControlsKit.SegmentedBar segBar(Context ctx, Consumer<String> onSelect) { FormControlsKit.SegmentedBar s = new FormControlsKit.SegmentedBar(ctx, theme); s.setOnSelect(onSelect); segBars.add(s); return s; }
     private TextView ghostBtn(Context ctx, Runnable cb) { TextView b = PageShellKit.StyledButton.makeButton(ctx, theme, "", "ghost", true, cb); ghostBtns.add(b); return b; }
     private static void setRowCopy(FormControlsKit.SettingRow r, String tKey, String dKey) { r.setTitle(NativeTheme.t(tKey)); r.setDescription(dKey == null ? null : NativeTheme.t(dKey)); }
-    private void showTrackedDialog(Function<Consumer<FormControlsKit.GoldenDialog>, FormControlsKit.GoldenDialog> factory) { dismissActiveDialog(); FormControlsKit.GoldenDialog dlg = factory.apply(this::clearActiveDialog); if (dlg != null) activeDialog = dlg; }
-    private void clearActiveDialog(FormControlsKit.GoldenDialog dlg) { if (activeDialog == dlg) activeDialog = null; }
-    private void dismissActiveDialog() { FormControlsKit.GoldenDialog d = activeDialog; activeDialog = null; if (d != null) { try { if (d.isShowing()) d.dismiss(); } catch (IllegalArgumentException ignored) { /* teardown */ } } }
+    private void openTrackedPage(Function<Consumer<SettingsPage>, SettingsPage> factory) { closeActivePage(); SettingsPage page = factory.apply(this::clearActivePage); if (page != null) activePage = page; }
+    private void clearActivePage(SettingsPage page) { if (activePage == page) activePage = null; }
+    private void closeActivePage() { SettingsPage d = activePage; activePage = null; if (d != null) { try { if (d.isOpen()) d.close(); } catch (IllegalArgumentException ignored) { /* teardown */ } } }
     private void runIo(Runnable t) { if (!destroyed) { try { io.execute(t); } catch (RejectedExecutionException ignored) { /* 销毁阶段忽略异步任务 */ } } }
     private static int contrastInk(int bg) { return ThemeTokens.contrastRatio(0xFFFFFFFF, bg) >= ThemeTokens.contrastRatio(0xFF141414, bg) ? 0xFFFFFFFF : 0xFF141414; }
     private static List<FormControlsKit.SegmentedBar.Option> toSegOptions(List<SettingsGeneralModels.ChoiceOption> src) { List<FormControlsKit.SegmentedBar.Option> out = new ArrayList<>(src.size()); for (SettingsGeneralModels.ChoiceOption o : src) out.add(new FormControlsKit.SegmentedBar.Option(o.value(), NativeTheme.t(o.label()))); return out; }

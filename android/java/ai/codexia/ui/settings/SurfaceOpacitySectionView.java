@@ -46,15 +46,15 @@ final class SurfaceOpacitySectionView extends LinearLayout {
 
         botRow = new SliderRow(ctx, theme, NativeTheme.t("底栏背景"),
             v -> emit(cur.withBottomBar(v)));
-        addView(botRow.root, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        addView(botRow.root, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         inpRow = new SliderRow(ctx, theme, NativeTheme.t("聊天输入框"),
             v -> emit(cur.withInputBox(v)));
-        addView(inpRow.root, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        addView(inpRow.root, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         stripRow = new SliderRow(ctx, theme, NativeTheme.t("运行 / 排队 / 权限条"),
             v -> emit(cur.withStatusStrips(v)));
-        addView(stripRow.root, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(8), 0, 0));
+        addView(stripRow.root, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(8), 0, 0));
 
         resetBtn = PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("全部恢复不透明"), "ghost", true, () -> {
             cur = SurfaceOpacityModels.OpacityConfig.DEFAULT;
@@ -65,7 +65,7 @@ final class SurfaceOpacitySectionView extends LinearLayout {
         resetWrap.setOrientation(HORIZONTAL);
         resetWrap.setGravity(Gravity.START);
         resetWrap.addView(resetBtn, new LayoutParams(WC, WC));
-        addView(resetWrap, GeneralDialogsHelper.llp(MP, WC, 0, theme.dp(10), 0, 0));
+        addView(resetWrap, GeneralSettingsPages.llp(MP, WC, 0, theme.dp(10), 0, 0));
 
         applyTheme(theme);
         syncUi();
@@ -144,7 +144,7 @@ final class SurfaceOpacitySectionView extends LinearLayout {
                 @Override public void onStartTrackingTouch(SeekBar sb) {}
                 @Override public void onStopTrackingTouch(SeekBar sb) {}
             });
-            root.addView(seek, GeneralDialogsHelper.llp(MP, WC, 0, t.dp(4), 0, 0));
+            root.addView(seek, GeneralSettingsPages.llp(MP, WC, 0, t.dp(4), 0, 0));
         }
 
         void setValue(int v) {

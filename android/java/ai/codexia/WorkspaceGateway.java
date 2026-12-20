@@ -85,17 +85,13 @@ final class WorkspaceGateway {
     static void onShown(MainActivity a) {
         if(visible)foreground(a,true);
     }
-    static void account(MainActivity a) {
-        if(a==null||a.isFinishing()||a.isDestroyed())return;
-        WorkspaceGateway g=current;
+    static void accountPage(ai.codexia.ui.settings.SettingsHost host,ai.codexia.ui.theme.NativeTheme theme){
+        MainActivity a=visibleActivity();WorkspaceGateway g=current;
+        if(a==null||g==null||g.closing){host.toast("工作台未就绪");return;}
         if(panel!=null)panel.close();
-        if(g==null||g.closing) {
-            new android.app.AlertDialog.Builder(a).setTitle("Pocket CLI").setMessage(failure).setPositiveButton("确定",null).show();return;
-        }
         CodexAccount[] entry=new CodexAccount[1];
-        entry[0]=new CodexAccount(a,g.session,()->{if(panel==entry[0])panel=null;});
-        panel=entry[0];
-        panel.show(g.view);
+        entry[0]=new CodexAccount(a,g.session,host,theme,()->{if(panel==entry[0])panel=null;});
+        panel=entry[0];panel.show(g.view);
     }
     static void detach(MainActivity a){
         if(screen.get()==a){visible=false;if(current!=null)current.reviews.detach();screen.clear();if(panel!=null)panel.close();}
@@ -224,7 +220,7 @@ final class WorkspaceGateway {
                     case "answer": session.workspaceAnswer(m);break;
                     case "questionNotice": MAIN.post(WorkspaceGateway::waitingReview);break;
                     case "stop": session.workspaceStop(m.optString("id")); break;
-                    case "account": MAIN.post(()->{if(current==this)account(screen.get());});break;
+                    case "account": MAIN.post(()->{if(current==this&&visibleActivity()!=null)visibleActivity().showCodex();});break;
                     default:break;
                 }
             }

@@ -63,7 +63,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private final LinearLayout parallelCustomRow;
     private final EditText parallelInput, memWlInput;
     private final GradientDrawable parallelInputBg = new GradientDrawable(), memWlBg = new GradientDrawable();
-    private final TextView headingView, bgGuideView, bgOpenBtn, bgAckBtn, parallelSaveBtn, execNowView, memSaveBtn, memStatusBtn, memClearBtn, memResultView;
+    private final TextView bgGuideView, bgOpenBtn, bgAckBtn, parallelSaveBtn, execNowView, memSaveBtn, memStatusBtn, memClearBtn, memResultView;
     private final AtomicInteger saveGen = new AtomicInteger(0), pendingSaves = new AtomicInteger(0), parallelGen = new AtomicInteger(0), memSeq = new AtomicInteger(0), pollGen = new AtomicInteger(0), execSeq = new AtomicInteger(0), execInFlight = new AtomicInteger(0);
     private NativeTheme theme;
     private SettingsDeviceModels.CoreSettings settings = SettingsDeviceModels.CoreSettings.DEFAULT;
@@ -74,7 +74,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private volatile boolean destroyed;
     private volatile Future<?> restartPollFuture;
     private int activeVisit;
-    private FormControlsKit.GoldenDialog confirmDialog;
+    private SettingsPage confirmPage;
 
     private final FormControlsKit.ToggleSwitch serviceToggle;
     private final FormControlsKit.SettingRow serviceRow;
@@ -84,15 +84,14 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         this.appCtx = app != null ? app : ctx; this.theme = theme; this.host = host;
         scrollView = new ScrollView(ctx); scrollView.setOverScrollMode(OVER_SCROLL_NEVER); scrollView.setFillViewport(true); scrollView.setClipChildren(false); scrollView.setClipToPadding(false);
         LinearLayout wrap = new LinearLayout(ctx); wrap.setOrientation(LinearLayout.VERTICAL); wrap.setClipChildren(false); wrap.setClipToPadding(false); wrap.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(28));
-        headingView = makeTv(ctx, theme, 17f, true, theme.fg); wrap.addView(headingView, lp(MP, WC, 0, 0, 0, theme.dp(10)));
 
-        bgCard = new PageShellKit.CardList(ctx, theme); bgCard.setContentPaddingDp(14, 2); bgCard.setVisibility(GONE);
+        bgCard = new PageShellKit.CardList(ctx, theme).asPreferences(); bgCard.setContentPaddingDp(14, 2); bgCard.setVisibility(GONE);
         bgBlock = new FormControlsKit.SettingBlock(ctx, theme, "", ""); bgBanner = new PageShellKit.BannerView(ctx, theme, "warn", ""); bgBlock.addBodyView(bgBanner);
         bgGuideView = makeTv(ctx, theme, 12.5f, false, theme.fgSub); bgGuideView.setLineSpacing(theme.dpF(2f), 1f); bgBlock.addBodyView(withMargins(bgGuideView, 0, theme.dp(8), 0, 0));
         bgOpenBtn = smBtn(ctx, "primary", this::onOpenAppSettings); bgAckBtn = smBtn(ctx, "ghost", this::onAckFreeze);
         bgBlock.addBodyView(btnBar(ctx, theme.dp(10), theme.dp(8), bgOpenBtn, bgAckBtn)); bgCard.addRow(bgBlock); wrap.addView(bgCard, lp(MP, WC, 0, 0, 0, theme.dp(12)));
 
-        mainCard = new PageShellKit.CardList(ctx, theme); mainCard.setContentPaddingDp(14, 2);
+        mainCard = new PageShellKit.CardList(ctx, theme).asPreferences(); mainCard.setContentPaddingDp(14, 2);
         serviceToggle=new FormControlsKit.ToggleSwitch(ctx,theme);
         serviceToggle.setChecked(NativeHostBridge.backgroundActive(),false);
         serviceToggle.setOnCheckedChange(want->{
@@ -100,9 +99,9 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
             catch(RuntimeException denied){host.toast("系统未允许后台服务");}
             postDelayed(()->serviceToggle.setChecked(NativeHostBridge.backgroundActive(),false),600);
         });
-        serviceRow=new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("后台运行"),NativeTheme.t("通过前台服务保持终端和工作台运行。系统休眠仍可能暂停任务。"),serviceToggle);
+        serviceRow=new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("后台运行"),NativeTheme.t("通过前台服务保持终端和工作台运行。系统休眠仍可能暂停任务。"),serviceToggle).asPreference();
         mainCard.addRow(serviceRow);
-        mainCard.addRow(new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("电池与后台限制"),NativeTheme.t("在系统的应用详情页管理后台权限"),smBtn(ctx,"ghost",this::onOpenAppSettings)));
+        mainCard.addRow(new FormControlsKit.SettingRow(ctx,theme,NativeTheme.t("电池与后台限制"),NativeTheme.t("在系统的应用详情页管理后台权限"),smBtn(ctx,"ghost",this::onOpenAppSettings)).asPreference());
         LinearLayout parallelCtrl = new LinearLayout(ctx); parallelCtrl.setOrientation(LinearLayout.VERTICAL);
         parallelSeg = new FormControlsKit.SegmentedBar(ctx, theme); parallelSeg.setOnSelect(this::onParallelSegSelected); parallelCtrl.addView(parallelSeg, new LinearLayout.LayoutParams(WC, WC));
         parallelCustomRow = hRow(ctx); parallelCustomRow.setPadding(0, theme.dp(8), 0, 0); parallelCustomRow.setVisibility(GONE);
@@ -113,7 +112,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         parallelSaveBtn = smBtn(ctx, "primary", this::saveCustomParallel);
         parallelCustomRow.addView(parallelInput, lp(theme.dp(80), WC, 0, 0, theme.dp(8), 0)); parallelCustomRow.addView(parallelSaveBtn, new LinearLayout.LayoutParams(WC, WC));
         parallelCtrl.addView(parallelCustomRow, new LinearLayout.LayoutParams(WC, WC));
-        parallelRow = new FormControlsKit.SettingRow(ctx, theme, "", "", parallelCtrl); parallelRow.setClampDescription(true); mainCard.addRow(parallelRow);
+        parallelRow = new FormControlsKit.SettingRow(ctx, theme, "", "", parallelCtrl).asPreference(); parallelRow.setClampDescription(true); mainCard.addRow(parallelRow);
 
         execBlock = new FormControlsKit.SettingBlock(ctx, theme, "", ""); execBlock.headerRow().setClampDescription(true);
         execSeg = new FormControlsKit.SegmentedBar(ctx, theme); execSeg.setOnSelect(this::onExecModeSelected); execBlock.headerRow().setControl(execSeg);
@@ -143,18 +142,18 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         if ((!memStatusBusy && "stat_busy".equals(memResultKind)) || (!memClearing && "clear_busy".equals(memResultKind))) setMemResult("", "");
         loadAll(visitToken);
     }
-    @Override public void onLeave() { cancelRestartPoll(); dismissDialog(); }
+    @Override public void onLeave() { cancelRestartPoll(); closePage(); }
     @Override public void onPause() { cancelRestartPoll(); }
     @Override public void onResume(int visitToken) { if (!destroyed) { activeVisit = visitToken; loadAll(visitToken); } }
-    @Override public boolean onBackPressed() { if (confirmDialog != null && confirmDialog.isShowing()) { confirmDialog.dismiss(); return true; } return false; }
+    @Override public boolean onBackPressed() { if (confirmPage != null && confirmPage.isOpen()) { confirmPage.close(); return true; } return false; }
     @Override public void onLanguageChanged() { refreshTexts(); renderBg(); paintParallel(); paintExecMode(); }
     @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); if (visibility != VISIBLE) cancelRestartPoll(); }
     @Override protected void onDetachedFromWindow() { cancelRestartPoll(); super.onDetachedFromWindow(); }
-    @Override public void destroy() { destroyed = true; cancelRestartPoll(); dismissDialog(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); pollIo.shutdownNow(); memIo.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; cancelRestartPoll(); closePage(); mainHandler.removeCallbacksAndMessages(null); io.shutdownNow(); pollIo.shutdownNow(); memIo.shutdownNow(); }
 
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
-        theme = next; styleTv(headingView, next, 17f, true, next.fg); bgCard.applyTheme(next); mainCard.applyTheme(next); bgBlock.applyTheme(next); bgBanner.applyTheme(next);
+        theme = next; bgCard.applyTheme(next); mainCard.applyTheme(next); bgBlock.applyTheme(next); bgBanner.applyTheme(next);
         serviceRow.applyTheme(next);serviceToggle.applyTheme(next);
         styleTv(bgGuideView, next, 12.5f, false, next.fgSub); parallelRow.applyTheme(next); parallelSeg.applyTheme(next); execBlock.applyTheme(next); execSeg.applyTheme(next);
         memBlock.applyTheme(next); memSwitch.applyTheme(next); styleEditText(parallelInput, next, parallelInputBg, parallelFocused); styleEditText(memWlInput, next, memWlBg, memWlFocused);
@@ -168,7 +167,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     }
 
     private void refreshTexts() {
-        headingView.setText(NativeTheme.t("后台与并行")); bgBlock.headerRow().setTitle(NativeTheme.t("后台运行"));
+        bgBlock.headerRow().setTitle(NativeTheme.t("后台运行"));
         bgOpenBtn.setText(NativeTheme.t("去系统设置")); bgAckBtn.setText(NativeTheme.t("已设置好，清除提示"));
         parallelRow.setTitle(NativeTheme.t("最多同时跑几个会话"));parallelRow.setDescription(NativeTheme.t("同一会话按顺序处理。完全访问和疯狂模式独占执行。"));
         parallelSeg.setOptions(new String[] { "1", "2", "3", "4" }, new String[] { "1", "2", "3", "4" }); parallelSaveBtn.setText(NativeTheme.t("保存"));
@@ -272,7 +271,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
                 if (res.status() != null) execStatus = new SettingsDeviceModels.ExecModeStatus(res.status().pref(), execStatus.active(),
                     execStatus.must(), execStatus.targetSdk(), execStatus.ldso(), execStatus.pid() > 0L ? execStatus.pid() : res.status().pid(), true, execStatus.modes(), res.status().restarting(), res.status().note());
                 paintExecMode(); host.onDataMutated("/api/exec-mode");
-                if (host.isCatVisible("run", visit)) showConfirmDialog(NativeTheme.t("执行方式"),
+                if (host.isCatVisible("run", visit)) openConfirmation(NativeTheme.t("执行方式"),
                     NativeTheme.t("执行方式已保存。现在重启网关让它生效吗？打开的终端会断开。"), NativeTheme.t("确定"), () -> startRestartAndPoll(visit, execStatus.pid()), null);
             });
         })) execInFlight.decrementAndGet();
@@ -308,7 +307,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private void onMemToggleChanged(boolean on) {
         if (on) {
             memSwitch.setChecked(false, false);
-            showConfirmDialog(NativeTheme.t("内存管家"), NativeTheme.t("开启内存管家？\n\n开启后，清理时会停掉白名单以外的后台应用：它们要等你再打开、或被系统重新唤起才会恢复，这段时间可能收不到它们的消息。要一直收消息的应用（比如聊天软件）请加进白名单。"),
+            openConfirmation(NativeTheme.t("内存管家"), NativeTheme.t("开启内存管家？\n\n开启后，清理时会停掉白名单以外的后台应用：它们要等你再打开、或被系统重新唤起才会恢复，这段时间可能收不到它们的消息。要一直收消息的应用（比如聊天软件）请加进白名单。"),
                 NativeTheme.t("确定"), () -> { memSwitch.setChecked(true, false); saveMemGuard(Map.of("enabled", true), () -> setMemResult("ok", NativeTheme.t("✓ 已开启")), () -> memSwitch.setChecked(false, false)); }, () -> memSwitch.setChecked(false, false));
             return;
         }
@@ -368,20 +367,20 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         memResultView.setVisibility(text == null || text.isEmpty() ? GONE : VISIBLE);
         styleTv(memResultView, theme, 12.5f, false, "ok".equals(memResultKind) ? theme.okColor : ("err".equals(memResultKind) ? theme.errColor : theme.fgMuted));
     }
-    private void showConfirmDialog(String title, String bodyText, String okLabel, Runnable onOk, Runnable onCancel) {
+    private void openConfirmation(String title, String bodyText, String okLabel, Runnable onOk, Runnable onCancel) {
         if (destroyed) return;
-        dismissDialog();
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(getContext(), theme, title);
-        confirmDialog = dlg; final boolean[] confirmed = { false };
+        closePage();
+        SettingsPage page = new SettingsPage(host, getContext(), theme, title);
+        confirmPage = page; final boolean[] confirmed = { false };
         TextView tv = makeTv(getContext(), theme, 14f, false, theme.fgSub); tv.setLineSpacing(theme.dpF(3f), 1f); tv.setText(bodyText);
-        dlg.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
-        dlg.addFooterButton(NativeTheme.t("取消"), "ghost", dlg::dismiss);
-        dlg.addFooterButton(okLabel, "primary", () -> { confirmed[0] = true; dlg.dismiss(); if (onOk != null) onOk.run(); });
-        dlg.setOnDismiss(() -> { if (confirmDialog == dlg) confirmDialog = null; if (!confirmed[0] && onCancel != null) onCancel.run(); }); dlg.show();
+        page.body().addView(tv, new LinearLayout.LayoutParams(MP, WC));
+        page.addFooterButton(NativeTheme.t("取消"), "ghost", page::close);
+        page.addFooterButton(okLabel, "primary", () -> { confirmed[0] = true; page.close(); if (onOk != null) onOk.run(); });
+        page.setOnClose(() -> { if (confirmPage == page) confirmPage = null; if (!confirmed[0] && onCancel != null) onCancel.run(); }); page.open();
     }
 
     private TextView smBtn(Context ctx, String var, Runnable cb) { return PageShellKit.StyledButton.makeButton(ctx, theme, "", var, true, cb); }
-    private void dismissDialog() { if (confirmDialog != null && confirmDialog.isShowing()) confirmDialog.dismiss(); confirmDialog = null; }
+    private void closePage() { if (confirmPage != null && confirmPage.isOpen()) confirmPage.close(); confirmPage = null; }
     private void toastIfVisible(int visit, String msg) { if (!destroyed && host.isCatVisible("run", visit) && msg != null && !msg.isEmpty()) host.toast(msg); }
     private void submitIo(Runnable task) { submit(io, task); }
     private boolean submit(ExecutorService ex, Runnable task) { if (destroyed) return false; try { ex.execute(task); return true; } catch (RejectedExecutionException ignored) { /* 销毁过程中忽略异步任务 */ return false; } }

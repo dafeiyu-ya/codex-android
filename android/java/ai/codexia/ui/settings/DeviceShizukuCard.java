@@ -60,7 +60,7 @@ public final class DeviceShizukuCard extends LinearLayout {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final GradientDrawable cardBg = new GradientDrawable(), pairBoxBg = new GradientDrawable(), auditBoxBg = new GradientDrawable(), codeBg = new GradientDrawable(), portBg = new GradientDrawable();
     private final TextView titleTv, descTv, stateTv, setupTv, pairTitleTv, pairSubmitBtn, auditSummaryTv, auditRefreshBtn, auditCloseBtn, kaResultTv, naResultTv;
-    private final PageShellKit.StatusPill statusPill; private final CliVersionsDialog.FlowWrapBar actionsBar;
+    private final PageShellKit.StatusPill statusPill; private final SettingsLayout.FlowWrapBar actionsBar;
     private final LinearLayout pairBox, auditBox, togglesBox; private final RecyclerView auditList; private final DeviceRootCardHelper.AuditAdapter auditAdapter;
     private final View togglesDivider, autoDivider, kaDivider; private final EditText pairCodeEdit, pairPortEdit;
     private final DeviceRootCardHelper rootHelper;
@@ -93,13 +93,13 @@ public final class DeviceShizukuCard extends LinearLayout {
 
         pairBox = vBox(ctx); pairBox.setVisibility(GONE); pairBox.setBackground(pairBoxBg);
         pairTitleTv = makeTv(ctx, theme, 12.5f, true, theme.fg); pairBox.addView(pairTitleTv, new LayoutParams(MP, WC));
-        CliVersionsDialog.FlowWrapBar pairInputs = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
+        SettingsLayout.FlowWrapBar pairInputs = new SettingsLayout.FlowWrapBar(ctx, theme.dp(8), theme.dp(8));
         pairCodeEdit = makeNumInput(ctx, 6, codeBg, f -> { codeFocused = f; styleInputBg(this.theme, codeBg, f); }, this::onPairSubmit); pairCodeEdit.setMinWidth(theme.dp(116));
         pairPortEdit = makeNumInput(ctx, 5, portBg, f -> { portFocused = f; styleInputBg(this.theme, portBg, f); }, this::onPairSubmit); pairPortEdit.setMinWidth(theme.dp(116));
         pairSubmitBtn = PageShellKit.StyledButton.makeButton(ctx, theme, "", "primary", true, this::onPairSubmit);
         pairInputs.addView(pairCodeEdit, new ViewGroup.LayoutParams(WC, WC)); pairInputs.addView(pairPortEdit, new ViewGroup.LayoutParams(WC, WC)); pairInputs.addView(pairSubmitBtn, new ViewGroup.LayoutParams(WC, WC));
         pairBox.addView(pairInputs, lp(MP, WC, 0, theme.dp(8), 0, 0)); addView(pairBox, lp(MP, WC, 0, theme.dp(8), 0, 0));
-        actionsBar = new CliVersionsDialog.FlowWrapBar(ctx, theme.dp(8), theme.dp(8)); addView(actionsBar, lp(MP, WC, 0, theme.dp(10), 0, 0));
+        actionsBar = new SettingsLayout.FlowWrapBar(ctx, theme.dp(8), theme.dp(8)); addView(actionsBar, lp(MP, WC, 0, theme.dp(10), 0, 0));
 
         auditBox = vBox(ctx); auditBox.setVisibility(GONE); auditBox.setBackground(auditBoxBg);
         LinearLayout auditHead = hRow(ctx); auditSummaryTv = makeTv(ctx, theme, 12f, false, theme.fgMuted);
@@ -125,17 +125,17 @@ public final class DeviceShizukuCard extends LinearLayout {
             @Override public void onRootError(String msg) { cb.toast(cb.activeVisit(), NativeTheme.f("操作失败：{0}", msg.isEmpty() ? "?" : msg)); }
         });
         autoSwitch = new FormControlsKit.ToggleSwitch(ctx, theme); autoSwitch.setOnCheckedChange(this::onAutoToggle);
-        autoRow = new FormControlsKit.SettingRow(ctx, theme, "", "", autoSwitch); autoDivider = makeDivider(ctx, theme);
+        autoRow = new FormControlsKit.SettingRow(ctx, theme, "", "", autoSwitch).asPreference(); autoDivider = makeDivider(ctx, theme);
         togglesBox.addView(autoRow, new LayoutParams(MP, WC)); togglesBox.addView(autoDivider, new LayoutParams(MP, theme.borderPx(1f)));
         kaSwitch = new FormControlsKit.ToggleSwitch(ctx, theme); kaSwitch.setOnCheckedChange(this::onKeepaliveToggle);
-        kaRow = new FormControlsKit.SettingRow(ctx, theme, "", "", kaSwitch); kaRow.setClampDescription(true);
+        kaRow = new FormControlsKit.SettingRow(ctx, theme, "", "", kaSwitch).asPreference(); kaRow.setClampDescription(true);
         kaResultTv = makeTv(ctx, theme, 12.5f, false, theme.fgMuted); kaResultTv.setVisibility(GONE); kaDivider = makeDivider(ctx, theme);
         togglesBox.addView(kaRow, new LayoutParams(MP, WC)); togglesBox.addView(kaResultTv, lp(MP, WC, 0, 0, 0, theme.dp(8))); togglesBox.addView(kaDivider, new LayoutParams(MP, theme.borderPx(1f)));
         LinearLayout naCtrl = vBox(ctx), naSwWrap = hRow(ctx); naSwWrap.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         naHoursSeg = new FormControlsKit.SegmentedBar(ctx, theme); naHoursSeg.setOnSelect(this::onNoaskHoursSelected);
         naSwitch = new FormControlsKit.ToggleSwitch(ctx, theme); naSwitch.setOnCheckedChange(this::onNoaskToggle);
         naSwWrap.addView(naSwitch, new LayoutParams(WC, WC)); naCtrl.addView(naHoursSeg, new LayoutParams(WC, WC)); naCtrl.addView(naSwWrap, lp(MP, WC, 0, theme.dp(8), 0, 0));
-        naRow = new FormControlsKit.SettingRow(ctx, theme, "", "", naCtrl); naRow.setClampDescription(true);
+        naRow = new FormControlsKit.SettingRow(ctx, theme, "", "", naCtrl).asPreference(); naRow.setClampDescription(true);
         naResultTv = makeTv(ctx, theme, 12.5f, false, theme.fgMuted); naResultTv.setVisibility(GONE);
         togglesBox.addView(naRow, new LayoutParams(MP, WC)); togglesBox.addView(naResultTv, lp(MP, WC, 0, 0, 0, theme.dp(6))); addView(togglesBox, new LayoutParams(MP, WC));
         refreshTexts(); applyTheme(theme);

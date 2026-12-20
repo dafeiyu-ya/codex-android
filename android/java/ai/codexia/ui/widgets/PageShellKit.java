@@ -142,8 +142,15 @@ public final class PageShellKit {
         private NativeTheme theme;
         private int padHDp = SkinPageMetrics.G3_DP, padVDp = 2;
 
+        private boolean preferences;
         public CardList(Context ctx, NativeTheme t) { super(ctx); setOrientation(VERTICAL); applyTheme(t); }
-        public void setContentPaddingDp(int hDp, int vDp) { padHDp = Math.max(0, hDp); padVDp = Math.max(0, vDp); if (theme != null) applyCardChrome(this, theme, cardBg, padHDp, padVDp); }
+        public CardList asPreferences(){preferences=true;paintSurface();return this;}
+        private void paintSurface(){
+            if(!preferences){applyCardChrome(this,theme,cardBg,padHDp,padVDp);return;}
+            cardBg.setColor(theme.surface);cardBg.setCornerRadius(theme.dpF(16));cardBg.setStroke(theme.borderPx(1),theme.divider);
+            setBackground(cardBg);setElevation(0);setPadding(theme.dp(Math.max(16,padHDp)),theme.dp(Math.max(4,padVDp)),theme.dp(Math.max(16,padHDp)),theme.dp(Math.max(4,padVDp)));
+        }
+        public void setContentPaddingDp(int hDp, int vDp) { padHDp = Math.max(0, hDp); padVDp = Math.max(0, vDp); if (theme != null) paintSurface(); }
         public void addRow(View row) {
             if (row == null) return;
             if (!rows.isEmpty() && theme != null) {
@@ -156,7 +163,7 @@ public final class PageShellKit {
         public int rowCount() { return rows.size(); }
         public void applyTheme(NativeTheme t) {
             if (t == null) return;
-            theme = t; applyCardChrome(this, t, cardBg, padHDp, padVDp);
+            theme = t; paintSurface();
             for (View d : dividers) { d.setBackgroundColor(t.divider); ViewGroup.LayoutParams lp = d.getLayoutParams(); if (lp != null) lp.height = t.borderPx(1f); }
         }
     }

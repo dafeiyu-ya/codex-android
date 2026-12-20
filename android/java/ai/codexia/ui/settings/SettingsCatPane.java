@@ -18,7 +18,7 @@ public interface SettingsCatPane {
     /** 每次进入该分类时调用（triggerAction 如 triggerIssue，focusTarget 如 focusProfile）。 */
     default void onEnter(int visitToken, boolean triggerAction, boolean focusTarget) {}
 
-    /** 切换至其他分类或关闭设置覆盖层时调用（立即停止全部轮询与未完成弹窗）。 */
+    /** 切换至其他分类或关闭设置覆盖层时调用（立即停止全部轮询与未完成页面）。 */
     default void onLeave() {}
 
     /** Activity 退到后台或熄屏时调用（立即暂停全部轮询）。 */
@@ -30,7 +30,7 @@ public interface SettingsCatPane {
     /** 额度/账单推送更新。 */
     default void onQuotaSignal() {}
 
-    /** 拦截返回键（返回 true 表示已消费子弹窗或子态）。 */
+    /** 拦截返回键（返回 true 表示已消费子页面或子态）。 */
     default boolean onBackPressed() { return false; }
 
     /** 主题、皮肤、深浅模式、字号或字体切换时刷新。 */
@@ -39,6 +39,6 @@ public interface SettingsCatPane {
     /** 应用内切换语言时重建本地化文案。 */
     default void onLanguageChanged() {}
 
-    /** 彻底销毁（停线程池、取消回调、关弹窗、释放位图）。 */
+    /** 彻底销毁（停线程池、取消回调、关页面、释放位图）。 */
     default void destroy() {}
 }

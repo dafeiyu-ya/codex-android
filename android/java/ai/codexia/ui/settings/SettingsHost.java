@@ -9,6 +9,10 @@ import java.util.function.Consumer;
  * 由 ui/shell/ 适配实现，严禁 ui/settings 反向依赖 ui/shell、ui/pages、ui/files 或 ui/web。
  */
 public interface SettingsHost {
+    /** Detail views are children of the same content column, not separate windows. */
+    default void push(SettingsPage page) { throw new IllegalStateException("missing settings page host"); }
+    default void pop(SettingsPage page) { throw new IllegalStateException("missing settings page host"); }
+
     /** 关闭全窗设置覆盖层。 */
     void closeSettings();
 
