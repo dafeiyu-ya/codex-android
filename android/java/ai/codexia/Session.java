@@ -454,6 +454,8 @@ final class Session implements Closeable {
             }
         });
     }
+    // Retry only a failed unsubscribe on this same stdio connection. Never replay a turn.
+    private final java.util.Set<String> releaseUncertain=new java.util.HashSet<>();
     private final Map<String,Lane> running=new HashMap<>(),subscribed=new HashMap<>();
     private final class Lane {
         final CodexTurn run;
@@ -486,9 +488,9 @@ final class Session implements Closeable {
                 case "clipboard_read"->"读取当前剪贴板文字并发送给模型？请确认没有密码、验证码或令牌。";
                 case "clipboard_write"->"覆盖当前剪贴板内容？";
                 case "app_list"->"将匹配的可启动应用名称和包名发送给模型？";
-                case "open"->"打开并预填以下内容？后续操作由你决定。";
+                case "open"->"打开并预填以下内容？后续操作需在系统界面确认。";
                 case "notify"->"发送本机通知？";
-                case "share_file"->"打开此文件的系统分享面板？收件人由你选择。";
+                case "share_file"->"打开此文件的系统分享面板？请在面板中选择接收方。";
                 default->"将电量、存储、机型和系统状态发送给模型？";
             };
             ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
@@ -688,31 +690,33 @@ final class Session implements Closeable {
         boolean live(){return running.get(run.id)==this&&!ending;}
         void open()throws Exception{
             if(run.cancelled){end("",true);return;}
-            opening=true;
             boolean resume=!run.renewThread&&!run.thread.isEmpty();
+            if(resume&&releaseUncertain.contains(run.thread)){
+                rpc("thread/unsubscribe",obj("threadId",run.thread),(reply,err)->{
+                    if(!live()||run.cancelled)return;
+                    if(!unsubscribed(reply,err)){end("旧线程仍未释放，本轮未发送。请稍后重试。",false);return;}
+                    releaseUncertain.remove(run.thread);open();
+                });return;
+            }
+            opening=true;
             boolean silent=run.mode.equals("dontAsk"),planning=run.mode.equals("plan")||run.reviewOnly;
             // The server persists tools at thread creation. Keep schemas available when a later turn switches modes.
             // A schema never grants access: accepts() and the document reviewer enforce the mode on every call.
-            boolean register=!run.scheduled&&hostReady&&reviewFactory!=null;
+            boolean register=!run.scheduled&&!silent&&hostReady&&reviewFactory!=null;
             boolean interactive=register&&!silent&&!run.fullAccess();
             control=run.cwd;
             JSONObject params=Wire.start(control,run.fullAccess());
             if(run.autoCompactWindow>=100000&&run.autoCompactWindow<=1000000)
                 params.getJSONObject("config").put("model_auto_compact_token_limit",run.autoCompactWindow);
-            if(resume){
-                params.remove("ephemeral");params.remove("dynamicTools");
-                params.put("threadId",run.thread).put("excludeTurns",true);
-            }else{
-                params.put("ephemeral",false);
-                if(!register)params.remove("dynamicTools");
-                else {
-                    org.json.JSONArray tools=new org.json.JSONArray();
-                    WorkspaceFiles.registerReadTools(tools);tools.put(TurnQuestion.spec());
-                    if(basic!=null)basic.register(tools);
-                    tools.put(WorkspaceFiles.spec(DEVICE,AndroidCommand.description(),"command"));run.registeredExec=true;
-                    params.put("dynamicTools",tools);
-                }
+            // Stable across supported mode switches. A resume only compares expected tool names locally;
+            // App Server does not accept updated dynamicTools on thread/resume.
+            org.json.JSONArray tools=new org.json.JSONArray();
+            if(register){
+                WorkspaceFiles.registerReadTools(tools);tools.put(TurnQuestion.spec());
+                if(basic!=null)basic.register(tools);
+                tools.put(WorkspaceFiles.spec(DEVICE,AndroidCommand.description(),"command"));
             }
+            run.bindToolSchema(params,resume,tools);
             if(!run.scheduled){
                 if(run.reviewOnly)params.put("developerInstructions",Prompts.profileReview());
                 else if(run.planOnly)params.put("developerInstructions",Prompts.profilePlan());
@@ -931,10 +935,14 @@ final class Session implements Closeable {
             }
             releaseThread(error,note,stopped);
         }
+        boolean unsubscribed(JSONObject result,String error){
+            return error==null&&result!=null&&java.util.Set.of("unsubscribed","notLoaded","notSubscribed").contains(result.optString("status"));
+        }
         void releaseThread(String error,String note,boolean stopped)throws IOException{
             if(tid.isEmpty()){release(error,note,stopped);return;}
             rpc("thread/unsubscribe",obj("threadId",tid),(r,e)->{
-                if(e!=null)log("! 官方线程取消订阅失败");
+                if(!unsubscribed(r,e)){releaseUncertain.add(tid);log("! 官方线程取消订阅未确认");}
+                else releaseUncertain.remove(tid);
                 release(error,note,stopped);
             });
         }
@@ -1059,7 +1067,7 @@ final class Session implements Closeable {
                 try { sample = new SampleRead(files.cwd); }
                 catch (IOException unavailable) { step(Phase.READY,"无法创建测试文件，未发送消息"); return; }
             }
-            items.clear(); history.append("你\n").append(text).append("\n\nCodex\n");
+            items.clear(); history.append("用户\n").append(text).append("\n\nCodex\n");
             turn = ""; stopPending = false; final long serial = ++turnSerial;
             step(Phase.SENDING, "正在发送…");
             rpc("turn/start", Wire.prompt(thread, text), (r, e) -> {
@@ -1111,7 +1119,7 @@ final class Session implements Closeable {
     }
     private void shutdown() {
         for(Lane lane:running.values())lane.shutdownLane();
-        running.clear();subscribed.clear();projectGrants.clear();nativeGrants.clear();
+        running.clear();subscribed.clear();releaseUncertain.clear();projectGrants.clear();nativeGrants.clear();
         accountScope="";models=new org.json.JSONArray();
         ++generation; ++turnSerial; hostReady = false; clearLogin(); clearSample(); thread = turn = "";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);

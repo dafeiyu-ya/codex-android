@@ -18,4 +18,4 @@ references:
 locale: es
 translation_of: drafts.git.commit-selected-files
 ---
-Revisa los cambios de estos archivos en {{repo_path}}, escribe un mensaje de commit breve y haz commit solo de ellos: {{selected_files}}
+Revisar los cambios en {{repo_path}}, redactar un mensaje breve y crear un commit solo con estos archivos: {{selected_files}}

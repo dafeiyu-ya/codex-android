@@ -18,4 +18,4 @@ references:
 locale: en
 translation_of: drafts.git.commit-selected-files
 ---
-Please look at the changes to these files in {{repo_path}}, write a concise commit message, and commit only them: {{selected_files}}
+Review the listed changes in {{repo_path}}. Write a concise commit message and commit only these files: {{selected_files}}

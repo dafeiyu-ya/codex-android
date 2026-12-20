@@ -1,7 +1,7 @@
 ---
 id: tools.filesystem.read-file-lines
 name: 分段读取
-description: 描述行号范围、行数及字节限制。工具是否执行仍由会话和授权决定。
+description: 描述行号范围、行数及字节限制。工具是否执行仍由会话和授权决定。 新线程可注册，仅只读工作方式接通项目桥。
 type: tool-description
 status: active
 applies_to:

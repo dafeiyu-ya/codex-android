@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/Session.java
 ---
-Invalid, duplicate or expired privileged request. Do not retry under another identity.
+Privileged request not accepted. Do not retry under another identity.

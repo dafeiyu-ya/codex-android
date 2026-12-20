@@ -1,7 +1,7 @@
 ---
 id: drafts.git.ko.resolve-divergence
 name: 处理 Git 分叉 · ko
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -17,4 +17,4 @@ references:
 locale: ko
 translation_of: drafts.git.resolve-divergence
 ---
-{{target}}의 현재 브랜치가 원격과 갈라졌습니다. 먼저 git fetch를 하고 양쪽에 어떤 커밋이 있는지 설명한 다음, 원격 커밋을 합쳐 주세요(가능하면 리베이스, 충돌이 있으면 멈추고 먼저 물어볼 것). 마지막으로 결과를 알려 주세요. 푸시는 하지 마세요.
+{{target}}의 현재 브랜치와 원격 브랜치가 갈라졌다. git fetch 후 양쪽에만 있는 커밋을 각각 나열한다. 프로젝트 정책에 따라 원격 변경 사항을 통합하되 정책이 불명확하거나 충돌이 발생하면 중지하고 확인을 요청한다. 결과를 보고하고 푸시하지 않는다.

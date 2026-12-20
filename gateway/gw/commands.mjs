@@ -1,3 +1,4 @@
+import {substituteArguments} from './turn-input.mjs';
 import * as prompts from './prompts.generated.mjs';
 // ── 常用指令（自定义斜杠命令，0.4.20）──────────────────────────────────
 // 工作台自定义命令：一条指令 = commands 目录里一个 <名字>.md，正文是发给 Codex 的提示，
@@ -144,12 +145,9 @@ export function expandCustomCommand(message, cwd) {
   // 项目级优先于用户级
   const hit = (cwd ? findIn("project", cwd) : null) || findIn("user");
   if (!hit || !hit.body || !hit.body.trim()) return { expanded: false, text: s };
-  const parts = argStr ? argStr.split(/\s+/) : [];
-  let body = hit.body;
-  const hadPlaceholder = /\$ARGUMENTS\b|\$[1-9]\b/.test(body);
-  body = body.replace(/\$ARGUMENTS\b/g, () => argStr);
-  body = body.replace(/\$([1-9])\b/g, (_, n) => parts[Number(n) - 1] ?? "");
-  if (!hadPlaceholder && argStr) body = prompts.extensionsCustomCommand(body.replace(/\s+$/, ""),argStr);
+  const args = substituteArguments(hit.body,argStr);
+  let body = args.text;
+  if (!args.matched && argStr) body = prompts.extensionsCustomCommand(body.replace(/\s+$/, ""),argStr);
   return { expanded: true, name, text: body.trim() };
 }
 

@@ -1,14 +1,14 @@
 ---
 id: attachments.large-file-reference
 name: 大附件路径提示
-description: 输入框构造大附件的路径引用；是否接受附件由原有大小检查决定。
-type: user-input
-status: active
+description: 仅保留旧草稿和大文件历史标记兼容。超限附件不自动改为路径发送。
+type: history-reference
+status: compatibility
 applies_to:
-- attachment
+- historical-attachment
 injection:
-  stage: turn/start
-  field: input[].text
+  stage: draft-recovery
+  field: attachment-label
   strategy: render
 variables:
 - file_path

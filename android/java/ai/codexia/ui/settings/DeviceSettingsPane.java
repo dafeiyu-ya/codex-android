@@ -144,7 +144,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         devMasterSw = new FormControlsKit.ToggleSwitch(ctx, theme); devMasterSw.setOnCheckedChange(c -> {
             if(!c){sendDevSet(Map.of("on",false),false,false);return;}
             devMasterSw.setChecked(false,false);
-            showConfirmDialog("开启设备工具？","允许在新对话中使用下方启用的设备工具。具体调用需你确认，剪贴板或应用信息可能发送给模型。","开启",()->{
+            showConfirmDialog("开启设备工具？","允许在新对话中使用下方启用的设备工具。具体调用需逐次确认，剪贴板或应用信息可能发送给模型。","开启",()->{
                 ai.codexia.DeviceTools.userApproved();sendDevSet(Map.of("on",true),true,false);
             },()->devMasterSw.setChecked(false,false));
         });
@@ -249,10 +249,10 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         sourceLabel.setTextColor(theme.fgSub);headingView.setText(NativeTheme.t("设备与权限"));
         notifyBlock.headerRow().setTitle(NativeTheme.t("通知"));
         notifyDoneRow.setTitle(NativeTheme.t("任务跑完时通知（应用在后台时才发）"));
-        notifyAskRow.setTitle(NativeTheme.t("等待你确认项目读取或修改时通知（请回到应用内确认）"));
+        notifyAskRow.setTitle(NativeTheme.t("项目读取或修改待确认时通知（需在应用内确认）"));
         notifyRetryBtn.setText(NativeTheme.t("重试")); notifySysBtn.setText(NativeTheme.t("去系统通知设置"));
         devMasterBlock.headerRow().setTitle(NativeTheme.t("设备工具"));
-        devMasterBlock.headerRow().setDescription(NativeTheme.t("默认关闭。启用后请新建对话；关闭立即生效。工具调用需本人确认，打开外部应用只预填，不自动发送。"));
+        devMasterBlock.headerRow().setDescription(NativeTheme.t("默认关闭。启用后请新建对话；关闭立即生效。工具调用需逐次确认，打开外部应用只预填，不自动发送。"));
         devRetryBtn.setText(NativeTheme.t("重试"));
         for (ToolRow tr : toolRows.values()) tr.labelTv().setText(NativeTheme.t(tr.labelKey()));
         a11yRow.setTitle(NativeTheme.t("读屏与点按（无障碍）"));
@@ -304,7 +304,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
         notifyDoneSw.setChecked(st.done(), false); notifyDoneSw.setEnabled(!notifyDoneBusy);
         notifyAskSw.setChecked(st.ask(), false); notifyAskSw.setEnabled(!notifyAskBusy);
         String warn = st.hasSystemDisabledWarning() ? NativeTheme.t("系统设置里关掉了本应用的通知，上面的开关不起作用。")
-            : (st.hasChannelWarning() ? NativeTheme.t("系统设置里关掉了其中一类通知（「等你确认」或「任务完成」）。") : "");
+            : (st.hasChannelWarning() ? NativeTheme.t("系统已关闭部分通知（待确认或任务完成）。") : "");
         notifyWarnBanner.setVisibility(warn.isEmpty() ? GONE : VISIBLE);
         if (!warn.isEmpty()) notifyWarnBanner.setBanner("warn", warn);
     }

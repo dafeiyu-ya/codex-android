@@ -9,6 +9,7 @@ import static ai.codexia.Wire.obj;
 
 /** Only interactive questions cross this bridge. It has no mapping to shell, filesystem or permission approvals. */
 final class TurnQuestion {
+    static final int OPTION_LIMIT=8;
     static final String ASK="pocket_ask";
     final String token=UUID.randomUUID().toString();
     final Object requestId;
@@ -18,7 +19,7 @@ final class TurnQuestion {
     static JSONObject spec(){
         return obj("type","function","name",ASK,"deferLoading",false,
             "description",Prompts.toolsInteractionAskUser(),
-            "inputSchema",obj("type","object","properties",obj("question",obj("type","string"),"options",obj("type","array","items",obj("type","string"))),
+            "inputSchema",obj("type","object","properties",obj("question",obj("type","string"),"options",obj("type","array","maxItems",OPTION_LIMIT,"items",obj("type","string"))),
             "required",new JSONArray().put("question").put("options"),"additionalProperties",false));
     }
     TurnQuestion(Object id,JSONObject params,boolean dynamic)throws Exception{
@@ -31,7 +32,7 @@ final class TurnQuestion {
             if(java.util.Set.of("__proto__","constructor","prototype").contains(text)||q.optBoolean("isSecret")||text.isEmpty()||text.length()>500||key.isEmpty()||key.length()>128||labels.containsKey(text)||labels.containsValue(key))throw new IllegalArgumentException();
             labels.put(text,key);JSONArray opts=q.optJSONArray("options"),shown=new JSONArray();
             if(opts!=null){
-                if(opts.length()>8)throw new IllegalArgumentException();
+                if(opts.length()>OPTION_LIMIT)throw new IllegalArgumentException();
                 for(int n=0;n<opts.length();n++){
                     JSONObject opt=opts.optJSONObject(n);
                     String name=opt==null?opts.getString(n):opt.getString("label");

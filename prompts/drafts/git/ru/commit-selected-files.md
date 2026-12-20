@@ -18,4 +18,4 @@ references:
 locale: ru
 translation_of: drafts.git.commit-selected-files
 ---
-Посмотри изменения этих файлов в {{repo_path}}, напиши короткое описание коммита и закоммить только их: {{selected_files}}
+Проверить изменения в {{repo_path}}, составить краткое сообщение и включить в коммит только эти файлы: {{selected_files}}

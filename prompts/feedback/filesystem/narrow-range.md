@@ -12,6 +12,6 @@ injection:
   strategy: replace
 variables: []
 references:
-- android/java/ai/codexia/ProjectScan.java
+- android/java/ai/codexia/ProjectReview.java
 ---
-请缩小行号范围
+所选区间超过 64 KiB。缩小行号范围。

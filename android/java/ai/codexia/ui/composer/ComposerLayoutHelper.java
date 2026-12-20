@@ -142,6 +142,8 @@ final class ComposerLayoutHelper {
         }
         String typed = pillBar.getInputText().trim();
         List<ComposerModels.AttachmentItem> sentAtts = attachmentBar.snapshot();
+        String issue=ComposerTextUtil.attachmentProblem(sentAtts);
+        if(!issue.isEmpty()){UiToast.show(ctx,NativeTheme.t(issue));return null;}
         String full = ComposerTextUtil.composeSendText(typed, sentAtts);
         if (full.isEmpty()) return null;
 

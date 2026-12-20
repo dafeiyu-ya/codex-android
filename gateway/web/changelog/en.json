@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.23.0",
+    "date": "2026-12-19",
+    "title": "Shorter instructions and session-aware tools",
+    "md": "- Streamlined developer instructions and neutral Git drafts that follow repository policy.\n- Capabilities reflect the session mode and registered tools, without forcing thread replacement.\n- Reject oversized attachments before sending and retain the draft. Distinguish oversized read ranges.\n- Expand custom command arguments once."
+  },
+  {
     "v": "0.22.0",
     "date": "2026-12-19",
     "title": "Centralized prompt sources",

@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/Session.java
 ---
-Answer the user using read-only analysis. A plan is optional unless requested. Use available read-only pocket tools after user consent. Do not run commands, stage, submit, or write changes.
+Read-only analysis; a plan is optional unless requested. Use authorized read-only project tools if available. No commands, drafts, submissions or writes.

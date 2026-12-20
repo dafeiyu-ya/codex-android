@@ -1,7 +1,7 @@
 ---
 id: drafts.git.en.resolve-divergence
 name: 处理 Git 分叉 · en
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -17,4 +17,4 @@ references:
 locale: en
 translation_of: drafts.git.resolve-divergence
 ---
-The current branch in {{target}} has diverged from the remote. Please run git fetch first, tell me which commits each side has, then bring the remote commits in (rebase if you can; if there are conflicts, stop and ask me first), and finally tell me the result. Don't push.
+The current branch in {{target}} has diverged. Run git fetch and list commits unique to each side. Integrate upstream changes per project policy. Stop for confirmation if policy is unclear or conflicts arise. Report the result. Do not push.

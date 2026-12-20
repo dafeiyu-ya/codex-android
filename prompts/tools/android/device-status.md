@@ -16,4 +16,4 @@ references:
 - android/java/ai/codexia/DeviceTools.java
 tool_name: device_status
 ---
-Read current battery, screen, storage and Android version when asked.
+Report battery, screen-on state, power saving, free storage, device and Android version on request.

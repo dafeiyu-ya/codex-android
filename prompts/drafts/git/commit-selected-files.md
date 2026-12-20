@@ -17,4 +17,4 @@ references:
 - android/java/ai/codexia/ui/files/WorkspaceGitPanel.java
 locale: zh
 ---
-请看一下 {{repo_path}} 里这些文件的改动，写一句简洁的提交说明，然后只提交它们：{{selected_files}}
+检查 {{repo_path}} 中所列文件的改动，编写简洁的提交说明，仅提交以下文件：{{selected_files}}

@@ -61,9 +61,10 @@ public final class NativePagesClient {
 
     private NativePagesClient() {}
 
-    public static CapsResult fetchCapabilities(Context ctx) {
+    public static CapsResult fetchCapabilities(Context ctx) { return fetchCapabilities(ctx,""); }
+    public static CapsResult fetchCapabilities(Context ctx,String sid) {
         DevBridgeClient.FetchResult res = DevBridgeClient.getJsonWithAutoRefresh(
-            ctx, "/api/capabilities", TIMEOUT_CAPS_MS);
+            ctx, "/api/capabilities"+(sid==null||sid.isEmpty()?"":"?sessionId="+Uri.encode(sid)), TIMEOUT_CAPS_MS);
         return res.ok() ? parseCapabilitiesBody(res.body()) : new CapsResult(false, null, res.error());
     }
 
@@ -75,7 +76,10 @@ public final class NativePagesClient {
 
     /** 并行拉取能力清单与权限设置，避免能力页首开串行等待两个独立 GET。 */
     public static CapsPermBundle fetchCapabilitiesAndPerm(Context ctx) {
-        return fetchCapabilitiesAndPermWith(() -> fetchCapabilities(ctx), () -> fetchSettingsPermState(ctx), null);
+        return fetchCapabilitiesAndPerm(ctx,"");
+    }
+    public static CapsPermBundle fetchCapabilitiesAndPerm(Context ctx,String sid) {
+        return fetchCapabilitiesAndPermWith(() -> fetchCapabilities(ctx,sid), () -> fetchSettingsPermState(ctx), null);
     }
 
     static CapsPermBundle fetchCapabilitiesAndPermWith(

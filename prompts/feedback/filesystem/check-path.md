@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/ProjectReview.java
 ---
-路径不可用，请检查项目相对路径
+路径不可用。检查项目相对路径。

@@ -2,7 +2,7 @@
 
 由 `python3 scripts/prompts.py index` 生成。请修改对应的 Markdown，不要直接改此表。见 [维护说明](README.md)。
 
-共 **78** 份，含翻译：生效 63，兼容路径 14，仅测试 1。不是单次请求的注入数量。
+共 **77** 份，含翻译：生效 61，兼容路径 15，仅测试 1。不是单次请求的注入数量。
 
 ## 会话组合顺序
 
@@ -19,7 +19,7 @@
 
 | 文件 | 中文用途 | 类型 / 工具 | 生效条件 | 变量 | 代码 | 状态 |
 |---|---|---|---|---|---|---|
-| [attachments.large-file-reference](attachments/large-file-reference.md) | 大附件路径提示 | `user-input` | attachment | file_path, file_size | [ComposerTextUtil.java](../android/java/ai/codexia/ui/model/ComposerTextUtil.java) | 生效 |
+| [attachments.large-file-reference](attachments/large-file-reference.md) | 大附件路径提示 | `history-reference` | historical-attachment | file_path, file_size | [ComposerTextUtil.java](../android/java/ai/codexia/ui/model/ComposerTextUtil.java) | 兼容 |
 | [attachments.pdf-document](attachments/pdf-document.md) | PDF 页图 | `user-input` | attachment | file_path, page_count | [CodexTurn.java](../android/java/ai/codexia/CodexTurn.java) | 生效 |
 | [attachments.text-file](attachments/text-file.md) | 文本文件 | `user-input` | attachment | file_path, file_content | [CodexTurn.java](../android/java/ai/codexia/CodexTurn.java) | 生效 |
 
@@ -89,12 +89,11 @@
 | [feedback.filesystem.declined-batch](feedback/filesystem/declined-batch.md) | 禁止重试已拒绝的批次 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
 | [feedback.filesystem.deferred-review](feedback/filesystem/deferred-review.md) | 审核延后 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
 | [feedback.filesystem.draft-pending](feedback/filesystem/draft-pending.md) | 草稿待审核 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
-| [feedback.filesystem.narrow-range](feedback/filesystem/narrow-range.md) | 缩小读取范围 | `tool-feedback` | tool-response | — | [ProjectScan.java](../android/java/ai/codexia/ProjectScan.java) | 生效 |
+| [feedback.filesystem.narrow-range](feedback/filesystem/narrow-range.md) | 缩小读取范围 | `tool-feedback` | tool-response | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 生效 |
 | [feedback.filesystem.plan-read-only](feedback/filesystem/plan-read-only.md) | 只读分析拒绝改动 | `tool-feedback` | tool-response | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 生效 |
 | [feedback.filesystem.read-before-edit](feedback/filesystem/read-before-edit.md) | 修改前读取 | `tool-feedback` | legacy-drafts | — | [WorkspaceFiles.java](../android/java/ai/codexia/WorkspaceFiles.java) | 兼容 |
 | [feedback.filesystem.read-draft-first](feedback/filesystem/read-draft-first.md) | 先读取当前草稿 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
 | [feedback.filesystem.read-failed](feedback/filesystem/read-failed.md) | 读取失败建议 | `tool-feedback` | tool-response | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 生效 |
-| [feedback.filesystem.read-in-parts](feedback/filesystem/read-in-parts.md) | 要求分段读取 | `tool-feedback` | tool-response | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 生效 |
 | [feedback.filesystem.read-source-first](feedback/filesystem/read-source-first.md) | 先读取原文 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
 | [feedback.filesystem.review-before-staging](feedback/filesystem/review-before-staging.md) | 草稿超限提醒 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |
 | [feedback.filesystem.save-conflict](feedback/filesystem/save-conflict.md) | 保存冲突 | `tool-feedback` | legacy-drafts | — | [ProjectReview.java](../android/java/ai/codexia/ProjectReview.java) | 兼容 |

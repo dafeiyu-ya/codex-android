@@ -37,7 +37,22 @@ public final class ComposerTextUtil {
         return sb.toString();
     }
 
-    /** 构造发往网关的附件文本引用（>20MB 写大附件提示，不直接塞 @路径）。 */
+    /** Validate known sizes before consuming the draft. The gateway rechecks unknown or stale sizes. */
+    public static String attachmentProblem(List<ComposerModels.AttachmentItem> items) {
+        if(items==null)return "";
+        if(items.size()>ai.codexia.AttachmentLimits.COUNT)return "最多选择 8 个附件";
+        long bytes=0;
+        for(var a:items){
+            if(a==null)return "附件信息无效，请重新选择";
+            String problem=ai.codexia.AttachmentLimits.problem(a.path(),a.size(),bytes);
+            if(!problem.isEmpty())return problem;
+            if(a.big())return "附件已标记为超限，请重新选择较小的文件";
+            bytes+=a.size();
+        }
+        return "";
+    }
+
+    /** Preserve the old reference for draft recovery only; oversized input is rejected before sending. */
     public static String formatAttachmentRef(ComposerModels.AttachmentItem a) {
         if (a == null || a.path().isEmpty()) return "";
         if (a.isBig()) {

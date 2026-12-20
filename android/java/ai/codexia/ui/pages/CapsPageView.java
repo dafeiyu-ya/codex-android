@@ -66,6 +66,7 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
     private CapsModels.PermState permState = CapsModels.PermState.DEFAULT;
     private String capsErr = "", searchQuery = "", pendingSub = "";
     private boolean visible;
+    private String loadedSession="";
     private volatile boolean destroyed;
     private final Runnable searchTask = () -> { if (!destroyed) renderSections(); };
     private int insetL, insetT, insetR, insetB;
@@ -133,7 +134,7 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
     @Override public void onStreamEvent(NativeStreamEvent event) {
         if (!visible || destroyed || event == null) return;
         if (event instanceof NativeStreamEvent.CapsUpdated) loadAll(true);
-        else if (event instanceof NativeStreamEvent.PermModeChanged) loadAll(false);
+        else if (event instanceof NativeStreamEvent.PermModeChanged || event instanceof NativeStreamEvent.RunLifecycle) loadAll(false);
     }
     @Override public void applyTheme(NativeTheme next) {
         if (next == null) return;
@@ -189,19 +190,26 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
     private void loadAll(boolean resetMcp) {
         if (destroyed) return;
         final int gen = loadGen.incrementAndGet();
+        final String sid=host==null||host.currentSessionId()==null?"":host.currentSessionId();
+        if(!sid.equals(loadedSession)){
+            loadedSession=sid;capsData=null;capsErr="";permState=CapsModels.PermState.DEFAULT;
+            renderAll();
+        }
         final Context appCtx = getContext().getApplicationContext();
         try {
             io.execute(() -> {
-                NativePagesClient.CapsPermBundle bundle = NativePagesClient.fetchCapabilitiesAndPerm(appCtx);
+                NativePagesClient.CapsPermBundle bundle = NativePagesClient.fetchCapabilitiesAndPerm(appCtx,sid);
                 NativePagesClient.CapsResult cr = bundle.caps();
                 NativePagesClient.PermStateResult pr = bundle.perm();
                 mainHandler.post(() -> {
                     if (destroyed || gen != loadGen.get()) return;
+                    if(host!=null&&!sid.equals(host.currentSessionId()==null?"":host.currentSessionId())){loadAll(false);return;}
                     boolean accepted = cr.ok() && cr.data() != null;
                     if (accepted) { capsData = cr.data(); capsErr = ""; }
                     else capsErr = cr.error() == null || cr.error().isEmpty() ? "?" : cr.error();
                     mcp.onCapsLoaded(accepted, resetMcp);
-                    permState = CapsModels.mergePermState(capsData, pr.ok() ? pr.permState() : null);
+                    // A session mode or an active plan takes precedence over global permission preferences.
+                    permState = CapsModels.mergePermState(capsData, !accepted && pr.ok() ? pr.permState() : null);
                     updateHeader(); renderAll();
                     if (visible && !pendingSub.isEmpty()) { String target = pendingSub; pendingSub = ""; post(() -> { if (visible && !destroyed) scrollToSectionKey(target); }); }
                 });
@@ -325,6 +333,12 @@ public final class CapsPageView extends FrameLayout implements CenterPageView {
         String v = CapsModels.toolPerm(tool, permState);
         String kind = "allow".equals(v) ? "ok" : ("deny".equals(v) ? "err" : ("rule".equals(v) ? "acc" : "neutral"));
         String label = NativeTheme.t("allow".equals(v) ? "允许" : ("deny".equals(v) ? "拒绝" : ("rule".equals(v) ? "按规则" : "询问")));
+        if(!"deny".equals(v)){
+            if("Bash".equals(tool)||"Edit".equals(tool))label=NativeTheme.t("会话授权");
+            else if("android_exec".equals(tool))label=NativeTheme.t("独立授权");
+            else if("pocket_ask".equals(tool))label=NativeTheme.t("交互");
+            else if(tool.startsWith("pocket_"))label=NativeTheme.t("只读授权");
+        }
         return makeMonoRow(tool, new PageShellKit.StatusPill(getContext(), theme, kind, label, false));
     }
 

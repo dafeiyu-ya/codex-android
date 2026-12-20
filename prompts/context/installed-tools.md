@@ -16,4 +16,4 @@ variables:
 references:
 - android/java/ai/codexia/Session.java
 ---
-At turn start the Android tool directory contained these common names: {{installed_tools}}.
+Detected tool names (partial, not proof of execution): {{installed_tools}}.

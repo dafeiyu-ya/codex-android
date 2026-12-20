@@ -15,4 +15,4 @@ variables:
 references:
 - android/java/ai/codexia/Session.java
 ---
-Privileged command execution is authorized via {{device_source}}.
+Selected identity for android_exec only: {{device_source}}.

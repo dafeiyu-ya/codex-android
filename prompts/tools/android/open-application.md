@@ -16,4 +16,4 @@ references:
 - android/java/ai/codexia/DeviceTools.java
 tool_name: open
 ---
-Open an Android UI, never auto-send. kind: url, map, dial, email, sms, calendar_event, share_text, app. Supply JSON string in parameters, e.g. {"url":"https://example.org"}. Other fields: query, number, to, body, subject, title, description, location, start, end, all_day, text, package.
+Open UI only; never auto-send. Pass parameters as a JSON string. Fields by kind: url(url), map(query), dial(number), email(to,subject,body), sms(number,body), calendar_event(title,description,location,start,end,all_day), share_text(text), app(package).

@@ -37,7 +37,9 @@ final class ProjectReview {
             try{done.accept(job.call());}catch(Exception e){done.accept(null);}
         }
     }
-    record Read(String output,String original){}
+    record Read(String output,String original,boolean rangeExceeded){
+        Read(String output,String original){this(output,original,false);}
+    }
     private record Call(Object id,String name,String path,JSONObject args){}
     private static final class Seen {
         final String original;
@@ -135,6 +137,7 @@ final class ProjectReview {
                     if(!alive(c))return;
                     if(epoch!=accessEpoch||batch&&!sameDirectory(identity)){grant.clear();finish(c,false,"Directory or consent changed");return;}
                     if(result==null){finish(c,false,Prompts.feedbackFilesystemReadFailed());return;}
+                    if(result.rangeExceeded()){finish(c,false,Prompts.feedbackFilesystemNarrowRange());return;}
                     if(result.original!=null){
                         Seen seen=read.get(c.path);
                         if(seen==null||!seen.original.equals(result.original)){
@@ -180,9 +183,14 @@ final class ProjectReview {
         if(TREE.equals(c.name)||SEARCH.equals(c.name))return new Read(ProjectScan.scan(root,c.path,SEARCH.equals(c.name)?c.args.optString("query"):null),null);
         boolean range=RANGE.equals(c.name);
         String s=draft!=null?draft.after:text(bytes(resolve(root,c.path,false),range?SOURCE_MAX:MAX));
-        if(!range&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX)throw new IOException(Prompts.feedbackFilesystemReadInParts());
-        String body=range?ProjectScan.range(s,ProjectScan.number(c.args,"startLine"),ProjectScan.number(c.args,"endLine")):s;
-        return new Read(body,s);
+        if(!range&&s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX)return null;
+        try{
+            String body=range?ProjectScan.range(s,ProjectScan.number(c.args,"startLine"),ProjectScan.number(c.args,"endLine")):s;
+            return new Read(body,s);
+        }catch(ProjectScan.RangeTooLarge oversized){
+            // Preserve this specific, non-sensitive failure through the async reader. Never echo raw IO errors.
+            return new Read(null,null,true);
+        }
     }
     private void stage(Call c)throws IOException{
         if(blocked)throw new IOException(Prompts.feedbackFilesystemDeclinedBatch());

@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/Session.java
 ---
-Produce a concrete step-by-step plan for this request. Use only authorized read-only project tools. No shell, editing, submissions or implementation in this turn.
+Provide a concrete plan only. Use authorized read-only project tools if available. No shell, edits, submissions or implementation this turn.

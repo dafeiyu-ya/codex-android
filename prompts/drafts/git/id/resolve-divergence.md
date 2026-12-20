@@ -1,7 +1,7 @@
 ---
 id: drafts.git.id.resolve-divergence
 name: 处理 Git 分叉 · id
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -17,4 +17,4 @@ references:
 locale: id
 translation_of: drafts.git.resolve-divergence
 ---
-Cabang saat ini di {{target}} sudah bercabang dari remote. Tolong jalankan git fetch dulu, beri tahu commit apa saja di masing-masing sisi, lalu gabungkan commit dari remote (gunakan rebase jika bisa; jika ada konflik, berhenti dan tanya saya dulu), dan terakhir beri tahu hasilnya. Jangan push.
+Cabang aktif di {{target}} telah menyimpang dari cabang remote. Jalankan git fetch dan tampilkan commit unik di tiap sisi. Integrasikan perubahan sesuai kebijakan proyek. Jika kebijakan tidak jelas atau terjadi konflik, berhenti dan minta konfirmasi. Laporkan hasil tanpa melakukan push.

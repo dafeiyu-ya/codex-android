@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/ProjectReview.java
 ---
-Read failed. Check path and UTF-8 size; try pocket_read_lines for files larger than 64 KiB.
+Read failed. Check the project path, UTF-8 encoding and file size. For files over 64 KiB and up to 1 MiB, use pocket_read_lines.

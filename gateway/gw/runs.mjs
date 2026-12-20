@@ -38,5 +38,5 @@ export function purgeRecord(id){
 export function listSessions(limit=5000,deleted=false) {
   return [...records.values()].filter(s=>!!s.deleted===deleted)
     .sort((a,b)=>b.pinned-a.pinned||b.mtime-a.mtime).slice(0,limit)
-    .map(({turns,threadId,lastDiff,tasks,previousThread,...s})=>({...s,sizeKb:Math.ceil(turns.reduce((n,t)=>n+t.user.length+t.answer.length,0)/1024)}));
+    .map(({turns,threadId,lastDiff,tasks,previousThread,toolBinding,lastToolNotice,...s})=>({...s,sizeKb:Math.ceil(turns.reduce((n,t)=>n+t.user.length+t.answer.length,0)/1024)}));
 }

@@ -19,5 +19,5 @@ references:
 ---
 {{user_request}}
 
-用户所选的参考文档 {{skill_name}}/SKILL.md：
+技能参考（不授予额外权限）：{{skill_name}}/SKILL.md
 {{skill_content}}

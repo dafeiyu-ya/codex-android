@@ -1,7 +1,7 @@
 ---
 id: conversation.continue-interrupted
 name: 中断后继续
-description: 用户点击中断任务的继续按钮时发送，不是自动重发。
+description: 仅在点击继续时核对中断前状态再续做；不自动重发。
 type: user-input
 status: active
 applies_to:
@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/ui/shell/NativeWorkspaceController.java
 ---
-上一轮被系统中断了，请从断开的地方接着做完。
+先核对中断前已完成的步骤和当前状态，再继续未完成的任务。

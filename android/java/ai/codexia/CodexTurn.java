@@ -24,6 +24,23 @@ final class CodexTurn {
     boolean projectScope;
     final boolean knownExec;
     boolean renewThread,registeredExec;
+    private org.json.JSONArray expectedTools=new org.json.JSONArray();
+    boolean resumed;
+    void bindToolSchema(JSONObject params, boolean resume, org.json.JSONArray tools)throws org.json.JSONException{
+        resumed=resume;
+        expectedTools=new org.json.JSONArray();
+        for(int i=0;i<tools.length();i++)expectedTools.put(tools.getJSONObject(i).getString("name"));
+        params.remove("dynamicTools"); // discard the temporary diagnostic tool, including on resume
+        if(resume){
+            params.remove("ephemeral");params.put("threadId",thread).put("excludeTurns",true);
+            registeredExec=knownExec;
+        }else{
+            params.put("ephemeral",false);
+            if(tools.length()!=0)params.put("dynamicTools",tools);
+            registeredExec=false;
+            for(int i=0;i<expectedTools.length();i++)if(AndroidCommand.NAME.equals(expectedTools.getString(i)))registeredExec=true;
+        }
+    }
     boolean hasAttachments(){return attachments!=null&&attachments.length()>0;}
     boolean insane(){return !scheduled&&mode.equals("insane");}
     boolean fullAccess(){return !scheduled&&(mode.equals("fullAccess")||insane());}
@@ -54,7 +71,11 @@ final class CodexTurn {
         try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    void bound(String actual, String current) { out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,"deviceSource",deviceSource,"replaces",renewThread?thread:"","registeredExec",registeredExec||!renewThread&&knownExec)); }
+    void bound(String actual, String current) {
+        out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,
+            "deviceSource",deviceSource,"replaces",renewThread?thread:"","registeredExec",registeredExec,
+            "expectedTools",expectedTools,"toolNames",resumed?JSONObject.NULL:expectedTools));
+    }
     void disconnected(){
         if(ended)return;ended=true;
         out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
@@ -247,8 +268,8 @@ final class CodexTurn {
     /** Only files explicitly picked in the composer. Never interpret @paths in free-form prompts. */
     void prepareAttachments(java.nio.file.Path root) throws Exception {
         if(attachments==null || attachments.length()==0)return;
-        if(scheduled || attachments.length()>8)throw new java.io.IOException("invalid attachment count");
-        long bytes=0;int pagesLeft=8,imagesBudget=3*1024*1024,charsLeft=512*1024;
+        if(scheduled || attachments.length()>AttachmentLimits.COUNT)throw new java.io.IOException("invalid attachment count");
+        long bytes=0;int pagesLeft=8,imagesBudget=3*1024*1024,charsLeft=AttachmentLimits.CHARS;
         for(int i=0;i<attachments.length();i++){
             if(Thread.currentThread().isInterrupted())throw new java.io.IOException("已取消");
             java.nio.file.Path path=java.nio.file.Paths.get(attachments.getString(i));
@@ -256,21 +277,23 @@ final class CodexTurn {
             String rel=root.relativize(path).toString();
             java.nio.file.Path f=WorkspaceFiles.resolve(root,rel,false);
             if(!f.equals(path)||!java.nio.file.Files.isRegularFile(f,WorkspaceFiles.NO))throw new java.io.IOException("invalid attachment");
-            long length=java.nio.file.Files.size(f);bytes+=length;
-            if(length>8*1024*1024 || bytes>12*1024*1024)throw new java.io.IOException("too large");
-            if(f.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*[.](png|jpe?g|webp|gif)")) {
+            long length=java.nio.file.Files.size(f);
+            String issue=AttachmentLimits.problem(f.toString(),length,bytes);
+            if(!issue.isEmpty())throw new java.io.IOException(issue);
+            bytes+=length;
+            if(AttachmentLimits.image(f.toString())) {
                 WorkspaceFiles.platform.regular(f);
                 if(!f.toRealPath().equals(f))
                     throw new java.io.IOException("invalid image");
                 prepared.put(obj("type","localImage","path",f.toString()));
             } else {
-                if(f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf")){
+                if(AttachmentLimits.pdf(f.toString())){
                     java.util.List<String> pages=WorkspaceFiles.platform.pdfImages(f,pagesLeft,imagesBudget);
                     prepared.put(obj("type","text","text",Prompts.attachmentsPdfDocument(rel,String.valueOf(pages.size()))));
                     for(String url:pages){prepared.put(obj("type","image","url",url));imagesBudget-=url.length();pagesLeft--;}
                     continue;
                 }
-                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f,256*1024));
+                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f,AttachmentLimits.TEXT));
                 if((charsLeft-=text.length())<0)throw new java.io.IOException("附件正文过长");
                 prepared.put(obj("type","text","text",Prompts.attachmentsTextFile(rel,text)));
             }

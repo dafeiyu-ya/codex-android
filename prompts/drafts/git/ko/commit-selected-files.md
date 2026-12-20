@@ -18,4 +18,4 @@ references:
 locale: ko
 translation_of: drafts.git.commit-selected-files
 ---
-{{repo_path}}에 있는 이 파일들의 변경을 보고 간결한 커밋 메시지를 써서 이것들만 커밋해 주세요: {{selected_files}}
+{{repo_path}}의 변경 사항을 검토하고 간결한 커밋 메시지를 작성한 뒤 다음 파일만 커밋한다: {{selected_files}}

@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/Session.java
 ---
-No privileged command authorization. Do not use android_exec or request elevated OS privileges.
+No elevated access. Do not call android_exec or request OS elevation.

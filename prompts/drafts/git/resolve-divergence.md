@@ -1,7 +1,7 @@
 ---
 id: drafts.git.resolve-divergence
 name: 处理 Git 分叉 · zh
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -16,4 +16,4 @@ references:
 - android/java/ai/codexia/ui/files/WorkspaceGitDiffView.java
 locale: zh
 ---
-{{target}} 的当前分支和远端分叉了。请先 git fetch，说明两边各有哪些提交，然后把远端的提交合并进来（能变基就变基，有冲突先停下来问我），最后告诉我结果，不要推送。
+{{target}} 的当前分支与远端已分叉。先执行 git fetch 并列出双方独有提交。按项目策略整合远端改动；策略不明或出现冲突时停止并请求确认。报告结果，不推送。

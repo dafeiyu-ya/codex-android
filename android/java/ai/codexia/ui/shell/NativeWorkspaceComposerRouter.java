@@ -146,6 +146,11 @@ final class NativeWorkspaceComposerRouter {
             return;
         }
         if (host.isDestroyed() || io.isShutdown()) { notifyFailed.run(); return; }
+        String issue=ComposerTextUtil.attachmentProblem(atts);
+        if(!issue.isEmpty()){
+            notifyFailed.run();composer.restoreFailedSend(host.currentSessionId(),typed,atts,false);
+            host.toast(NativeTheme.t(issue));return;
+        }
         drawerCtrl.markUserActed();
         final String ownerToken = composer.captureOwnerTokenFor(host.currentSessionId());
         final String fullMsg = ComposerTextUtil.composeSendText(typed, atts);

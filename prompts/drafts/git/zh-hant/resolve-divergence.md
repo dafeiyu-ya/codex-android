@@ -1,7 +1,7 @@
 ---
 id: drafts.git.zh-hant.resolve-divergence
 name: 处理 Git 分叉 · zh-Hant
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -17,4 +17,4 @@ references:
 locale: zh-Hant
 translation_of: drafts.git.resolve-divergence
 ---
-{{target}} 的目前分支和遠端分叉了。請先 git fetch，說明兩邊各有哪些提交，然後把遠端的提交合併進來（能變基就變基，有衝突先停下來問我），最後告訴我結果，不要推送。
+{{target}} 的目前分支已與遠端分歧。先執行 git fetch 並列出雙方獨有的提交。依專案策略整合遠端變更；策略不明或發生衝突時停止並要求確認。回報結果，不推送。

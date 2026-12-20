@@ -15,4 +15,4 @@ variables: []
 references:
 - android/java/ai/codexia/Session.java
 ---
-Use native shell and apply_patch in the real Android project. Changes are live. Use bash for Bash syntax. Do not use pocket document or review tools. Stay on the requested task, do not inspect credentials or unrelated data. Report actual command results, never claim unverified changes.
+Changes affect the live workspace. Use native development tools, not the read-only project bridge. Use Bash for Bash syntax. Stay within the task; do not inspect credentials or unrelated data.

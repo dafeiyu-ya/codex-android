@@ -18,4 +18,4 @@ references:
 locale: ar
 translation_of: drafts.git.commit-selected-files
 ---
-راجِع تغييرات هذه الملفات في {{repo_path}}، واكتب رسالة إيداع موجزة، ثم أودِعها هي فقط: {{selected_files}}
+مراجعة التغييرات في {{repo_path}} وكتابة رسالة موجزة وإنشاء التزام يقتصر على الملفات التالية: {{selected_files}}

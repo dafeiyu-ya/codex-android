@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/AndroidCommand.java
 ---
-请直接指定 /system/bin 下的单个系统工具，不使用解释器或二次提权
+仅接受 /system/bin 下的单个系统工具，不支持解释器或二次提权。

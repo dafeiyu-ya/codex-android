@@ -16,4 +16,4 @@ references:
 - android/java/ai/codexia/DeviceTools.java
 tool_name: notify
 ---
-Post a local Android notification with confirmation.
+Post a local notification after confirmation. Supply title and text; at least one must be non-empty.

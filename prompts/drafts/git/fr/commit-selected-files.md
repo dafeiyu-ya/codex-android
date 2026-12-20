@@ -18,4 +18,4 @@ references:
 locale: fr
 translation_of: drafts.git.commit-selected-files
 ---
-Regarde les modifications de ces fichiers dans {{repo_path}}, écris un message de commit concis, puis valide uniquement ceux-ci : {{selected_files}}
+Examiner les modifications dans {{repo_path}}, rédiger un message concis et créer un commit limité à ces fichiers : {{selected_files}}

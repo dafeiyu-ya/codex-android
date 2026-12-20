@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/ProjectReview.java
 ---
-需要单行搜索内容
+查询须为非空单行文本，最多 160 个 UTF-16 单元。

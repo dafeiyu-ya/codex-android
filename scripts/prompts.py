@@ -47,6 +47,7 @@ INJECTION = {
     'tool-description': ('thread/start','dynamicTools[].description','replace'),
     'tool-feedback': ('item/tool/call','result.contentItems[].text','replace'),
     'user-input': ('turn/start','input[].text','render'),
+    'history-reference': ('draft-recovery','attachment-label','render'),
     'user-draft': ('composer','draft','render'),
     'gateway-template': ('before-enqueue','message','render'),
     'test-guide': ('test','developerInstructions','replace'),
@@ -181,7 +182,12 @@ def load(directory=SOURCE):
         for path in (ROOT/folder).rglob(pattern):
             source=path.read_text(encoding='utf-8');ref=path.relative_to(ROOT).as_posix()
             if ref=='gateway/gw/prompts.generated.mjs':continue
-            for name in re.findall(r'\b((?:TestPrompts|Prompts|prompts)\.[a-zA-Z0-9]+)\s*\(',source):actual.add((name,ref))
+            for name in re.findall(r'\b((?:TestPrompts|Prompts|prompts)\.[a-zA-Z0-9]+)\s*\(',source):
+                # Assertions may call live templates. They cannot make an orphaned production template valid.
+                if folder=='tests' and name.startswith('Prompts.'):
+                    require(name in calls, f'{ref}: 测试引用了未定义模板 {name}')
+                    continue
+                actual.add((name,ref))
             if folder=='android/java':
                 require(not re.search(r'"(?:developerInstructions|baseInstructions)"\s*,\s*"',source), '不要在 Java 直接写入指令：'+ref)
                 require(not re.search(r'\bspec\(\w+,\s*"',source), '不要在工具注册中直接写入工具描述：'+ref)

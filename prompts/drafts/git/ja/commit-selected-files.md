@@ -18,4 +18,4 @@ references:
 locale: ja
 translation_of: drafts.git.commit-selected-files
 ---
-{{repo_path}} のこれらのファイルの変更を見て、簡潔なコミットメッセージを書き、これらだけをコミットしてください：{{selected_files}}
+対象は {{repo_path}}。変更を確認し、簡潔なコミットメッセージを作成して、次のファイルのみをコミットする：{{selected_files}}

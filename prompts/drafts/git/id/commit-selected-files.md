@@ -18,4 +18,4 @@ references:
 locale: id
 translation_of: drafts.git.commit-selected-files
 ---
-Silakan lihat perubahan pada file berikut di {{repo_path}}, tulis pesan commit singkat, lalu commit hanya file tersebut: {{selected_files}}
+Periksa perubahan di {{repo_path}}, tulis pesan commit singkat, dan commit hanya berkas berikut: {{selected_files}}

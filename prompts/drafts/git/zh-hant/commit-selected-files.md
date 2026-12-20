@@ -18,4 +18,4 @@ references:
 locale: zh-Hant
 translation_of: drafts.git.commit-selected-files
 ---
-請看一下 {{repo_path}} 裡這些檔案的改動，寫一句簡潔的提交說明，然後只提交它們：{{selected_files}}
+檢查 {{repo_path}} 中所列檔案的變更，撰寫簡潔的提交說明，僅提交以下檔案：{{selected_files}}

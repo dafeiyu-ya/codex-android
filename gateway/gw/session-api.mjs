@@ -1,3 +1,4 @@
+import {toolsForMode,describeBinding} from './thread-tools.mjs';
 import {hostRequest} from './native-actions.mjs';
 import {pathBlocked} from './files.mjs';
 import {changeMode,currentMode,revoke} from './document-modes.mjs';
@@ -68,20 +69,22 @@ export async function routeSessionApi(req,res,u,p){
     const actual=active?(labels[active.execution]||'等待授权或准备中'):(labels[s?.lastExecution]||'暂无记录');
     const source=active?active.deviceSource:s?.lastDeviceSource;
     const dev=await hostRequest('priv_status');
-    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n特权命令通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 选择执行身份或管理项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式下，特权命令以选定的 Shizuku 或 Root 身份执行。基础查询无需重复确认，其他系统命令需逐条允许。普通开发命令仍使用应用身份。`;
+    const text=`权限偏好：${labels[selected]}${settings.safeMode?'（安全模式，仅分析）':''}\n${active?'当前任务':'上次线程'}：${actual}${source?' · '+source:''}\n动态工具：${describeBinding(s,identity.documents)}\n特权命令通道：${dev.message||'不可用'}\n\n/full 完全访问 · /insane 疯狂模式\n/plan 任务 · /review 任务：仅本轮分析\n/device 选择执行身份或管理项目信任\n\n两种执行模式均可直接读写、执行和联网，不限项目目录。疯狂模式下，特权命令以选定的 Shizuku 或 Root 身份执行。基础查询无需重复确认，其他系统命令需逐条允许。普通开发命令仍使用应用身份。`;
     return ok({ok:true,text});
   }
   if(get && p==='/api/capabilities'){
-    const mode=currentMode(getSession(u.searchParams.get('sessionId')||u.searchParams.get('id')),u.searchParams.get('projectId'));
-    const tools=settings.safeMode?['pocket_list','pocket_tree','pocket_search','pocket_read','pocket_read_lines']:['Edit','Bash',...(mode==='insane'?['android_exec']:[])];
-    if(!settings.safeMode){
-      const device=await hostRequest('dev_status');
-      if(device.on&&Array.isArray(device.tools))for(const t of device.tools)if(t.enabled)tools.push(t.name);
-    }
+    const sid=u.searchParams.get('sessionId')||u.searchParams.get('id')||'';
+    const session=getSession(sid), running=[...RUNS.values()].find(r=>r.sessionId===sid);
+    const mode=running?.permMode||(settings.safeMode?'plan':currentMode(session,u.searchParams.get('projectId')));
+    const scope=identity.scope;
+    const device=identity.documents&&['fullAccess','insane'].includes(mode)?await hostRequest('dev_status'):null;
+    if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化，请刷新'});
+    const tools=toolsForMode(session,mode,identity.documents,device);
     const deny=[];
     const skills=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off').map(x=>x.dir);
     const custom=settings.safeMode?[]:Object.entries(cmdDescs()).map(([name,c])=>({name,description:c.desc,hint:c.hint}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model,loggedIn:identity.loggedIn,tools,skills,rules:{allow:[],ask:tools,deny},
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:'codex',model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,
+      rules:{allow:[],ask:tools,deny},
        slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name})),...custom]});
   }
   if(p==='/api/perm/mode'&&req.method==='POST'){

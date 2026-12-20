@@ -14,4 +14,4 @@ variables: []
 references:
 - android/java/ai/codexia/ProjectReview.java
 ---
-Planning only. No file changes or proposals allowed.
+Read-only turn. No file changes or proposals.

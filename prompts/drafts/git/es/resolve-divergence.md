@@ -1,7 +1,7 @@
 ---
 id: drafts.git.es.resolve-divergence
 name: 处理 Git 分叉 · es
-description: 拉取遇到分叉时，用户选择继续后填入输入框，要求先检查分叉、处理冲突且不推送。
+description: Git 拉取分叉后的可编辑草稿。遵循项目策略；遇到冲突或策略不明时停止确认，不自动推送。
 type: user-draft
 status: active
 applies_to:
@@ -17,4 +17,4 @@ references:
 locale: es
 translation_of: drafts.git.resolve-divergence
 ---
-La rama actual de {{target}} se ha separado del remoto. Primero ejecuta git fetch, explica qué commits tiene cada lado, luego integra los commits del remoto (rebase si se puede; si hay conflictos, para y pregúntame) y al final dime el resultado. No subas nada.
+La rama actual de {{target}} ha divergido. Ejecutar git fetch y listar los commits exclusivos de cada lado. Integrar los cambios remotos según la política del proyecto. Ante dudas o conflictos, detenerse y solicitar confirmación. Informar del resultado sin hacer push.

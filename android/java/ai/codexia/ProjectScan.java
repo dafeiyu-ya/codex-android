@@ -77,6 +77,7 @@ final class ProjectScan extends SimpleFileVisitor<Path> {
         if(!(o instanceof Number v)||v.doubleValue()!=v.intValue()||v.intValue()<1||v.intValue()>SOURCE_MAX)throw new IOException("行号无效");
         return v.intValue();
     }
+    static final class RangeTooLarge extends IOException {}
     static String range(String s,int first,int last)throws IOException{
         if(last<first||last-first>=400)throw new IOException("每次最多 400 行");
         int begin=0;
@@ -87,10 +88,10 @@ final class ProjectScan extends SimpleFileVisitor<Path> {
         int i=begin;
         for(int n=first;n<=last&&i<s.length();n++){
             int pos=s.indexOf('\n',i);i=pos<0?s.length():pos+1;
-            if(i-begin>MAX)throw new IOException(Prompts.feedbackFilesystemNarrowRange());
+            if(i-begin>MAX)throw new RangeTooLarge();
         }
         String result=s.substring(begin,i);
-        if(result.getBytes(StandardCharsets.UTF_8).length>MAX)throw new IOException(Prompts.feedbackFilesystemNarrowRange());
+        if(result.getBytes(StandardCharsets.UTF_8).length>MAX)throw new RangeTooLarge();
         return result;
     }
 }

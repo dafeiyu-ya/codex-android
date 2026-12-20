@@ -1,3 +1,5 @@
+import {bindTools} from './thread-tools.mjs';
+import {checkedAttachments} from './turn-input.mjs';
 import {ensureLoaderBin} from './terminal.mjs';
 import {toolInventory} from './tool-inventory.mjs';
 import {hostRequest} from './native-actions.mjs';
@@ -147,8 +149,9 @@ export function onHost(m){
   if(m.op==='thread') {
     const renew=s?.threadId&&s.threadId===m.replaces&&m.thread!==s.threadId&&r.permMode==='insane'&&m.registeredExec===true;
     if(!s || !m.thread || (!renew&&!s.devThread && s.threadId && s.threadId!==m.thread))return;
-    if(renew){s.previousThread=s.threadId;note(r,'已按你的选择换用新线程，保留本地旧记录。')}
-    s.registeredExec=m.registeredExec===true;
+    if(renew){s.previousThread=s.threadId;note(r,'已切换到新线程，原有本地记录已保留。')}
+    const toolNotice=bindTools(s,m,r.permMode);
+    if(toolNotice)note(r,toolNotice);
     if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
     r.deviceSource=String(m.deviceSource||'');s.lastDeviceSource=r.deviceSource;
     r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;s.model=m.model||s.model;
@@ -308,16 +311,9 @@ export async function routeQueue(req,res,u,p){
   const reviewOnly=/^\/review(?:\s|$)/.test(text);
   if(/^\/full\s/.test(text))return sendJson(res,409,{error:'单轮提权已取消。请在权限菜单选择完全访问，再发送任务。'});
   if((planOnly||reviewOnly)&&['inject','interrupt'].includes(b.mode))return sendJson(res,409,{error:'权限指令请作为新一轮发送'});
-  const attachments=[];
-  if(b.attachments!==undefined) {
-    if(!Array.isArray(b.attachments)||b.attachments.length>8)return sendJson(res,400,{error:'最多选择 8 个附件'});
-    for(const src of b.attachments){
-      if(typeof src!=='string'||src.length>1200)return sendJson(res,400,{error:'附件路径无效'});
-      const f=safeFilePath(src);
-      if(f.error||f.file!==src||f.size>8*1024*1024)return sendJson(res,400,{error:'附件必须是工作区内的普通文件，且不超过 8 MiB'});
-      attachments.push(f.file);
-    }
-  }
+  const intake=checkedAttachments(b.attachments,safeFilePath);
+  if(intake.error)return sendJson(res,400,{error:intake.error});
+  const attachments=intake.files;
   const project=b.projectId&&projectById(b.projectId);
   if(b.projectId&&!project)return sendJson(res,404,{error:'项目不存在'});
   const cwd=s?.cwd||project?.path||CFG.workspace;

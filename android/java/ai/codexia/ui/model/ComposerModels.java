@@ -7,7 +7,7 @@ import java.util.List;
  * 纯 JVM 原生输入框、草稿/lost 槽、附件与模型额度不可变模型（零 Android 依赖）。
  */
 public final class ComposerModels {
-    public static final long BIG_ATTACH_BYTES = 20L << 20;
+    public static final long BIG_ATTACH_BYTES = ai.codexia.AttachmentLimits.SINGLE;
     public static final long LOST_KEEP_MS = 7L * 24L * 3600L * 1000L;
 
     private ComposerModels() {}

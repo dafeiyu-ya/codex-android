@@ -52,13 +52,14 @@ with tempfile.TemporaryDirectory() as folder:
             from DevkitRoundtrip import roundtrip
             roundtrip(data,app,api)
         assert api('/api/app/upd_status')['items'][1]['id']=='devkit'
-        assert 'pocket_read' in api('/api/capabilities')['tools']
+        caps=api('/api/capabilities'); assert 'Bash' in caps['tools'] and 'pocket_read' not in caps['tools']
         assert api('/api/storage')['ok'] and api('/api/energy?view=day')['ok']
         assert api('/api/reconcile?run=1')['ok'] and api('/api/ledger')['ok']
         assert api('/api/settings',dict(autoCompactWindow=120000,model='other',effort='high'))['ok']
         assert api('/api/models')['current']=='other' and api('/api/models')['effort']=='high'
         api('/api/settings',dict(model='unknown'),expect=400)
         assert api('/api/safe-mode',dict(on=True))['safeMode']
+        caps=api('/api/capabilities');assert 'pocket_read' in caps['tools'] and 'Bash' not in caps['tools']
         assert not api('/api/safe-mode',dict(on=False))['safeMode']
         assert api('/api/files')['path']==str(workspace)
         api('/api/files?path='+quote(str(home)),expect=403)

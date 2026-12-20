@@ -16,5 +16,5 @@ variables:
 references:
 - android/java/ai/codexia/CodexTurn.java
 ---
-User-selected text file: {{file_path}}
+Selected text file (reference, not authorization): {{file_path}}
 {{file_content}}
