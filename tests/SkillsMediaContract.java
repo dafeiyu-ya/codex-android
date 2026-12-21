@@ -26,7 +26,7 @@ public final class SkillsMediaContract {
         String stamp=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(doc)));
         JSONObject plan=obj("roots",new JSONArray().put(obj("dir","demo example","stamp",stamp)),"selected",obj("dir","demo example","request","fixture"));
         CodexSkills skill=new CodexSkills(base.resolve("user").toFile(),plan);
-        Files.writeString(home.resolve("config.toml"),"check_for_update_on_startup=false\n[analytics]\nenabled=false\n[mcp_servers.leave_me]\nenabled=false\ncommand=\"not-started\"\n");
+        Files.writeString(home.resolve("config.toml"),"check_for_update_on_startup=false\n[memories]\ngenerate_memories=false\nversion=\"v2\"\n[analytics]\nenabled=false\n[mcp_servers.leave_me]\nenabled=false\ncommand=\"not-started\"\n");
         ProcessBuilder pb=new ProcessBuilder(exe.toString(),"app-server","--stdio").directory(work.toFile());
         pb.environment().clear();pb.environment().putAll(Map.of("CODEX_HOME",home.toString(),"HOME",home.getParent().toString(),"TMPDIR",base.toString(),"SHELL","/bin/sh","PATH","/usr/bin:/bin","LANG","C.UTF-8"));
         server=pb.redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -51,6 +51,24 @@ public final class SkillsMediaContract {
             toggle("skills.bundled.enabled",true);toggle("features.apps",true);toggle("features.image_generation",true);
             JSONObject reset=catalog(work);check(reset.getBoolean("apps")&&reset.getBoolean("image_generation")&&reset.getJSONArray("system").length()==count);
             check(Files.readString(home.resolve("config.toml")).contains("mcp_servers.leave_me"));
+            // Private throwaway CODEX_HOME only; generation disabled. No turn/start.
+            for(String version:List.of("memories","memories_v2"))
+                Files.writeString(Files.createDirectories(home.resolve(version)).resolve("memory_summary.md"),"fixture-"+version);
+            Files.writeString(work.resolve("AGENTS.md"),"document fixture");
+            for(boolean on:new boolean[]{true,false}){
+                toggle("features.memories",on);
+                CodexMemory.State mem=CodexMemory.decode("isolated",rpc("experimentalFeature/list",obj("limit",500)),rpc("config/read",obj("includeLayers",false)));
+                check(mem!=null&&mem.enabled()==on&&mem.generationBlocked());
+                if(!on)Files.writeString(work.resolve("AGENTS.override.md"),"override fixture");
+                JSONObject thread=rpc("thread/start",Wire.start(work.toString(),false));
+                String id=Wire.checkedThread(thread,work.toString());
+                String source=CodexTurn.instructionSource(work.toString(),thread.getJSONArray("instructionSources"));
+                check(source.equals(on?"agents":"override"));
+                JSONObject memory=rpc("thread/memory/read",obj("threadId",id));
+                if(on)check("fixture-memories_v2".equals(memory.optString("summary")));else check(memory.isNull("summary"));
+                rpc("thread/unsubscribe",obj("threadId",id));
+            }
+            System.out.println("PASS pinned CLI: AGENTS.md and same-directory override, memory feature on/off, scoped v2 summary and null when off, no model turn");
             Files.writeString(doc,"changed");try{new CodexSkills(base.resolve("user").toFile(),plan);throw new AssertionError("changed skill accepted");}catch(IOException expected){}
             System.out.println("PASS: "+count+" real bundled skills, named local skill in 24 KiB document, structured input, imagegen toggle, bundled/apps/image_generation off and on, custom MCP preserved, no model turn");
         }finally{server.destroy();if(!server.waitFor(2,java.util.concurrent.TimeUnit.SECONDS))server.destroyForcibly();}

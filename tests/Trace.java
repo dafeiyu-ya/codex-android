@@ -84,6 +84,19 @@ public final class Trace {
                 if(i==2&&original.equals(bound))throw new AssertionError("cross-session reuse");
                 if(i==3&&!original.equals(bound))throw new AssertionError("resume failed");
             }
+            var mem=new java.util.concurrent.CompletableFuture<CodexMemory.State>();
+            s.memory(complete.scope,moved.getPath(),false,mem::complete);
+            var off=mem.get(3,TimeUnit.SECONDS);if(off==null||off.enabled())throw new AssertionError("unexpected memory state");
+            var switched=new java.util.concurrent.CompletableFuture<String>();s.switchMemory(off,switched::complete);
+            if(!switched.get(3,TimeUnit.SECONDS).isEmpty())throw new AssertionError("toggle");
+            var summary=new java.util.concurrent.CompletableFuture<CodexMemory.State>();s.memory(complete.scope,moved.getPath(),true,summary::complete);
+            var status=summary.get(3,TimeUnit.SECONDS);
+            if(!status.enabled()||!"private-summary-fixture".equals(status.summary())||wire.toString().contains("private-summary-fixture")||status.toString().contains("private-summary-fixture"))throw new AssertionError("memory disclosure");
+            var otherScope=new java.util.concurrent.CompletableFuture<CodexMemory.State>();s.memory("other",moved.getPath(),true,otherScope::complete);
+            if(otherScope.get(3,TimeUnit.SECONDS)!=null)throw new AssertionError("memory scope");
+            var previous=new java.util.concurrent.CompletableFuture<CodexMemory.State>();s.memory(complete.scope,new File(dir,"unopened").getPath(),true,previous::complete);
+            if(previous.get(3,TimeUnit.SECONDS).summary()!=null)throw new AssertionError("unopened directory");
+            System.out.println("PASS memory toggle confirmation, scoped thread read, private summary excluded from gateway");
             System.out.println("PASS stale warm resume, same-thread settings update, directory readback and turn binding");
             System.out.println("PASS protocol image event, deferred original read, deduplication, no stale image or raw payload on gateway");
             java.util.concurrent.LinkedBlockingQueue<WorkspaceFiles.Change> previews=new java.util.concurrent.LinkedBlockingQueue<>();

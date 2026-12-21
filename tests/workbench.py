@@ -73,6 +73,13 @@ with tempfile.TemporaryDirectory() as folder:
         api('/api/files?path='+quote(str(home)),expect=403)
         project=api('/api/projects',dict(name='本机项目',mode='new',instr='readme'))['project']
         assert Path(project['path'],'AGENTS.md').read_text().strip()=='readme'
+        instr='/api/projects/'+project['id']+'/instr';doc=api(instr)
+        assert doc['exists'] and doc['text']=='readme\n' and len(doc['revision'])==64
+        updated=api(instr,dict(revision=doc['revision'],text='changed'),'PUT')
+        api(instr,dict(revision=doc['revision'],text='stale'),'PUT',409)
+        assert updated['text']==api(instr)['text']=='changed\n'
+        assert api('/api/projects/'+project['id']+'/memory')['files']==[]
+        print('PASS signed project instructions and stale revision rejection')
         target=Path(project['path'],'test.txt');url=quote(str(target),safe='');f=api('/api/file/new?path='+url,{})
         assert api('/api/file/save?path='+url+'&mtime='+str(f['mtime']),b'new text')['ok'];assert target.read_text()=='new text'
         api('/api/file/save?path='+url+'&mtime=1',b'outdated',expect=409)
@@ -109,7 +116,9 @@ with tempfile.TemporaryDirectory() as folder:
         body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1',attachments=[str(target)])
         rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'] and cmd['attachments']==[str(target)];sid=cmd['sid']
         assert cmd['model']=='other' and cmd['effort']=='high' and cmd['autoCompactWindow']==120000
-        assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model=cmd['model']))
+        import base64
+        assert cmd['message']=='hello' and cmd['attachmentHashes']==[base64.b64encode(hashlib.sha256(target.read_bytes()).digest()).decode()]
+        assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model=cmd['model'],instructions='agents'))
         write(dict(op='delta',id=rid,text='## Title\n\n中文 **test**\n\n```js\nconst x=1;\n```'))
         counts=dict(inputTokens=10,outputTokens=6,cachedInputTokens=3,totalTokens=16)
         for repeat in range(2):write(dict(op='tokens',id=rid,total=counts,last=counts,window=100000))
@@ -121,6 +130,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert 'patch_blocks' in [e['type'] for e in evs] and 'session_created' in [e['type'] for e in evs]
         stream.close();client.close();time.sleep(.05)
         page=api('/api/native/session/'+sid);assert not page['liveRunId'];assert '中文' in str(page['blocks']);assert 'code' in str(page['blocks']);assert 'Codex' in str(page['blocks'])
+        assert api(instr)['source']=='agents'
+        assert any(x.get('role')=='user' and x.get('text')=='📎 '+str(target) for x in page['blocks'])
+        assert 'new text' not in str(page['blocks']) and cmd['attachmentHashes'][0] not in str(page)
+        print('PASS signed separate file input, scoped source evidence and history without raw contents')
         assert api('/api/sessions')['sessions'][0]['id']==sid
         stats=next(iter(api('/api/usage')['quarters'].values()))
         assert stats['i']==10 and stats['o']==6 and stats['c']==3 and stats['m']==1

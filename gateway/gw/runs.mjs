@@ -60,7 +60,10 @@ function snippet(text,at,length){
   return (start?'…':'')+text.slice(start,end)+(end<text.length?'…':'');
 }
 function* visibleMessages(t){
-  if(!t.hideUser)yield t.user;
+  if(!t.hideUser){
+    yield t.user;
+    if(Array.isArray(t.attachments))for(const file of t.attachments)if(typeof file?.path==='string')yield path.basename(file.path);
+  }
   if(t.hideAnswer)return;
   let pos=0;
   for(const item of Array.isArray(t.timeline)?t.timeline:[]){

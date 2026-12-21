@@ -23,13 +23,13 @@ final class DocumentChecks {
     public static void main(String[] args)throws Exception{
         Path parent=Files.createTempDirectory(Path.of(args[0]),"doc"),root=Files.createDirectory(parent.resolve("proj"));
         Path source=root.resolve("a.py");String before="def add(a,b):\n    return a-b\n";Files.writeString(source,before);
-        CodexTurn attachment=new CodexTurn(obj("message","see @a.py","attachments",new org.json.JSONArray().put(source.toString())),v->{});
-        attachment.prepareAttachments(root);
+        CodexTurn attachment=new CodexTurn(obj("message","see @a.py","attachments",new org.json.JSONArray().put(source.toString()),"attachmentHashes",new org.json.JSONArray().put(TurnMedia.fingerprint(Files.readAllBytes(source)))),v->{});
+        attachment.prepareAttachments(root,parent.toFile());
         check(attachment.prompt("tid").getJSONArray("input").getJSONObject(1).getString("text").contains(before),"explicit file attachment");
-        CodexTurn typed=new CodexTurn(obj("message","see @a.py"),v->{});typed.prepareAttachments(root);
+        CodexTurn typed=new CodexTurn(obj("message","see @a.py"),v->{});typed.prepareAttachments(root,parent.toFile());
         check(typed.prompt("tid").getJSONArray("input").length()==1,"no reads from typed paths");
-        CodexTurn outside=new CodexTurn(obj("attachments",new org.json.JSONArray().put(parent.resolve("other").toString())),v->{});
-        try{outside.prepareAttachments(root);throw new AssertionError("outside attachment");}catch(IOException expected){}
+        CodexTurn outside=new CodexTurn(obj("attachments",new org.json.JSONArray().put(parent.resolve("other").toString()),"attachmentHashes",new org.json.JSONArray().put("none")),v->{});
+        try{outside.prepareAttachments(root,parent.toFile());throw new AssertionError("outside attachment");}catch(IOException expected){}
         for(String path:new String[]{"../a",".git/config",".codex/auth.json","sub/../../x","/system/bin/sh","auth.json",".env","x.pem","secret\\key"}){
             try{WorkspaceFiles.resolve(root,path,false);throw new AssertionError("unsafe file");}catch(IOException good){}
         }

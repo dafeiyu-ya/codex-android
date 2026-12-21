@@ -46,6 +46,7 @@ public final class NativeHostBridge {
 
     // ── 编译期配置（AppConfig） ──
 
+    public static String attachmentScope(){return WorkspaceGateway.mediaScope();}
     public static void undoCodex(Activity activity,String session) {
         if(activity instanceof MainActivity a) WorkspaceGateway.undo(a,session);
     }

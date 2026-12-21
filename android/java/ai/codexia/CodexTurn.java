@@ -45,14 +45,15 @@ final class CodexTurn {
     boolean insane(){return !scheduled&&mode.equals("insane");}
     boolean fullAccess(){return !scheduled&&(mode.equals("fullAccess")||insane());}
     final int autoCompactWindow;
-    private final org.json.JSONArray attachments;
+    private final org.json.JSONArray attachments,attachmentHashes;
+    private final TurnMedia media=new TurnMedia();
     private final org.json.JSONArray prepared=new org.json.JSONArray();
-    boolean cancelled;
+    boolean cancelled,attachmentRejected;
     CodexTurn(JSONObject m, Consumer<JSONObject> sink) {
         autoCompactWindow=m.optInt("autoCompactWindow",0);
         planOnly=m.optBoolean("planOnly")&&"plan".equals(m.optString("mode"));
         knownExec=m.optBoolean("knownExec");
-        scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");
+        scheduled=m.optBoolean("scheduled");attachments=m.optJSONArray("attachments");attachmentHashes=m.optJSONArray("attachmentHashes");
         mode=scheduled?"dontAsk":switch(m.optString("mode")){
             case "fullAccess","insane","plan","review","dontAsk" -> m.optString("mode");
             default -> "dontAsk";
@@ -73,19 +74,30 @@ final class CodexTurn {
         try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    void bound(String actual, String current) {
+    static String instructionSource(String cwd,org.json.JSONArray sources){
+        if(sources==null)return "";
+        boolean agents=false;
+        for(int i=0;i<sources.length();i++){
+            String name=sources.optString(i);
+            if(name.equals(cwd+"/AGENTS.override.md"))return "override";
+            if(name.equals(cwd+"/AGENTS.md"))agents=true;
+        }
+        return agents?"agents":"unlisted";
+    }
+    void bound(String actual, String current) {bound(actual,current,null);}
+    void bound(String actual,String current,org.json.JSONArray sources) {
         out.accept(obj("op","thread","id",id,"thread",actual,"model",current,"execution",planOnly?"planOnce":mode,
             "deviceSource",deviceSource,"replaces",renewThread?thread:"","registeredExec",registeredExec,
-            "expectedTools",expectedTools,"toolNames",resumed?JSONObject.NULL:expectedTools));
+            "instructions",instructionSource(cwd,sources),"expectedTools",expectedTools,"toolNames",resumed?JSONObject.NULL:expectedTools));
     }
     void disconnected(){
-        if(ended)return;ended=true;
+        if(ended)return;ended=true;media.close();
         out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
     }
     void complete(String error,String note,boolean aborted) {
         if(ended)return;
-        ended=true;
-        out.accept(obj("op","end","id",id,"error",error,"note",note,"aborted",aborted));
+        ended=true;media.close();
+        out.accept(obj("op","end","id",id,"error",error,"note",note,"aborted",aborted,"attachmentRejected",attachmentRejected));
     }
     private void delta(String text) { if(!text.isEmpty())out.accept(obj("op","delta","id",id,"text",text)); }
     void activity(String stage){if(!ended)out.accept(obj("op","activity","id",id,"stage",stage));}
@@ -374,9 +386,21 @@ final class CodexTurn {
             "cachedInputTokens",j.optLong("cachedInputTokens"),"totalTokens",j.optLong("totalTokens"));
     }
     /** Only files explicitly picked in the composer. Never interpret @paths in free-form prompts. */
-    void prepareAttachments(java.nio.file.Path root) throws Exception {
+    boolean acceptsMedia(org.json.JSONArray modes){
+        if(!hasAttachments())return true;
+        boolean audio=false,image=modes==null;
+        for(int i=0;modes!=null&&i<modes.length();i++){
+            audio|="audio".equals(modes.optString(i));image|="image".equals(modes.optString(i));
+        }
+        for(int i=0;i<attachments.length();i++){
+            String path=attachments.optString(i);
+            if(AttachmentLimits.audio(path)&&!audio||!image&&(AttachmentLimits.image(path)||AttachmentLimits.pdf(path)))return false;
+        }
+        return true;
+    }
+    void prepareAttachments(java.nio.file.Path root,java.io.File privateBase) throws Exception {
         if(attachments==null || attachments.length()==0)return;
-        if(scheduled || attachments.length()>AttachmentLimits.COUNT)throw new java.io.IOException("invalid attachment count");
+        if(scheduled||attachmentHashes==null||attachmentHashes.length()!=attachments.length()||attachments.length()>AttachmentLimits.COUNT)throw new java.io.IOException("invalid attachment count");
         long bytes=0;int pagesLeft=8,imagesBudget=3*1024*1024,charsLeft=AttachmentLimits.CHARS;
         for(int i=0;i<attachments.length();i++){
             if(Thread.currentThread().isInterrupted())throw new java.io.IOException("已取消");
@@ -388,20 +412,25 @@ final class CodexTurn {
             long length=java.nio.file.Files.size(f);
             String issue=AttachmentLimits.problem(f.toString(),length,bytes);
             if(!issue.isEmpty())throw new java.io.IOException(issue);
+            boolean audio=AttachmentLimits.audio(rel),image=AttachmentLimits.image(rel),pdf=AttachmentLimits.pdf(rel);
+            byte[] data=WorkspaceFiles.bytes(f,audio||image||pdf?AttachmentLimits.SINGLE:AttachmentLimits.TEXT);
+            if(data.length==0||data.length!=length||!TurnMedia.fingerprint(data).equals(attachmentHashes.optString(i)))
+                throw new java.io.IOException("attachment changed");
             bytes+=length;
-            if(AttachmentLimits.image(f.toString())) {
-                WorkspaceFiles.platform.regular(f);
-                if(!f.toRealPath().equals(f))
-                    throw new java.io.IOException("invalid image");
-                prepared.put(obj("type","localImage","path",f.toString()));
+            if(image||audio){
+                java.nio.file.Path snapshot=media.stage(privateBase,f,data);
+                WorkspaceFiles.platform.validateMedia(snapshot,audio);
+                prepared.put(obj("type",audio?"localAudio":"localImage","path",snapshot.toString()));
             } else {
-                if(AttachmentLimits.pdf(f.toString())){
-                    java.util.List<String> pages=WorkspaceFiles.platform.pdfImages(f,pagesLeft,imagesBudget);
+                if(pdf){
+                    java.nio.file.Path snapshot=media.stage(privateBase,f,data);
+                    java.util.List<String> pages=WorkspaceFiles.platform.pdfImages(snapshot,pagesLeft,imagesBudget);
+                    if(pages.isEmpty()||pages.size()>pagesLeft)throw new java.io.IOException();
                     prepared.put(obj("type","text","text",Prompts.attachmentsPdfDocument(rel,String.valueOf(pages.size()))));
                     for(String url:pages){prepared.put(obj("type","image","url",url));imagesBudget-=url.length();pagesLeft--;}
                     continue;
                 }
-                String text=WorkspaceFiles.text(WorkspaceFiles.bytes(f,AttachmentLimits.TEXT));
+                String text=WorkspaceFiles.text(data);
                 if((charsLeft-=text.length())<0)throw new java.io.IOException("附件正文过长");
                 prepared.put(obj("type","text","text",Prompts.attachmentsTextFile(rel,text)));
             }
@@ -410,6 +439,7 @@ final class CodexTurn {
     JSONObject prompt(String current) {
         JSONObject p=Wire.prompt(current,text);
         try {
+            if(text.isBlank()&&prepared.length()>0)p.getJSONArray("input").remove(0);
             if(!cwd.isEmpty())p.put("cwd",cwd);
             for(int i=0;i<prepared.length();i++)p.getJSONArray("input").put(prepared.get(i));
             if(model.matches("[A-Za-z0-9_.:/-]{1,120}"))p.put("model",model);

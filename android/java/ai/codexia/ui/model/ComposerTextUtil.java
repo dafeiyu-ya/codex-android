@@ -62,7 +62,7 @@ public final class ComposerTextUtil {
         return formatAtPath(a.path());
     }
 
-    /** 拼接正文与附件引用（与 05-composer.js send() 一致，已手动写过的引用不重复追加）。 */
+    /** 仅匹配历史草稿中曾经合成的正文；正式发送不拼接文件路径。 */
     public static String composeSendText(String typedRaw, List<ComposerModels.AttachmentItem> attachments) {
         String typed = typedRaw == null ? "" : typedRaw.trim();
         List<String> refs = new ArrayList<>();

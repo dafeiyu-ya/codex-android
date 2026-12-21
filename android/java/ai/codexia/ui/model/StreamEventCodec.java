@@ -97,7 +97,7 @@ public final class StreamEventCodec {
                     MiniJson.str(m, "sessionId", ""),
                     MiniJson.str(m, "runId", ""),
                     MiniJson.bool(m, "aborted", false),
-                    durMs, ctxTok, ctxWin, outTok
+                    durMs, ctxTok, ctxWin, outTok, MiniJson.str(m,"attachmentCid",""), MiniJson.bool(m,"attachmentRejected",false)
                 );
             }
             case "state" -> new NativeStreamEvent.StateSnapshot(LiveStatusCodec.decodeSnapshotObj(m));

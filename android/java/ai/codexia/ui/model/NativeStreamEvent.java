@@ -131,9 +131,15 @@ public sealed interface NativeStreamEvent permits
         long durationMs,
         int contextTokens,
         int contextWindow,
-        int outputTokens
+        int outputTokens,
+        String attachmentCid,
+        boolean attachmentRejected
     ) implements NativeStreamEvent {
+        public RunLifecycle(String kind,String sessionId,String runId,boolean aborted,long durationMs,int contextTokens,int contextWindow,int outputTokens){
+            this(kind,sessionId,runId,aborted,durationMs,contextTokens,contextWindow,outputTokens,"",false);
+        }
         public RunLifecycle {
+            attachmentCid=UiBlock.safe(attachmentCid);
             kind = UiBlock.safe(kind);
             sessionId = UiBlock.safe(sessionId);
             runId = UiBlock.safe(runId);

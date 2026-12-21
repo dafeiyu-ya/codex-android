@@ -71,7 +71,9 @@ public final class ProjectModels {
         }
         public ProjectDetail withProject(ProjectSummary next) { return new ProjectDetail(next, sessions, files, mcpServers, mcpFile, memory); }
     }
-    public record ProjectInstr(String text, String path, boolean exists, String error) {
+    public record ProjectInstr(String text, String path, boolean exists, String error, String revision, boolean override, String source, long size) {
+        public ProjectInstr(String text,String path,boolean exists,String error){this(text,path,exists,error,"",false,"",0);}
+        public ProjectInstr withPath(String next){return new ProjectInstr(text,next,exists,error,revision,override,source,size);}
         public ProjectInstr { text = UiBlock.safe(text); path = UiBlock.safe(path); error = UiBlock.safe(error); }
         public boolean hasError() { return !error.isEmpty(); }
     }
@@ -145,7 +147,10 @@ public final class ProjectModels {
         Map<String, Object> root = MiniJson.asObj(MiniJson.parse(json));
         String p = MiniJson.str(root, "path", "");
         if (p.isEmpty() && projectPath != null && !projectPath.isEmpty()) p = joinPath(projectPath, "AGENTS.md");
-        return new ProjectInstr(MiniJson.str(root, "text", ""), p, MiniJson.bool(root, "exists", false), "");
+        String revision=MiniJson.str(root,"revision","");
+        if(!revision.matches("[a-f0-9]{64}")||!(root.get("text") instanceof String))throw new IllegalArgumentException("指令版本不可用");
+        return new ProjectInstr(MiniJson.str(root,"text",""),p,MiniJson.bool(root,"exists",false),"",revision,
+            MiniJson.bool(root,"override",false),MiniJson.str(root,"source",""),MiniJson.numLong(root,"size",0));
     }
     public static List<MemoryEntry> parseMemoryList(String json) { return parseMemoryEntries(MiniJson.asObj(MiniJson.parse(json)).get("files")); }
     public static MemoryContent parseMemoryContent(String json) {

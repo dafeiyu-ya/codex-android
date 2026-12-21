@@ -55,6 +55,17 @@ final class NativeWorkspaceComposerRouter {
     private final NativeSessionMetaSync metaSync;
     private final Host host;
     private final NewChatSendSequencer sendSequencer;
+    private record PendingFiles(String scope,String owner,String typed,List<ComposerModels.AttachmentItem> files){}
+    private final java.util.LinkedHashMap<String,PendingFiles> attachmentDrafts=new java.util.LinkedHashMap<>();
+    void attachmentCompleted(ai.codexia.ui.model.NativeStreamEvent.RunLifecycle ev){
+        if(!"run_end".equals(ev.kind())||ev.attachmentCid().isEmpty())return;
+        PendingFiles pending=attachmentDrafts.remove(ev.attachmentCid());
+        if(pending==null||!ev.attachmentRejected()||pending.scope().isEmpty()
+                ||!pending.scope().equals(ai.codexia.NativeHostBridge.attachmentScope()))return;
+        // The first run may have acquired its session id since the HTTP submission.
+        String owner=ev.sessionId().isEmpty()?pending.owner():ev.sessionId();
+        composer.restoreFailedSend(owner,pending.typed(),pending.files(),false);
+    }
     private long newSendTicket;
 
     NativeWorkspaceComposerRouter(Activity act, Handler ui, ExecutorService io, NativeChatView chatView,
@@ -88,6 +99,11 @@ final class NativeWorkspaceComposerRouter {
             if (onFailed != null && failedNotified.compareAndSet(false, true)) onFailed.run();
         };
         String typed = typedText == null ? "" : typedText.trim();
+        if(atts!=null&&!atts.isEmpty()&&(typed.startsWith("/rename ")||typed.startsWith("/tools ")||LOGIN_CMD_RE.matcher(typed).matches()
+            ||java.util.Set.of("/new","/clear","/undo","/device","/full","/default","/insane","/tools","/diff","/permissions","/plan","/review","/compact").contains(typed))){
+            notifyFailed.run();composer.restoreFailedSend(host.currentSessionId(),typed,atts,false);
+            host.toast(NativeTheme.t("本地指令不能附带文件"));return;
+        }
         boolean permissions=typed.equals("/permissions");
         boolean diff=typed.equals("/diff");
         if(diff||permissions||typed.equals("/tools")||typed.startsWith("/tools ")){
@@ -156,7 +172,7 @@ final class NativeWorkspaceComposerRouter {
         }
         drawerCtrl.markUserActed();
         final String ownerToken = composer.captureOwnerTokenFor(host.currentSessionId());
-        final String fullMsg = ComposerTextUtil.composeSendText(typed, atts);
+        final String fullMsg = typed; // Attachments travel independently from user-authored text.
         final List<String> paths = new ArrayList<>();
         if(atts!=null)for(ComposerModels.AttachmentItem a:atts)if(a!=null&&!a.path().isEmpty())paths.add(a.path());
         final long sendGen = chatView.controller().store().getState().viewGen();
@@ -176,6 +192,10 @@ final class NativeWorkspaceComposerRouter {
                 final long sendTicket = liveSid.isEmpty() ? ++newSendTicket : 0L;
                 final Map<String, Object> pinSnap = metaSync.pendingNewPinForSend(liveSid);
                 final String projectId = metaSync.pendingProjectIdForSend(liveSid);
+                if(!paths.isEmpty()){
+                    if(attachmentDrafts.size()>=36)attachmentDrafts.remove(attachmentDrafts.keySet().iterator().next());
+                    attachmentDrafts.put(cid,new PendingFiles(ai.codexia.NativeHostBridge.attachmentScope(),ownerToken,typed,List.copyOf(atts)));
+                }
                 io.execute(() -> {
                     NativeActionClient.SendResult res = NativeActionClient.sendChat(
                         act, fullMsg, idem, liveSid, liveFollow, pinSnap, cid, mode, projectId, paths);
@@ -185,6 +205,7 @@ final class NativeWorkspaceComposerRouter {
                         String effectiveOwnerSid = sameGen && !host.currentSessionId().isEmpty()
                             ? host.currentSessionId()
                             : composer.resolveStorageSessionId(ownerToken);
+                        if(!res.ok()||res.duplicate())attachmentDrafts.remove(cid);
                         if (res.ok()) {
                             composer.draftStore().dropLost(effectiveOwnerSid, idem);
                             if (onAccepted != null) onAccepted.run();

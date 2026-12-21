@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.33.0",
+    "date": "2026-12-21",
+    "title": "Project instructions, Codex memory and attachments",
+    "md": "- Keep project notes separate from shared Codex memory. Manage the official memory setting and request a summary for a loaded thread. Enabling memory may incur additional usage.\n- Check for conflicts before saving AGENTS.md. Confirm removal, show same-directory overrides and report instruction sources from the last thread.\n- Send selected files separately from text. Support UTF-8, images, PDF page images and audio on models that advertise it. Do not fall back to paths for unsupported or changed files. Flag stale references in history."
+  },
+  {
     "v": "0.32.0",
     "date": "2026-12-21",
     "title": "Chats and projects",

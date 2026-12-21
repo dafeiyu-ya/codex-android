@@ -304,6 +304,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         } else if (ev instanceof NativeStreamEvent.QuotaSignal || ev instanceof NativeStreamEvent.BillingSignal) {
             metaSync.scheduleQuotaRefresh(); if (quotaSignalSink != null) quotaSignalSink.run();
         } else if (ev instanceof NativeStreamEvent.RunLifecycle rl && !"run_start".equals(rl.kind())) {
+            composerRouter.attachmentCompleted(rl);
             permModeTracker.onRunEnded(rl.runId(), rl.sessionId()); chatView.onRunLifecycleEnded(rl.kind(), rl.aborted(), rl.runId());
             if (rl.sessionId().isEmpty() || rl.sessionId().equals(currentSessionId())) {
                 metaSync.scheduleQuotaRefresh(); if (quotaSignalSink != null) quotaSignalSink.run();

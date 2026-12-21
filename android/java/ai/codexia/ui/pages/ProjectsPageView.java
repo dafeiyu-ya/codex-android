@@ -1,5 +1,6 @@
 package ai.codexia.ui.pages;
 
+import ai.codexia.CodexMemory;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -53,6 +54,11 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     private ProjectModels.ProjectsListData listData = ProjectModels.ProjectsListData.EMPTY;
     private ProjectModels.ProjectDetail detail; private ProjectModels.ProjectInstr detailInstr;
     private ProjectModels.ProviderModelsOption globalModels;
+    private CodexMemory.State memoryState;
+    private int memoryGen;
+    private boolean memoryBusy,confirmMemory,readSummary;
+    private TextView memoryText;
+    private boolean confirmClear;
     private View instrActionsRow; private PageShellKit.StatusPill instrDirtyPill; private TextView instrSaveBtn;
     private PopupWindow activePopup; private FormControlsKit.GoldenDialog activeDialog; private Runnable activeDialogCleanup;
 
@@ -76,14 +82,15 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         if (!currentProjectId.isEmpty() && !target.equals(currentProjectId)) { updateHeader(); if (confirmLeave(() -> applyEnterTarget(target))) return; }
         applyEnterTarget(target);
     }
-    @Override public void onLeave() { visible = false; bumpAllSeq(); dismissOverlays(); }
+    @Override public void onLeave() { visible = false; clearMemory(); bumpAllSeq(); dismissOverlays(); }
     @Override public void onResume() {
         if (!visible || destroyed) return;
-        globalModels = null; browseCache.clear(); loadingBrowseProv = ""; globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet();
+        clearMemory();globalModels = null; browseCache.clear(); loadingBrowseProv = ""; globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet();
         loadProjects(); if (!currentProjectId.isEmpty()) { ensureGlobalModels(); if (detail != null && detail.project() != null) ensureProviderModels(detail.project().provider()); loadProjectDetail(currentProjectId); }
     }
     @Override public boolean confirmLeave(Runnable proceed) {
         if (destroyed || currentProjectId.isEmpty() || !isInstrDirty()) return false;
+        if(savingInstr){toast(NativeTheme.t("正在保存…"));return true;}
         showTrackedDialog(ProjectDialogs.buildConfirmDiscardDialog(getContext(), theme, () -> { instrDraftText = (detailInstr != null && !detailInstr.hasError()) ? detailInstr.text() : ""; syncInstrButtons(); if (proceed != null) proceed.run(); }), null);
         return true;
     }
@@ -95,6 +102,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
     @Override public void onStreamEvent(NativeStreamEvent ev) {
         if (!visible || destroyed || ev == null) return;
+        if(memoryState!=null&&!memoryState.current()){clearMemory();render();}
         if (ev instanceof NativeStreamEvent.SessionsChanged || ev instanceof NativeStreamEvent.SessionCreated || ev instanceof NativeStreamEvent.SessionMeta || ev instanceof NativeStreamEvent.SessionGone) { loadProjects(); if (!currentProjectId.isEmpty()) loadProjectDetail(currentProjectId); }
     }
     @Override public void applyTheme(NativeTheme next) { if (next != null) { theme = next; setBackgroundColor(SkinPageMetrics.pageBgColor(next.tokens, next.dark)); pageWrap.applyTheme(next); render(); } }
@@ -103,11 +111,11 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         if (insetL != l || insetT != t || insetR != r || insetB != b) { insetL = l; insetT = t; insetR = r; insetB = b; scrollView.setPadding(l, t, r, 0); pageWrap.setBottomInset(b); }
     }
     @Override public void onLanguageChanged() { if (!destroyed) { if (visible) updateHeader(); render(); } }
-    @Override public void destroy() { destroyed = true; visible = false; bumpAllSeq(); dismissOverlays(); ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override public void destroy() { destroyed = true; visible = false; clearMemory(); bumpAllSeq(); dismissOverlays(); ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) { super.onSizeChanged(w, h, oldw, oldh); if (w > 0 && theme != null) { boolean nw = w >= theme.dp(WIDE_GRID_BP_DP); if (nw != wideGrid) { wideGrid = nw; if (currentProjectId.isEmpty() && listLoaded) post(this::render); } } }
 
     private void bumpAllSeq() { listGen.incrementAndGet(); detailGen.incrementAndGet(); globalModelsGen.incrementAndGet(); browseModelsGen.incrementAndGet(); loadingBrowseProv = ""; }
-    private void resetDetailState() { detail = null; detailInstr = null; detailErr = ""; instrDraftText = ""; browseModelsGen.incrementAndGet(); loadingBrowseProv = ""; }
+    private void resetDetailState() { clearMemory(); confirmClear=false; detail = null; detailInstr = null; detailErr = ""; instrDraftText = ""; browseModelsGen.incrementAndGet(); loadingBrowseProv = ""; }
     private void guardLeave(Runnable action) { if (!confirmLeave(action)) action.run(); }
     private void applyEnterTarget(String target) {
         if (destroyed) return;
@@ -145,9 +153,12 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
             boolean keepDraft = detail != null && detail.project() != null && id.equals(detail.project().id()) && isInstrDirty();
             detail = dr.detail(); detailErr = "";
             String md = ProjectModels.joinPath(detail.project().path(), "AGENTS.md");
-            ProjectModels.ProjectInstr nextInstr = (ir != null && ir.ok() && ir.instr() != null) ? new ProjectModels.ProjectInstr(ir.instr().text(), md, ir.instr().exists(), "") : new ProjectModels.ProjectInstr("", md, false, ir == null ? "?" : ir.error()); detailInstr = nextInstr;
-            if (nextInstr.hasError()) instrDraftText = "";
-            else if (keepDraft) { /* 保留实时编辑中的 AGENTS.md 草稿 */ }
+            ProjectModels.ProjectInstr nextInstr = ir!=null&&ir.ok()&&ir.instr()!=null ? ir.instr().withPath(md)
+                : new ProjectModels.ProjectInstr("",md,false,ir==null?"?":ir.error());
+            // A background refresh must never rebase an unsaved draft on newer disk text.
+            if(!keepDraft)detailInstr=nextInstr;
+            if(keepDraft){ /* keep the original revision even when a refresh fails */ }
+            else if(nextInstr.hasError())instrDraftText="";
             else if (id.equals(pendingDraftId) && !pendingDraftText.isEmpty()) { String b = nextInstr.text().replaceFirst("\\n+$", ""); instrDraftText = (b.isEmpty() ? "" : b + "\n\n") + pendingDraftText; pendingDraftId = ""; pendingDraftText = ""; }
             else instrDraftText = nextInstr.text();
             if (!detail.project().provider().isEmpty()) ensureProviderModels(detail.project().provider());
@@ -171,13 +182,20 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
     private void saveInstr() {
         if (savingInstr || detail == null || detail.project() == null || detailInstr == null || detailInstr.hasError()) return;
-        final String pid = detail.project().id(), text = instrDraftText; savingInstr = true; syncInstrButtons();
-        runAsync(() -> NativePagesClient.saveProjectInstr(appCtx, pid, text), r -> {
-            savingInstr = false; if (!r.ok()) { syncInstrButtons(); toast(NativeTheme.f("保存失败：{0}", r.error())); return; }
-            if (detail != null && detail.project() != null && pid.equals(detail.project().id()) && detailInstr != null) { detailInstr = new ProjectModels.ProjectInstr(text, detailInstr.path(), !text.trim().isEmpty(), ""); syncInstrButtons(); }
-            if (host != null) host.onDataMutated("/api/projects/" + pid + "/instr");
+        final String pid=detail.project().id(),text=instrDraftText;
+        final ProjectModels.ProjectInstr original=detailInstr;
+        if(text.trim().isEmpty()&&original.exists()&&!confirmClear){confirmClear=true;syncInstrButtons();return;}
+        savingInstr=true;syncInstrButtons();
+        runAsync(() -> NativePagesClient.saveProjectInstr(appCtx,pid,text,original,text.trim().isEmpty()), r -> {
+            savingInstr=false;confirmClear=false;
+            if(!r.ok()||r.instr()==null){syncInstrButtons();toast(NativeTheme.f("保存失败：{0}",r.error()));return;}
+            if(pid.equals(currentProjectId)&&detailInstr==original){
+                detailGen.incrementAndGet();detailInstr=r.instr().withPath(original.path());
+                if(instrDraftText.equals(text)){instrDraftText=detailInstr.text();render();}else syncInstrButtons();
+            }
+            if(host!=null)host.onDataMutated("/api/projects/"+pid+"/instr");
             toast(NativeTheme.t("已保存"));
-        }, () -> { savingInstr = false; syncInstrButtons(); });
+        },()->{savingInstr=false;confirmClear=false;syncInstrButtons();});
     }
     private void patchProjectFields(String pid, Map<String, Object> patch, boolean refreshProv, String nextProv) {
         if (patchingDefault || pid == null || pid.isEmpty()) return;
@@ -277,7 +295,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         TextView pt = ProjectDialogs.tv(ctx, theme, 12f, false, theme.fgMuted); pt.setTypeface(theme.monoTypeface); pt.setSingleLine(true); pt.setEllipsize(TextUtils.TruncateAt.START); pt.setText(p.path());
         card.addView(pt, ProjectDialogs.llp(MP, WC, 0, theme.dp(4), 0, 0));
         String meta = ProjectModels.formatProjectSummary(p, NativeTheme.f("{0} 个对话", p.sessions()), ProjectDialogs.formatRelTime(p.activityTime()), NativeTheme.t("目录不在了"))
-            + (p.memory() > 0 ? (" · " + NativeTheme.t("记忆") + " " + p.memory()) : "");
+            + (p.memory() > 0 ? (" · " + NativeTheme.t("项目笔记") + " " + p.memory()) : "");
         TextView mt = ProjectDialogs.tv(ctx, theme, 12f, false, p.exists() ? theme.fgSub : theme.warnColor); mt.setText(meta); mt.setMaxLines(2); mt.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(mt, ProjectDialogs.llp(MP, WC, 0, theme.dp(5), 0, theme.dp(8)));
         card.addView(buildQuickStrip(ctx, p, true, 0), new LinearLayout.LayoutParams(MP, WC));
@@ -305,17 +323,28 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
 
     private void buildInstrSection(Context ctx, LinearLayout root) {
-        PageShellKit.SectionHeader hdr = new PageShellKit.SectionHeader(ctx, theme, "ic_file", theme.accent, NativeTheme.t("指令 · AGENTS.md"), NativeTheme.t("每次对话自动带上"));
+        PageShellKit.SectionHeader hdr = new PageShellKit.SectionHeader(ctx, theme, "ic_file", theme.accent, NativeTheme.t("指令 · AGENTS.md"), NativeTheme.t("修改后建议新建会话"));
         instrDirtyPill = new PageShellKit.StatusPill(ctx, theme, "warn", NativeTheme.t("保存修改"), false); hdr.addView(instrDirtyPill, ProjectDialogs.llp(WC, WC, theme.dp(8), 0, 0, 0)); root.addView(hdr);
         boolean readErr = detailInstr != null && detailInstr.hasError();
         if (readErr) root.addView(new PageShellKit.BannerView(ctx, theme, "err", NativeTheme.f("指令读取失败：{0}。为免盖掉原文，这里先不让改。", detailInstr.error())), ProjectDialogs.llp(MP, WC, 0, 0, 0, theme.dp(8)));
+        if(!readErr&&detailInstr!=null){
+            String last=switch(detailInstr.source()){
+                case "override" -> "AGENTS.override.md";
+                case "agents" -> "AGENTS.md";
+                case "unlisted" -> NativeTheme.t("未列出本目录指令");
+                default -> "";
+            };
+            if(!last.isEmpty())root.addView(ProjectDialogs.subTv(ctx,theme,NativeTheme.f("上次线程报告：{0}",last)));
+            if(detailInstr.override())root.addView(ProjectDialogs.subTv(ctx,theme,NativeTheme.t("同目录的 AGENTS.override.md 优先")));
+            if(detailInstr.size()>32768)root.addView(ProjectDialogs.subTv(ctx,theme,NativeTheme.t("已超过默认的 32 KiB 指令预算")));
+        }
         EditText et = ProjectDialogs.styledEditText(ctx, theme, NativeTheme.t("这个项目是什么、怎么构建、有什么规矩…"), true, true);
         et.setMinLines(5); et.setText(readErr ? "" : instrDraftText);
         if (readErr) { et.setFocusable(false); et.setFocusableInTouchMode(false); et.setKeyListener(null); et.setCursorVisible(false); et.setEnabled(false); et.setAlpha(0.65f); }
-        else ProjectDialogs.watchText(et, s -> { instrDraftText = s; syncInstrButtons(); });
+        else ProjectDialogs.watchText(et, s -> { confirmClear=false; instrDraftText = s; syncInstrButtons(); });
         root.addView(et, new LinearLayout.LayoutParams(MP, WC));
         LinearLayout act = ProjectDialogs.hBox(ctx); act.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        act.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("还原"), "ghost", true, () -> { if (detailInstr != null && !detailInstr.hasError()) { instrDraftText = detailInstr.text(); et.setText(instrDraftText); syncInstrButtons(); } }));
+        act.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("还原"), "ghost", true, () -> { if (detailInstr != null && !detailInstr.hasError()) { if(savingInstr)return; confirmClear=false; instrDraftText = detailInstr.text(); et.setText(instrDraftText); syncInstrButtons(); loadProjectDetail(currentProjectId); } }));
         instrSaveBtn = PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("保存"), "primary", true, this::saveInstr);
         act.addView(instrSaveBtn, ProjectDialogs.llp(WC, WC, theme.dp(8), 0, 0, 0)); instrActionsRow = act; root.addView(act, ProjectDialogs.llp(MP, WC, 0, theme.dp(8), 0, 0)); syncInstrButtons();
     }
@@ -323,7 +352,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         boolean dirty = isInstrDirty();
         if (instrDirtyPill != null) instrDirtyPill.setVisibility(dirty ? VISIBLE : GONE);
         if (instrActionsRow != null) instrActionsRow.setVisibility(dirty || savingInstr ? VISIBLE : GONE);
-        if (instrSaveBtn != null) { instrSaveBtn.setEnabled(!savingInstr); instrSaveBtn.setAlpha(savingInstr ? 0.5f : 1f); instrSaveBtn.setText(NativeTheme.t(savingInstr ? "正在保存…" : "保存")); }
+        if (instrSaveBtn != null) { instrSaveBtn.setEnabled(!savingInstr); instrSaveBtn.setAlpha(savingInstr ? 0.5f : 1f); instrSaveBtn.setText(NativeTheme.t(savingInstr ? "正在保存…" : confirmClear ? "确认删除 AGENTS.md" : "保存")); }
     }
 
     private void buildDefaultsAndMcpSection(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
@@ -375,10 +404,66 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         }
         if (files.size() > MAX_FILES) { TextView m = ProjectDialogs.clickable(ProjectDialogs.noticeTv(ctx, theme, NativeTheme.f("还有 {0} 项", files.size() - MAX_FILES))); m.setOnClickListener(v -> { if (host != null) host.openFiles(proj.path()); }); card.addRow(m); }
     }
+    private void clearMemory(){
+        memoryGen++;memoryState=null;memoryBusy=confirmMemory=readSummary=false;
+        if(memoryText!=null)memoryText.setText("");memoryText=null;
+    }
+    private void queryMemory(ProjectModels.ProjectSummary p,boolean summary){
+        if(memoryBusy||!visible||destroyed)return;
+        int ticket=++memoryGen;memoryBusy=true;confirmMemory=false;render();
+        CodexMemory.get(p.path(),summary,state->{
+            if(ticket!=memoryGen||!visible||destroyed||!currentProjectId.equals(p.id()))return;
+            memoryBusy=false;memoryState=state;readSummary=summary;
+            if(state==null)toast(NativeTheme.t("Codex 记忆状态不可用"));
+            render();
+        });
+    }
+    private void changeMemory(ProjectModels.ProjectSummary p){
+        if(memoryBusy||memoryState==null||destroyed||!visible)return;
+        if(!confirmMemory){confirmMemory=true;render();return;}
+        int ticket=++memoryGen;memoryBusy=true;confirmMemory=false;render();
+        CodexMemory.toggle(memoryState,err->{
+            if(ticket!=memoryGen||!visible||destroyed||!currentProjectId.equals(p.id()))return;
+            clearMemory();toast(NativeTheme.t(err.isEmpty()?"已保存。新会话生效，已有上下文不会被删除。":err));
+            queryMemory(p,false);
+        });
+    }
+    private void buildCodexMemory(Context ctx,PageShellKit.CardList card,ProjectModels.ProjectSummary p){
+        if(memoryState!=null&&!memoryState.current())clearMemory();
+        CodexMemory.State m=memoryState;
+        String sub=NativeTheme.t("当前 Codex 环境共享，并非项目专属");
+        if(m!=null)sub=NativeTheme.t(m.enabled()?"已启用":"已关闭")+" · "+sub;
+        TextView button=PageShellKit.StyledButton.makeButton(ctx,theme,NativeTheme.t(memoryBusy?"加载中…":m==null?"管理":"收起"),"ghost",true,()->{
+            if(m==null)queryMemory(p,false);else{clearMemory();render();}
+        });
+        button.setEnabled(!memoryBusy);
+        card.addRow(ProjectDialogs.twoLineRow(ctx,theme,null,0,NativeTheme.t("Codex 记忆"),true,sub,button));
+        if(m==null||memoryBusy)return;
+        if(confirmMemory)card.addRow(ProjectDialogs.noticeTv(ctx,theme,NativeTheme.t(m.enabled()?
+            "关闭不删除已存记忆，也不会清除既有上下文。":"开启后，Codex 可能在后台整理对话并产生额外用量。仅建议在可信环境使用。")));
+        LinearLayout actions=ProjectDialogs.hBox(ctx);
+        if(confirmMemory)actions.addView(PageShellKit.StyledButton.makeButton(ctx,theme,NativeTheme.t("取消"),"ghost",true,()->{confirmMemory=false;render();}));
+        else if(m.enabled()&&!m.useBlocked())actions.addView(PageShellKit.StyledButton.makeButton(ctx,theme,NativeTheme.t("查看摘要"),"ghost",true,()->queryMemory(p,true)));
+        actions.addView(PageShellKit.StyledButton.makeButton(ctx,theme,NativeTheme.t(confirmMemory?"确认":m.enabled()?"关闭":"开启"),"subtle",true,()->changeMemory(p)),ProjectDialogs.llp(WC,WC,theme.dp(6),0,0,0));
+        card.addRow(actions);
+        if(m.enabled()&&m.generationBlocked())card.addRow(ProjectDialogs.noticeTv(ctx,theme,NativeTheme.t("当前配置已禁止生成记忆")));
+        if(m.enabled()&&m.useBlocked())card.addRow(ProjectDialogs.noticeTv(ctx,theme,NativeTheme.t("当前配置已禁止使用记忆")));
+        else if(m.enabled()&&readSummary){
+            if(m.summary()==null||m.summary().isEmpty())card.addRow(ProjectDialogs.noticeTv(ctx,theme,NativeTheme.t(m.summary()==null?
+                "需要本项目已加载的会话。不自动恢复旧线程。":"当前线程未返回可用摘要")));
+            else{
+                memoryText=ProjectDialogs.tv(ctx,theme,14f,false,theme.fg);memoryText.setSaveEnabled(false);
+                memoryText.setText(m.summary());memoryText.setTextIsSelectable(true);card.addRow(memoryText);
+            }
+        }
+    }
     private void buildMemoryAndSessions(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
-        PageShellKit.CardList mem = addSecCard(ctx, root, "ic_bookmark", NativeTheme.t("记忆"), null, null, null);
-        mem.addRow(ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.f("{0} 条", detail.memoryCount()), true, NativeTheme.t("项目 memory 目录里的 Markdown 笔记"),
+        PageShellKit.CardList mem = addSecCard(ctx, root, "ic_bookmark", NativeTheme.t("记忆"), null,
+            detail.memoryCount()>0?NativeTheme.t("打开目录"):null,
+            ()->guardLeave(()->{if(host!=null)host.openFiles(ProjectModels.joinPath(proj.path(),"memory"));}));
+        mem.addRow(ProjectDialogs.twoLineRow(ctx, theme, null, 0, NativeTheme.t("项目笔记")+" · "+NativeTheme.f("{0} 条", detail.memoryCount()), true, NativeTheme.t("memory/ · 不自动发送给模型"),
             detail.memoryCount() > 0 ? PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("查看"), "ghost", true, () -> openMemoryDialog(proj)) : null));
+        buildCodexMemory(ctx,mem,proj);
         List<ProjectModels.ProjectSession> ss = detail.sessions();
         PageShellKit.CardList sc = addSecCard(ctx, root, "ic_sessions", NativeTheme.t("对话"), NativeTheme.f("{0} 个", ss.size()), null, null);
         if (ss.isEmpty()) sc.addRow(ProjectDialogs.noticeTv(ctx, theme, NativeTheme.t("还没有对话")));
@@ -404,7 +489,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("文件"), "ghost", true, () -> { if (host != null) host.openFiles(p.path()); }), ProjectDialogs.llp(WC, WC, withNewChat ? g6 : 0, 0, 0, 0));
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("终端"), "ghost", true, () -> { if (host != null) host.openTerminal(p.path()); }), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("Git"), "ghost", true, () -> { if (host != null) host.openGit(p.path()); }), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
-        if (!withNewChat) row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("记忆") + (memCount > 0 ? (" (" + memCount + ")") : ""), "ghost", true, () -> openMemoryDialog(p)), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
+        if (!withNewChat) row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("项目笔记") + (memCount > 0 ? (" (" + memCount + ")") : ""), "ghost", true, () -> openMemoryDialog(p)), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
         return hsv;
     }
     private PageShellKit.BannerView banner(Context ctx, String kind, String msg, Runnable retry) { PageShellKit.BannerView b = new PageShellKit.BannerView(ctx, theme, kind, msg); b.setAction(NativeTheme.t("重试"), retry); return b; }

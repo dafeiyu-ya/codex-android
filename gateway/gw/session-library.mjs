@@ -40,7 +40,12 @@ function transcript(t,reading){
     items.push({at:x.at,text:x.text,...(reading?{kind:'inject',key:uuid()}: {})});
   }
   if(items.length)row[reading?'timeline':'inserts']=items;
-  if(reading)row.id=uuid();
+  if(reading){row.id=uuid();row.attachments=[];}
+  // Export the display name only; never confer filesystem access when imported.
+  if(!reading&&!t.hideUser&&Array.isArray(t.attachments)&&t.attachments.length){
+    const names=t.attachments.slice(0,8).filter(f=>typeof f?.path==='string').map(f=>'📎 '+path.basename(f.path));
+    row.user=[row.user,...names].filter(Boolean).join('\n');
+  }
   return row;
 }
 function exportZip(ids){
@@ -115,7 +120,7 @@ function editMsg(s,b,scope,undo){
     const removed=new Set(list.slice(start,end).filter(x=>x.kind==='tool').map(x=>x.key));
     after={...row,answer:row.answer.slice(0,from)+row.answer.slice(to),timeline,
       agents:(row.agents||[]).filter(a=>!removed.has(a.tool))};
-  }else after=bot?{...row,answer:'',timeline:[],agents:[],hideAnswer:true}:{...row,user:'',hideUser:true};
+  }else after=bot?{...row,answer:'',timeline:[],agents:[],hideAnswer:true}:{...row,user:'',attachments:undefined,hideUser:true};
   turns[index]=after;change(s,{turns,...(bot&&s.lastDiff?.turn===row.id?{lastDiff:null}:{}),...(bot&&index===turns.length-1?{tasks:[]}: {})});const token=uuid();
   if(undos.size>=8)undos.delete(undos.keys().next().value);
   undos.set(token,{scope,sid:s.id,cwd:s.cwd,index,before:row,after,diff:bot&&s.lastDiff?.turn===row.id?s.lastDiff:null,tasks:bot&&index===turns.length-1?s.tasks:null,until:now+30000});setTimeout(()=>undos.delete(token),30000).unref();return {ok:true,undo:token};
@@ -160,7 +165,7 @@ export async function routeLibrary(req,res,u,p){
     const next={...s,cwd,docMode:'fullAccess'};
     // Keep the thread, not its previous grant or a stale diff attributed to the new project.
     if(s.threadId&&!s.devThread)next.threadCwd=s.threadCwd||s.cwd;
-    for(const field of ['lastDiff','lastExecution','lastDeviceSource','tasks'])delete next[field];
+    for(const field of ['lastDiff','lastExecution','lastDeviceSource','tasks','instructions'])delete next[field];
     if(!persist(next))bad('无法保存会话',507);
     revoke(s.id);publish({type:'sessions_changed',op:'move',ids:[s.id],cwd});
     return ok({ok:true,cwd});

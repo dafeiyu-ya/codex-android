@@ -144,8 +144,7 @@ final class ComposerLayoutHelper {
         List<ComposerModels.AttachmentItem> sentAtts = attachmentBar.snapshot();
         String issue=ComposerTextUtil.attachmentProblem(sentAtts);
         if(!issue.isEmpty()){UiToast.show(ctx,NativeTheme.t(issue));return null;}
-        String full = ComposerTextUtil.composeSendText(typed, sentAtts);
-        if (full.isEmpty()) return null;
+        if (typed.isEmpty() && sentAtts.isEmpty()) return null;
 
         attachmentBar.hideRecovery();
         completionCtrl.hide();

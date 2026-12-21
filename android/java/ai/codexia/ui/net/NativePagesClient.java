@@ -177,10 +177,10 @@ public final class NativePagesClient {
         return new ProjectDetailBundle(dr, ir);
     }
 
-    public static ProjectOpResult saveProjectInstr(Context ctx, String id, String text) {
-        DevBridgeClient.FetchResult res = DevBridgeClient.putJsonWithAutoRefresh(
-            ctx, "/api/projects/" + enc(id) + "/instr", Map.of("text", text == null ? "" : text), TIMEOUT_PROJECTS_MS);
-        return res.ok() ? new ProjectOpResult(true, "") : new ProjectOpResult(false, safeErr(res.error()));
+    public static ProjectInstrResult saveProjectInstr(Context ctx,String id,String text,ProjectModels.ProjectInstr original,boolean confirmClear) {
+        DevBridgeClient.FetchResult res = DevBridgeClient.putJsonWithAutoRefresh(ctx, "/api/projects/"+enc(id)+"/instr",
+            Map.of("text",text,"revision",original.revision(),"confirmClear",confirmClear),TIMEOUT_PROJECTS_MS);
+        return res.ok()?parseProjectInstrBody(res.body(),""):new ProjectInstrResult(false,null,safeErr(res.error()));
     }
 
     public static ProjectPatchResult patchProject(Context ctx, String id, Map<String, Object> patchMap) {

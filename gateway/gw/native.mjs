@@ -1,3 +1,4 @@
+import {attachmentRefs} from './attachment-input.mjs';
 import {effectiveSession} from './session-defaults.mjs';
 import {temporaryNote} from './stream-delivery.mjs';
 // ─────────────────────────────────────────────────────────────────────
@@ -626,7 +627,7 @@ export async function routeNative(req, res, u, p) {
     for (let i=start;i<end;i++) {
       const t = record.turns[i];
       if(t.hideUser)history.push({role:'turn_boundary'});
-      else history.push({role:'user',uuid:'u-'+t.id,text:t.user});
+      else history.push({role:'user',uuid:'u-'+t.id,text:t.user,attachments:attachmentRefs(t.attachments,true)});
       if(t.hideAnswer)continue;
       const common={uuid:'a-'+t.id,durationMs:t.durationMs,interrupted:t.interrupted};
       let pos=0;

@@ -29,6 +29,7 @@ final class WorkspaceFiles {
     static final int MAX=65536, SOURCE_MAX=1024*1024;
     interface Platform {
         void regular(Path p) throws IOException;
+        default void validateMedia(Path file,boolean audio)throws IOException{regular(file);}
         default java.util.List<String> pdfImages(Path file,int pages,int budget)throws IOException{throw new IOException("PDF renderer unavailable");}
         default Object directory(Path p)throws IOException{
             BasicFileAttributes st=Files.readAttributes(p,BasicFileAttributes.class,NO);

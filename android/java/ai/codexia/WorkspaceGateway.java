@@ -242,7 +242,27 @@ final class WorkspaceGateway {
     static String providerEvidence(String id){
         WorkspaceGateway g=current;return g==null?"":g.session.evidence(id);
     }
+    static void memory(String cwd,boolean summary,Consumer<CodexMemory.State> done){
+        WorkspaceGateway g=current;String scope=mediaScope();
+        if(g==null||g.closing||scope.isEmpty()||visibleActivity()==null){done.accept(null);return;}
+        java.util.concurrent.atomic.AtomicBoolean pending=new java.util.concurrent.atomic.AtomicBoolean(true);
+        Runnable timeout=()->{if(pending.getAndSet(false))done.accept(null);};
+        MAIN.postDelayed(timeout,15000);
+        g.session.memory(scope,cwd,summary,state->MAIN.post(()->{
+            if(!pending.getAndSet(false))return;
+            MAIN.removeCallbacks(timeout);
+            done.accept(current==g&&visibleActivity()!=null&&scope.equals(mediaScope())?state:null);
+        }));
+    }
+    static void switchMemory(CodexMemory.State from,Consumer<String> done){
+        if(from==null||!from.current()){done.accept("账号已变化，请刷新");return;}
+        withIdleQueue(false,(session,finish)->session.switchMemory(from,finish),done);
+    }
     static void changeProviders(Session.ProviderVaultChange edit,boolean restart,Consumer<String> result){
+        withIdleQueue(restart,(session,finish)->session.replaceProviders(edit,restart,finish),result);
+    }
+    private interface IdleEdit {void apply(Session session,Consumer<String> finish);}
+    private static void withIdleQueue(boolean restart,IdleEdit operation,Consumer<String> result){
         WorkspaceGateway g=current;MainActivity a=visibleActivity();
         if(g==null||g.closing||a==null||restart&&a.hasDirtyViewer()){
             result.accept("请先保存编辑内容并等待工作台就绪");return;
@@ -260,8 +280,8 @@ final class WorkspaceGateway {
                 if(!g.providerReply.await(5,TimeUnit.SECONDS)||!g.providerGranted||g.closing||visibleActivity()!=a){
                     finish.accept("未更改。请等待运行中和排队任务结束，或清空队列");return;
                 }
-                g.session.replaceProviders(edit,restart,finish);
-            }catch(Exception ex){finish.accept("提供商切换未完成");}
+                operation.apply(g.session,finish);
+            }catch(Exception ex){finish.accept("未能完成更改");}
         });
     }
     private volatile boolean canStop;

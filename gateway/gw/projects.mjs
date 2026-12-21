@@ -1,3 +1,4 @@
+import {projectInstructions} from './project-instructions.mjs';
 import {busy} from './queue.mjs';
 import {SETTINGS} from './settings-store.mjs';
 import {defaults,projectView,apiId} from './model-providers.mjs';
@@ -10,11 +11,11 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { CFG, PATHS, log, tz } from "./config.mjs";
 import { dec, fileKind, NEXT, readJsonObj, sendJson } from "./http.mjs";
-import { pathBlocked, writeNoFollow } from "./files.mjs";
+import { pathBlocked } from "./files.mjs";
 import { holdsPrivate, isProtectedRoot } from "./pathguard.mjs";
 import { loadState, saveState } from "./statefile.mjs";
 import {modes,revoke} from './document-modes.mjs';
-import { listSessions,identity } from './runs.mjs';
+import { listSessions,getSession,identity } from './runs.mjs';
 const FILE = path.join(CFG.home, "ccapp-projects.json");
 // 项目颜色：和界面强调色同一套饱和度，按顺序分配（用户可改）
 export const PROJ_COLORS = ["#c96442", "#2f6aa8", "#3d7a2a", "#8a5cb8", "#b08a2e", "#2f8a8a", "#b0506e", "#6b7280"];
@@ -334,39 +335,20 @@ export async function routeProjects(req, res, u, p) {
     const r = readMemoryFile(proj, fileParam);
     return sendJson(res, r.status, r.body);
   }
-  if (sub === "/instr") {
-    const f = path.join(proj.path, "AGENTS.md");
-    const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
-    let lst = null; try { lst = fs.lstatSync(f); } catch {}
-    if (lst && !lst.isFile()) return sendJson(res, 409, { message: tz("这个项目的 AGENTS.md 不是普通文件（可能是软链接），不在这里读写") });
-    if (req.method === "GET") {
-      // 只有「文件不存在」才算空：没权限、读错了要报出来，前端据此只读，免得一保存把原文盖掉（审查 #52 E06）
-      if (lst && lst.size > 4 << 20) return sendJson(res, 413, { message: tz("AGENTS.md 太大了（超过 4 MB）") });
-      let fd;
-      try {
-        fd = fs.openSync(f, fs.constants.O_RDONLY | NOFOLLOW | (fs.constants.O_NONBLOCK || 0));
-        const fst = fs.fstatSync(fd);
-        if (!fst.isFile()) return sendJson(res, 409, { message: tz("这个项目的 AGENTS.md 不是普通文件（可能是软链接），不在这里读写") });
-        if (fst.size > (4 << 20)) return sendJson(res, 413, { message: tz("AGENTS.md 太大了（超过 4 MB）") });
-        return sendJson(res, 200, { text: fs.readFileSync(fd, "utf8"), exists: true });
-      }
-      catch (e) { return e.code === "ENOENT" ? sendJson(res, 200, { text: "", exists: false }) : sendJson(res, 500, { message: e.code || e.message }); }
-      finally { if (fd != null) fs.closeSync(fd); }
+  if (sub === "/instr" && ['GET','PUT'].includes(req.method)) {
+    const scope=identity.scope;
+    let patch;
+    if(req.method==='PUT'){
+      patch=await readJsonObj(req,res,25<<20);if(!patch)return;
+      if(scope!==identity.scope||!PROJECTS.includes(proj))return sendJson(res,409,{error:'项目或账号已变化'});
     }
-    if (req.method === "PUT") {
-      const b = await readJsonObj(req, res);
-      if (!b) return;
-      const text = String(b.text || "");
-      if (!text.trim()) {
-        try { fs.rmSync(f, { force: true }); } catch (e) { return sendJson(res, 500, { message: e.code || e.message }); }
-      } else {
-        // 先写同目录临时文件、fsync 再换名（files.mjs 的 writeNoFollow，也不跟软链）：以前 O_TRUNC 先把原文截成 0，
-        // 写到一半满盘 / 被杀就只剩空文件或半截（0.6.9 审计 P1-7）
-        try { writeNoFollow(f, text.endsWith("\n") ? text : text + "\n"); }
-        catch (e) { return sendJson(res, e.code === "ELOOP" ? 409 : 500, { message: e.code || e.message }); }
-      }
-      return sendJson(res, 200, { ok: true });
+    const doc=projectInstructions(proj.path,patch);
+    let last=null;
+    for(const item of members(proj.id)){
+      const row=getSession(item.id)?.instructions;
+      if(item.cwd===proj.path&&row&&row.at>(last?.at||0))last=row;
     }
+    return sendJson(res,200,{...doc,source:last?.source||''});
   }
   return NEXT;
 }

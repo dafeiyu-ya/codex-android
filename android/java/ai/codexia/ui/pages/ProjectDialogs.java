@@ -191,7 +191,7 @@ public final class ProjectDialogs {
     }
 
     static DialogHandle buildMemoryViewerDialog(Context ctx, NativeTheme t, MemoryLoader loader, Consumer<String> onCopy) {
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("记忆"), SkinPageMetrics.SHEET_MAX_W_DP);
+        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("项目笔记"), SkinPageMetrics.SHEET_MAX_W_DP);
         int[] seq = { 0 }; boolean[] dismissed = { false };
         @SuppressWarnings("unchecked") List<ProjectModels.MemoryEntry>[] cached = new List[1];
         @SuppressWarnings("unchecked") Consumer<String>[] openFile = new Consumer[1];
@@ -204,7 +204,7 @@ public final class ProjectDialogs {
             dlg.addFooterButton(NativeTheme.t("关闭"), copyFn != null ? "primary" : "ghost", dlg::dismiss);
         };
         showList[0] = () -> {
-            dlg.setTitle(NativeTheme.t("记忆")); LinearLayout b = dlg.body(); b.removeAllViews(); setFoot.accept(null, null);
+            dlg.setTitle(NativeTheme.t("项目笔记")); LinearLayout b = dlg.body(); b.removeAllViews(); setFoot.accept(null, null);
             b.addView(subTv(ctx, t, NativeTheme.t("只读") + " · " + NativeTheme.t("项目 memory 目录里的 Markdown 笔记")), llp(MP, WC, 0, 0, 0, t.dp(10)));
             PageShellKit.CardList card = new PageShellKit.CardList(ctx, t);
             List<ProjectModels.MemoryEntry> list = cached[0];
@@ -226,7 +226,7 @@ public final class ProjectDialogs {
             if (b.getParent() instanceof ScrollView sv) sv.scrollTo(0, 0);
         };
         Runnable loadList = () -> {
-            final int q = ++seq[0]; dlg.setTitle(NativeTheme.t("记忆")); LinearLayout b = dlg.body(); b.removeAllViews();
+            final int q = ++seq[0]; dlg.setTitle(NativeTheme.t("项目笔记")); LinearLayout b = dlg.body(); b.removeAllViews();
             setFoot.accept(null, null); b.addView(noticeTv(ctx, t, NativeTheme.t("加载中…")));
             loader.loadList(files -> { if (!dismissed[0] && q == seq[0]) { cached[0] = files == null ? List.of() : files; showList[0].run(); } },
                 err -> { if (!dismissed[0] && q == seq[0]) { b.removeAllViews(); b.addView(new PageShellKit.BannerView(ctx, t, "err", err == null ? "?" : err)); } });
@@ -350,7 +350,7 @@ public final class ProjectDialogs {
     }
 
     private static TextView fieldLabel(Context ctx, NativeTheme t, String text, boolean topGap) { TextView l = tv(ctx, t, 13f, true, t.fgSub); l.setText(text); l.setLayoutParams(llp(MP, WC, 0, t.dp(topGap ? 14 : 2), 0, t.dp(5))); return l; }
-    private static TextView subTv(Context ctx, NativeTheme t, String text) { TextView v = tv(ctx, t, 12f, false, t.fgMuted); v.setText(text); return v; }
+    static TextView subTv(Context ctx, NativeTheme t, String text) { TextView v = tv(ctx, t, 12f, false, t.fgMuted); v.setText(text); return v; }
     private static String textOf(EditText et) { return et.getText() == null ? "" : et.getText().toString(); }
     private static String joinMeta(String... parts) { List<String> o = new ArrayList<>(); for (String p : parts) if (p != null && !p.isEmpty()) o.add(p); return String.join(" · ", o); }
 

@@ -132,6 +132,7 @@ final class Session implements Closeable {
             loggedIn=hostReady=false;login=model=plan="";finished.clear();
             step(Phase.STARTING,"正在连接 Codex…");
             files.prepare();
+            TurnMedia.cleanOrphans(files.base);
             hostReady=files.verifiedHost();
             if(android)files.androidRoots();
             ProcessBuilder pb = files.command("app-server", "--stdio");
@@ -195,7 +196,7 @@ final class Session implements Closeable {
         final int id = ++nextId;
         pending.put(id, reply);
         timers.put(id, loop.schedule(() -> {
-            if(method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")||method.equals("config/read")||method.equals("config/value/write")){
+            if(method.equals("thread/memory/read")||method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")||method.equals("config/read")||method.equals("config/value/write")){
                 timers.remove(id);Reply cb=pending.remove(id);if(cb!=null)try{cb.take(null,"timeout");}catch(Exception err){fail("官方服务响应超时");}return;
             }
             if(method.equals("mcpServerStatus/list")){
@@ -212,7 +213,7 @@ final class Session implements Closeable {
                 timers.remove(id); pending.remove(id);return;
             }
             if (pending.containsKey(id)) fail(method + " · 等待超时");
-        }, method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")?10:method.equals("mcpServerStatus/list")?26:45, TimeUnit.SECONDS));
+        }, method.equals("thread/memory/read")||method.startsWith("skills/")||method.equals("experimentalFeature/list")||method.equals("thread/images/read")?10:method.equals("mcpServerStatus/list")?26:45, TimeUnit.SECONDS));
         send(obj("method", method, "params", params, "id", id));
         return id;
     }
@@ -279,7 +280,7 @@ final class Session implements Closeable {
     private void readAccount() throws IOException {
         rpc("account/read",obj("refreshToken",false),(reply,error)->{
             if(error!=null){fail("无法读取账户状态 · "+error);return;}
-            projectGrants.clear();nativeGrants.clear();plan="";
+            memoryThreads.clear();projectGrants.clear();nativeGrants.clear();plan="";
             JSONObject account=reply.optJSONObject("account");
             if(api()){
                 if(reply.optBoolean("requiresOpenaiAuth",true)||account!=null){fail("提供商与认证方式不一致");return;}
@@ -307,7 +308,7 @@ final class Session implements Closeable {
                         JSONObject choice=choices.optJSONObject(k);String name=choice==null?"":choice.optString("reasoningEffort");
                         if(!name.isEmpty())efforts.put(name);
                     }
-                    visible.put(obj("id",id,"name",m.optString("displayName",id),"efforts",efforts));
+                    visible.put(obj("id",id,"name",m.optString("displayName",id),"efforts",efforts,"inputModalities",m.optJSONArray("inputModalities")));
                 }
                 models=visible;signal();
             });
@@ -633,16 +634,20 @@ final class Session implements Closeable {
             if(!run.hasAttachments()){prepare();return;}
             Object directory=directoryIdentity();
             if(directory==null){end("项目目录不可用",false);return;}
+            org.json.JSONArray modes=null;
+            String chosen=run.model.isEmpty()?model:run.model;
+            for(int i=0;i<models.length();i++)if(chosen.equals(models.getJSONObject(i).optString("id")))modes=models.getJSONObject(i).optJSONArray("inputModalities");
+            if(!run.acceptsMedia(modes)){run.attachmentRejected=true;end("当前型号不支持所选媒体，附件未发送",false);return;}
             step(Phase.SENDING,"准备所选附件…");
             attachmentJob=new java.util.concurrent.FutureTask<>(()->{
                 try{
-                    run.prepareAttachments(root);
+                    run.prepareAttachments(root,files.base);
                     action(()->{
                         if(!live()||run.cancelled)return;
                         if(!loggedIn||!accountScope.equals(run.scope)||!directory.equals(directoryIdentity())){end("账号或目录变化，附件未发送",true);return;}
                         attachmentJob=null;prepare();
                     });
-                }catch(Exception|OutOfMemoryError bad){action(()->{if(live())end("附件未发送。仅支持图片、UTF-8 文本（单个 256 KiB）及未加密 PDF（合计最多 8 页、转图后 3 MiB）",false);});}
+                }catch(Exception|OutOfMemoryError bad){action(()->{if(live()){run.attachmentRejected=true;end("附件未发送。请检查文件是否变化、图片或音频格式，以及 PDF 是否加密、超过 8 页或转图后超过 3 MiB",false);}});}
                 return null;
             });
             new Thread(attachmentJob,"codex-input").start();
@@ -765,7 +770,12 @@ final class Session implements Closeable {
                         requestThread(params,true,interactive,true);
                     });return;
                 }
-                run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model);
+                if(!run.scheduled){
+                    memoryThreads.values().removeIf(tid::equals);
+                    memoryThreads.remove(control);memoryThreads.put(control,tid);
+                    if(memoryThreads.size()>32)memoryThreads.remove(memoryThreads.keySet().iterator().next());
+                }
+                run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model,r.optJSONArray("instructionSources"));
                 if(run.cancelled){end("",true);return;}
                 if(run.fullAccess()){
                     if(!nativeAllowed()){end("完全访问授权已撤销，未发送任务",true);return;}
@@ -1157,6 +1167,54 @@ final class Session implements Closeable {
             pluginReply(id,obj("ok",true,"refs",refs));
         });
     }
+    // Only remember verified, already opened threads for the current CLI process.
+    // Reading memory must never start/resume a conversation or initiate inference.
+    private final java.util.LinkedHashMap<String,String> memoryThreads=new java.util.LinkedHashMap<>();
+    private Consumer<String> memoryWriter;
+    void memory(String scope,String cwd,boolean summary,Consumer<CodexMemory.State> done){
+        action(()->{
+            if(!sameAccount(scope)||catalogWriting){done.accept(null);return;}
+            rpc("experimentalFeature/list",obj("limit",500),(flags,error)->{
+                if(error!=null||!sameAccount(scope)){done.accept(null);return;}
+                rpc("config/read",obj("includeLayers",false),(cfg,why)->{
+                    if(why!=null||!sameAccount(scope)){done.accept(null);return;}
+                    CodexMemory.State status;
+                    try{status=CodexMemory.decode(scope,flags,cfg);}catch(Exception invalid){done.accept(null);return;}
+                    String thread=memoryThreads.get(cwd);
+                    if(status==null||!summary||!status.enabled()||status.useBlocked()||thread==null){done.accept(status);return;}
+                    rpc("thread/memory/read",obj("threadId",thread),(reply,problem)->{
+                        if(!sameAccount(scope)||!thread.equals(memoryThreads.get(cwd))){done.accept(null);return;}
+                        if(problem!=null||reply==null){done.accept(status);return;}
+                        String text=reply.isNull("summary")?"":reply.optString("summary","");
+                        if(text.length()>32000)text=Wire.clip(text,32000)+"…";
+                        done.accept(new CodexMemory.State(scope,true,false,status.generationBlocked(),text));
+                    });
+                });
+            });
+        });
+    }
+    void switchMemory(CodexMemory.State from,Consumer<String> done){
+        action(()->{
+            if(!sameAccount(from.scope())||catalogWriting||!running.isEmpty()||phase!=Phase.READY){done.accept("请等待任务结束后再修改");return;}
+            catalogWriting=true;memoryWriter=done;
+            rpc("config/value/write",obj("keyPath","features.memories","value",!from.enabled(),"mergeStrategy","replace"),(reply,error)->{
+                if(error!=null||!sameAccount(from.scope())||reply==null||!"ok".equals(reply.optString("status"))){finishMemory(false);return;}
+                rpc("experimentalFeature/list",obj("limit",500),(flags,why)->{
+                    boolean confirmed=false;
+                    org.json.JSONArray rows=flags==null?null:flags.optJSONArray("data");
+                    for(int i=0;rows!=null&&i<rows.length();i++){
+                        JSONObject row=rows.optJSONObject(i);
+                        if(row!=null&&"memories".equals(row.optString("name")))confirmed=Boolean.valueOf(!from.enabled()).equals(row.opt("enabled"));
+                    }
+                    finishMemory(why==null&&sameAccount(from.scope())&&confirmed);
+                });
+            });
+        });
+    }
+    private void finishMemory(boolean ok){
+        Consumer<String> done=memoryWriter;memoryWriter=null;catalogWriting=false;
+        if(done!=null)done.accept(ok?"":"未能确认设置是否生效。请刷新查看当前值。变更不会自动重试。");
+    }
     private boolean sameAccount(String scope){return proc!=null&&loggedIn&&!scope.isEmpty()&&scope.equals(accountScope);}
     private void catalogFailure(String id){pluginReply(id,obj("ok",false,"message","Codex 配置不可用或账户已变化，请刷新"));}
     private void catalogWriteDone(String id,String scope,boolean ok){
@@ -1207,7 +1265,7 @@ final class Session implements Closeable {
         action(()->{
             CodexTurn next=new CodexTurn(m,relay);
             if(catalogWriting||!loggedIn||phase!=Phase.READY&&running.isEmpty()||next.id.isEmpty()||running.size()>=4||running.containsKey(next.id)
-                 ||next.text.isBlank()||next.text.length()>12000||!accountScope.equals(next.scope)){
+                 ||(next.text.isBlank()&&!next.hasAttachments())||next.text.length()>12000||!accountScope.equals(next.scope)){
                 next.complete("Codex 当前不可用，请检查登录和运行状态","",false);return;
             }
             if(api()&&!next.model.isEmpty()&&!configuredModel(next.model)){
@@ -1270,6 +1328,7 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
+        memoryThreads.clear();if(memoryWriter!=null)finishMemory(false);
         for(Lane lane:running.values())lane.shutdownLane();
         running.clear();subscribed.clear();releaseUncertain.clear();projectGrants.clear();nativeGrants.clear();
         accountScope="";models=new org.json.JSONArray();

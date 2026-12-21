@@ -35,6 +35,31 @@ final class AndroidFileOps implements WorkspaceFiles.Platform {
         }catch(ErrnoException e){throw new IOException("无法安全读取文件",e);}
         finally{if(fd!=null)try{Os.close(fd);}catch(ErrnoException ignored){}}
     }
+    @Override public void validateMedia(Path file,boolean audio)throws IOException{
+        try(java.io.InputStream stream=open(file)){
+            if(!audio){
+                android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
+                opts.inJustDecodeBounds=true;
+                android.graphics.BitmapFactory.decodeStream(stream,null,opts);
+                if(opts.outWidth<=0||opts.outHeight<=0||opts.outWidth*(long)opts.outHeight>64000000L)throw new IOException();
+                return;
+            }
+            if(!(stream instanceof java.io.FileInputStream src))throw new IOException();
+            android.media.MediaExtractor media=new android.media.MediaExtractor();
+            try{
+                media.setDataSource(src.getFD());boolean found=false;
+                for(int i=0;i<media.getTrackCount();i++){
+                    android.media.MediaFormat track=media.getTrackFormat(i);
+                    String mime=track.getString(android.media.MediaFormat.KEY_MIME);
+                    if(mime==null||mime.startsWith("video/"))throw new IOException();
+                    if(!mime.startsWith("audio/"))continue;
+                    if(track.containsKey(android.media.MediaFormat.KEY_DURATION)&&track.getLong(android.media.MediaFormat.KEY_DURATION)>1200000000L)throw new IOException();
+                    found=true;
+                }
+                if(!found)throw new IOException();
+            }finally{media.release();}
+        }
+    }
     @Override public java.util.List<String> pdfImages(Path file,int maxPages,int budget)throws IOException{
         // Android PdfRenderer needs a seekable descriptor. Duplicate the same verified inode, never reopen by name.
         java.util.ArrayList<String> result=new java.util.ArrayList<>();

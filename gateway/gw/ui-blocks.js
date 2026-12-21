@@ -973,7 +973,9 @@ function parseMarkdownBlocks(text, opts) {
 
   var source = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
   var extraUserRefs = [];
-  if (role === "user") {
+  if (role === "user" && Array.isArray(o.attachments)) {
+    extraUserRefs = o.attachments;
+  } else if (role === "user") {
     var split = splitUserRefs(source);
     source = split.body;
     extraUserRefs = split.refs;
@@ -1273,7 +1275,9 @@ function parseMarkdownBlocks(text, opts) {
   // 用户消息末尾的 @图片路径 渲染为独立 ImageBlock，非图片附件渲染为引用条
   for (var rfi = 0; rfi < extraUserRefs.length; rfi++) {
     var rf = extraUserRefs[rfi];
-    if (!rf.big && IMG_EXT_RE.test(rf.p)) {
+    if (rf.missing) {
+      blocks.push({ blockId:nextId(),msgId:msgId,role:role,type:"note",kind:"info",noteKey:"",text:"📎 " + rf.name + " · 文件已变更或不可用" });
+    } else if (!rf.big && IMG_EXT_RE.test(rf.p)) {
       blocks.push({
         blockId: nextId(), msgId: msgId, role: role, type: "image",
         path: rf.p, url: "", alt: rf.p, width: 0, height: 0, missing: false
@@ -1819,7 +1823,7 @@ function itemsToBlocks(items, opts) {
       var uText = String(item.text || "");
       curCopyParts.push(uText);
       var uBlocks = parseMarkdownBlocks(uText, {
-        msgId: curMsgId, role: uRole, streaming: false, blockIndexOffset: curBodyIdx
+        msgId: curMsgId, role: uRole, streaming: false, attachments:item.attachments, blockIndexOffset: curBodyIdx
       });
       curBodyIdx += uBlocks.length;
       for (var ub = 0; ub < uBlocks.length; ub++) blocks.push(uBlocks[ub]);
@@ -2275,7 +2279,7 @@ function reduceLiveEvent(st, ev) {
     return null;
   }
 
-  function emitUserMessage(text, tag) {
+  function emitUserMessage(text, tag, attachments) {
     var uMsgId = "live:" + st.runId + ":u" + tag;
     var head = {
       blockId: uMsgId + ":head",
@@ -2286,7 +2290,7 @@ function reduceLiveEvent(st, ev) {
       badge: "",
       streaming: false
     };
-    var body = parseMarkdownBlocks(text || "", { msgId: uMsgId, role: "user", streaming: false, blockIndexOffset: 0 });
+    var body = parseMarkdownBlocks(text || "", { msgId: uMsgId, role: "user", streaming: false, attachments:attachments, blockIndexOffset: 0 });
     var foot = {
       blockId: uMsgId + ":foot",
       msgId: uMsgId,
@@ -2324,8 +2328,8 @@ function reduceLiveEvent(st, ev) {
           type: "note", sessionId: sid, key: "cmp" + st.cmpGen, kind: "compact",
           text: String(ev.text || "上下文接近上限，正在自动压缩…")
         }));
-      } else if (ev.auto !== "idle" && ev.text) {
-        emitUserMessage(ev.text, "0");
+      } else if (ev.auto !== "idle" && (ev.text || ev.attachments?.length)) {
+        emitUserMessage(ev.text, "0", ev.attachments);
       }
       ensureAssistantMsg();
       break;

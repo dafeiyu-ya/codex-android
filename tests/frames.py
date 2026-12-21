@@ -11,6 +11,7 @@ attempt=3
 thread=0
 lanes={}
 updated=False
+memory=False
 for line in sys.stdin:
     m=json.loads(line)
     p=m.get('params',{})
@@ -35,6 +36,14 @@ for line in sys.stdin:
         assert p['capabilities']['experimentalApi'] is True
         answer()
     elif method=='initialized': pass
+    elif method=='experimentalFeature/list':answer(data=[dict(name='memories',enabled=memory)])
+    elif method=='config/read':answer(config={'memories':{'generate_memories':False}})
+    elif method=='config/value/write':
+        assert p['keyPath']=='features.memories' and p['mergeStrategy']=='replace'
+        memory=p['value'];answer(status='ok')
+    elif method=='thread/memory/read':
+        assert memory and p['threadId']==tid
+        answer(summary='private-summary-fixture')
     elif method=='account/read': answer(account={'type':'chatgpt'} if signed else None)
     elif method=='model/list': answer(data=[{'model':'test','displayName':'Test','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'medium'}]}])
     elif method=='thread/settings/update':
