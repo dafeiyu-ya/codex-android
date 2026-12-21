@@ -230,6 +230,22 @@ final class ProjectReview {
         else ui.review(batch,completed);
     }
     private void respond(Object id,boolean ok,String s){reply.accept(WorkspaceFiles.reply(id,ok,s));}
+    void resolveRequest(Object requestId){
+        if(closed||requestId==null)return;
+        String want=(requestId instanceof Number?"n:":"s:")+requestId;
+        Call head=pending.peek();
+        for(Call c:List.copyOf(pending)){
+            String key=(c.id instanceof Number?"n:":"s:")+c.id;
+            if(!key.equals(want))continue;
+            boolean wasHead=c==head;
+            pending.remove(c);
+            if(wasHead){
+                if(ui!=null)ui.cancel();
+                runNext();
+            }
+            return;
+        }
+    }
     void close(boolean completed,boolean rejectPending){
         if(closed)return;closed=true;
         if(!pending.isEmpty()&&ui!=null)ui.cancel();

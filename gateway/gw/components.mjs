@@ -600,7 +600,7 @@ export function reapComponentRuns() {
     if (j && Number.isInteger(j.pid) && j.pid > 0) { try { process.kill(j.pid, 0); alive = true; } catch {} }
     let mine = false;
     if (alive) { try { mine = fs.readFileSync(`/proc/${j.pid}/cmdline`, "utf8").includes(String(j.cmd || "").split("/").pop()); } catch {} }
-    if (alive && mine) { try { killTree({ pid: j.pid }); n++; } catch {} }
+    if (alive && mine && killTree({ pid: j.pid })) n++;
     try { fs.rmSync(p, { force: true }); } catch {}
   }
   if (n) log(`[comp] 清掉上一任网关留下的 ${n} 个组件子进程`);

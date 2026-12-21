@@ -415,7 +415,8 @@ final class Session implements Closeable {
         boolean reading;
         String grantKey(){return run.mode+":"+run.serverKey+":"+(device==null?"":device.lease());}
         String trustId(){return CodexTurn.serverFingerprint(accountScope+"\0"+run.cwd+"\0"+nativeGrant.directory()+"\0"+grantKey());}
-        final Map<String,ProjectReview.Ui> basicRequests=new HashMap<>();
+        private record BasicCall(Object requestId,ProjectReview.Ui ui){}
+        final Map<String,BasicCall> basicRequests=new HashMap<>();
         void basicRequest(Object id,JSONObject p,String name)throws IOException{
             String key=p.optString("callId");JSONObject args=p.optJSONObject("arguments");
             if(!run.fullAccess()||!nativeAllowed()||basic==null||!basic.enabled(name)||args==null||args.toString().length()>12000||!p.isNull("namespace")||key.isEmpty()||basicRequests.size()>=4||basicRequests.containsKey(key)){
@@ -431,18 +432,30 @@ final class Session implements Closeable {
                 default->"将电量、存储、机型和系统状态发送给模型？";
             };
             ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
-            basicRequests.put(key,ui);
+            BasicCall call=new BasicCall(id,ui);
+            basicRequests.put(key,call);
             ui.ask("设备工具 · "+name,prompt+(args.length()==0?"":"\n\n"+args),yes->action(()->{
-                if(!live()||basicRequests.get(key)!=ui)return;
+                if(!live()||basicRequests.get(key)!=call)return;
                 if(!yes||!accepts(p)||!nativeAllowed()||!basic.enabled(name)){
-                    basicRequests.remove(key);send(WorkspaceFiles.reply(id,false,"Declined or expired"));return;
+                    basicRequests.remove(key,call);send(WorkspaceFiles.reply(id,false,"Declined or expired"));return;
                 }
                 basic.execute(name,args,run.cwd,()->!privilegedClosed,r->action(()->{
-                    if(!live()||!basicRequests.remove(key,ui))return;
+                    if(!live()||!basicRequests.remove(key,call))return;
                     boolean allowed=accepts(p)&&nativeAllowed()&&basic.enabled(name);
                     send(WorkspaceFiles.reply(id,allowed&&r.optBoolean("ok"),allowed?r.toString():"Authorization expired"));
                 }));
             }));
+        }
+        void resolveBasic(Object requestId){
+            if(requestId==null)return;
+            String want=approvalKey(requestId);
+            for(var it=basicRequests.entrySet().iterator();it.hasNext();){
+                var entry=it.next();
+                if(!approvalKey(entry.getValue().requestId()).equals(want))continue;
+                it.remove();
+                entry.getValue().ui().cancel();
+                return;
+            }
         }
         void deviceRequest(Object id,JSONObject p)throws IOException{
             JSONObject args=p.optJSONObject("arguments");String key=p.optString("callId");
@@ -502,12 +515,21 @@ final class Session implements Closeable {
             loop.schedule(()->action(()->{if(live()&&reading&&seq==deviceReads){deviceReads++;finishDevice(call,new ExecResult(-2,"命令超时"));}}),24,TimeUnit.SECONDS);
         }
         ProjectReview.Ui commandConsent;
-        private record PendingApproval(ProjectReview.Ui dialog,OfficialApproval.Prompt prompt,Object request){}
+        private record PendingApproval(ProjectReview.Ui dialog,OfficialApproval.Prompt prompt,Object request,String method,String itemId){}
         final Map<String,PendingApproval> approvals=new HashMap<>();
         final Map<String,JSONObject> fileItems=new HashMap<>();
         String approvalKey(Object id){return (id instanceof Number?"n:":"s:")+id;}
         void discardApproval(Object id){
             PendingApproval a=approvals.remove(approvalKey(id));if(a!=null)a.dialog.cancel();
+        }
+        void invalidateFileApprovals(String itemId)throws IOException{
+            if(itemId==null||itemId.isEmpty())return;
+            for(var it=approvals.entrySet().iterator();it.hasNext();){
+                PendingApproval a=it.next().getValue();
+                if(OfficialApproval.FILE.equals(a.method())&&itemId.equals(a.itemId())){
+                    it.remove();a.dialog.cancel();send(a.prompt.no());
+                }
+            }
         }
         void clearApprovals(boolean reply)throws IOException{
             for(PendingApproval a:approvals.values()){a.dialog.cancel();if(reply)send(a.prompt.no());}
@@ -517,10 +539,11 @@ final class Session implements Closeable {
             String key=approvalKey(id);
             if(approvals.containsKey(key))return;
             if(!run.fullAccess()||!nativeAllowed()||approvals.size()>=6||reviewFactory==null){send(Wire.refuse(method,id));return;}
-            OfficialApproval.Prompt prompt=OfficialApproval.parse(method,id,p,fileItems.get(p.optString("itemId")));
+            String itemId=p.optString("itemId");
+            OfficialApproval.Prompt prompt=OfficialApproval.parse(method,id,p,fileItems.get(itemId));
             if(prompt==null){send(Wire.refuse(method,id));run.notice("授权范围不完整或不可展示，已拒绝此次请求");return;}
             ProjectReview.Ui ui=reviewFactory.create(run.session,run.id,run.cwd);
-            PendingApproval token=new PendingApproval(ui,prompt,id);approvals.put(key,token);
+            PendingApproval token=new PendingApproval(ui,prompt,id,method,itemId);approvals.put(key,token);
             Consumer<Boolean> choose=allowed->action(()->{
                 if(!approvals.remove(key,token))return;
                 send(allowed&&accepts(p)&&nativeAllowed()?prompt.yes():prompt.no());
@@ -601,7 +624,7 @@ final class Session implements Closeable {
         void cancelConsent(){
             if(attachmentJob!=null)attachmentJob.cancel(true);
             privilegedClosed=true;deviceReads++;deviceQueue.clear();
-            for(ProjectReview.Ui u:basicRequests.values())u.cancel();basicRequests.clear();
+            for(BasicCall b:basicRequests.values())b.ui().cancel();basicRequests.clear();
             if(nativeConsent!=null){nativeConsent.cancel();nativeConsent=null;}
             if(commandConsent!=null){commandConsent.cancel();commandConsent=null;}
         }
@@ -832,6 +855,17 @@ final class Session implements Closeable {
             TurnQuestion q=questions.remove(token);if(q==null||!live())return;
             send(q.response(answers));relay.accept(obj("op","resolved","id",run.id,"token",token,"accepted",answers!=null));
         }
+        void resolveQuestion(Object requestId){
+            if(requestId==null)return;
+            String want=approvalKey(requestId);
+            for(var it=questions.entrySet().iterator();it.hasNext();){
+                TurnQuestion q=it.next().getValue();
+                if(!approvalKey(q.requestId).equals(want))continue;
+                it.remove();
+                relay.accept(obj("op","resolved","id",run.id,"token",q.token,"accepted",false));
+                return;
+            }
+        }
         void cancelQuestions()throws Exception{
             for(String token:java.util.List.copyOf(questions.keySet()))answer(token,null);
         }
@@ -923,7 +957,12 @@ final class Session implements Closeable {
                 }
                 return;
             }
-            if(method.equals("serverRequest/resolved")){discardApproval(p.opt("requestId"));resolveDevice(p.opt("requestId"));return;}
+            if(method.equals("serverRequest/resolved")){
+                Object rid=p.opt("requestId");
+                discardApproval(rid);resolveDevice(rid);resolveBasic(rid);resolveQuestion(rid);
+                if(review!=null)review.resolveRequest(rid);
+                return;
+            }
             if(method.equals("turn/started")){adoptTurn(p.getJSONObject("turn").getString("id"));return;}
             if(method.equals("thread/closed")){end("线程已关闭",true);return;}
             if(turnId.isEmpty())return;
@@ -960,6 +999,15 @@ final class Session implements Closeable {
                     if(method.equals("item/started")){executing.add(item.optString("id"));scheduleTerminals(1500);}
                     if(method.equals("item/completed")){executing.remove(item.optString("id"));scheduleTerminals(350);}
                 }
+                if(run.fullAccess()&&method.equals("item/fileChange/patchUpdated")){
+                    String k=p.optString("itemId");org.json.JSONArray changes=p.optJSONArray("changes");
+                    if(!k.isEmpty()&&changes!=null){
+                        JSONObject updated=obj("id",k,"type","fileChange","changes",changes);
+                        if((fileItems.containsKey(k)||fileItems.size()<12)&&updated.toString().length()<=20000)fileItems.put(k,updated);
+                        else fileItems.remove(k);
+                        invalidateFileApprovals(k);
+                    }
+                }
                 if(run.fullAccess()&&item!=null&&"fileChange".equals(item.optString("type"))){
                     String k=item.optString("id");
                     if(method.equals("item/started")&&fileItems.size()<12&&item.toString().length()<=20000)fileItems.put(k,item);
@@ -977,6 +1025,7 @@ final class Session implements Closeable {
             run.cancelled=true;
             if(!opening||finalizingImages){end("",true);return;}
             for(DeviceCall c:deviceQueue)send(WorkspaceFiles.reply(c.id(),false,"Cancelled"));
+            for(BasicCall b:basicRequests.values())send(WorkspaceFiles.reply(b.requestId(),false,"Cancelled"));
             cancelConsent();clearApprovals(true);
             if(review!=null)review.close(false,true);
             cancelQuestions();
@@ -1200,7 +1249,8 @@ final class Session implements Closeable {
         for(Lane lane:running.values())lane.shutdownLane();
         running.clear();subscribed.clear();releaseUncertain.clear();projectGrants.clear();nativeGrants.clear();
         accountScope="";models=new org.json.JSONArray();
-        ++generation;hostReady=false;clearLogin();plan="";
+        ++generation;hostReady=false;catalogWriting=false;rootsActive=false;clearLogin();plan="";
+        verifiedProvider="";modelEvidence="";toolEvidence="";
         for (ScheduledFuture<?> timer : timers.values()) timer.cancel(false);
         timers.clear(); pending.clear();
         Process p = proc; proc = null;

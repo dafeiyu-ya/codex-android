@@ -7,7 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
-import { log } from "./config.mjs";
+import { PREFIX, log } from "./config.mjs";
+import { devkitProgram } from "./terminal.mjs";
 
 const MAX_FIX_BYTES = 64 * 1024 * 1024;
 const IMG_EXT = new Set(["", ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".heic", ".heif", ".hif", ".avif", ".bmp"]);
@@ -86,18 +87,20 @@ function head(file) {
 
 /** HEIF / AVIF → JPEG（magick 在工具包里；严格环境变量白名单 + 一次性隔离目录 + 解码资源上限） */
 async function toJpeg(src, dst) {
-  let srcEnv;
-  // 和 inlineimg 缩图同一套工具环境（PATH 里有工具包的 magick）；别用 termEnv，它会顺手写终端的钥匙文件
-  try { srcEnv = { ...(await import("./claude.mjs")).toolEnv() }; } catch { srcEnv = { ...process.env }; }
-  // 工具包的 bin 在前，网关自己的 PATH 兜底（找不到 magick 就按真实格式命名，见下）
-  srcEnv.PATH = [srcEnv.PATH, process.env.PATH].filter(Boolean).join(":");
+  const magickBin = devkitProgram("magick") || "magick";
+  const pathParts = [process.env.CCAPP_LOADER_BIN, PREFIX ? `${PREFIX}/bin` : "", process.env.PATH].filter(Boolean);
   const work = path.join(path.dirname(dst), `.imgfix-${crypto.randomBytes(6).toString("hex")}`);
   fs.mkdirSync(work, { recursive: true, mode: 0o700 });
   const env = { HOME: work, TMPDIR: work };
-  for (const k of MAGICK_ENV_ALLOW) if (srcEnv[k] != null) env[k] = String(srcEnv[k]);
+  for (const k of MAGICK_ENV_ALLOW) {
+    if (k === "LD_LIBRARY_PATH" && process.env.POCKET_NATIVE) continue;
+    if (process.env[k] != null) env[k] = String(process.env[k]);
+  }
+  env.PATH = pathParts.join(":");
+  if (process.env.POCKET_NATIVE && process.env.CCAPP_BIONIC_PRELOAD) env.LD_PRELOAD = String(process.env.CCAPP_BIONIC_PRELOAD);
   for (const k of MAGICK_WX_SHIM) if (process.env[k] != null) env[k] = String(process.env[k]);
   return new Promise((ok) => {
-    execFile("magick", [...MAGICK_LIMITS, src + "[0]", "-auto-orient", "-quality", "90", "jpg:" + dst], { timeout: 60000, env, cwd: work, killSignal: "SIGKILL" }, (err) => {
+    execFile(magickBin, [...MAGICK_LIMITS, src + "[0]", "-auto-orient", "-quality", "90", "jpg:" + dst], { timeout: 60000, env, cwd: work, killSignal: "SIGKILL" }, (err) => {
       fs.rmSync(work, { recursive: true, force: true });
       let good = false;
       try { good = !err && sniffImage(head(dst))?.ext === ".jpg"; } catch {}

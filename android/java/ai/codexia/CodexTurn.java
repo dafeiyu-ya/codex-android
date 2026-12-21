@@ -178,10 +178,63 @@ final class CodexTurn {
             case "failed","error"->"失败";case "declined"->"已拒绝";case "cancelled","canceled"->"已取消";
             case "interrupted"->"已中断";default->state;};
     }
+    private boolean secretPath(String raw){
+        if(raw==null||raw.isEmpty())return false;
+        String p=raw.trim();
+        if(p.length()>=2&&p.startsWith("\"")&&p.endsWith("\""))p=p.substring(1,p.length()-1);
+        if(p.equals("/dev/null"))return false;
+        if(p.startsWith("a/")||p.startsWith("b/"))p=p.substring(2);
+        if(!cwd.isEmpty()&&p.startsWith(cwd+"/"))p=p.substring(cwd.length()+1);
+        if(p.startsWith("/"))p=p.substring(1);
+        for(String seg:p.split("[/\\\\]"))if(!seg.isEmpty()&&WorkspaceFiles.denied(seg))return true;
+        return false;
+    }
+    private boolean diffHeaderSecret(String line){
+        if(line.startsWith("diff --git ")){
+            String rest=line.substring("diff --git ".length()).trim();
+            int split=rest.indexOf(" b/");
+            if(split>0)return secretPath(rest.substring(0,split))||secretPath(rest.substring(split+1));
+            int qsplit=rest.indexOf("\" \"");
+            if(qsplit>0)return secretPath(rest.substring(0,qsplit+1))||secretPath(rest.substring(qsplit+2));
+            return secretPath(rest);
+        }
+        if(line.startsWith("--- ")||line.startsWith("+++ "))return secretPath(line.substring(4));
+        if(line.startsWith("rename from "))return secretPath(line.substring("rename from ".length()));
+        if(line.startsWith("rename to "))return secretPath(line.substring("rename to ".length()));
+        if(line.startsWith("copy from "))return secretPath(line.substring("copy from ".length()));
+        if(line.startsWith("copy to "))return secretPath(line.substring("copy to ".length()));
+        return false;
+    }
+    private String sanitizeDiff(String raw){
+        if(raw==null||raw.isEmpty())return "";
+        String[] lines=raw.split("\n",-1);
+        StringBuilder out=new StringBuilder(Math.min(raw.length(),48000));
+        StringBuilder chunk=new StringBuilder();
+        boolean inHeader=true,hasDiffGit=false,sawPlus=false,secret=false;
+        for(int idx=0;idx<lines.length;idx++){
+            String line=lines[idx];
+            boolean startNew=line.startsWith("diff --git ")
+                ||(!hasDiffGit&&line.startsWith("--- ")&&sawPlus);
+            if(startNew&&chunk.length()>0){
+                out.append(secret?"[敏感文件，未展示差异]\n":chunk);
+                chunk.setLength(0);inHeader=true;hasDiffGit=false;sawPlus=false;secret=false;
+            }
+            if(line.startsWith("diff --git "))hasDiffGit=true;
+            if(line.startsWith("@@ "))inHeader=false;
+            if(inHeader){
+                if(line.startsWith("+++ "))sawPlus=true;
+                if(!secret&&diffHeaderSecret(line))secret=true;
+            }
+            chunk.append(line);
+            if(idx<lines.length-1)chunk.append('\n');
+        }
+        if(chunk.length()>0)out.append(secret?"[敏感文件，未展示差异]\n":chunk);
+        return out.toString();
+    }
     void event(String method, JSONObject params) {
         if(ended)return;
         if(method.equals("turn/diff/updated")&&fullAccess()){
-            String patch=params.optString("diff");
+            String patch=sanitizeDiff(params.optString("diff"));
             out.accept(obj("op","diff","id",id,"text",Wire.clip(patch,48000),"limited",patch.length()>48000));return;
         }
         if(fullAccess()&&(method.equals("item/mcpToolCall/progress")||method.equals("item/fileChange/patchUpdated")||method.equals("item/fileChange/outputDelta"))){
@@ -265,12 +318,14 @@ final class CodexTurn {
                 JSONObject change=changes.optJSONObject(n);if(change==null)continue;
                 String path=change.optString("path");if(path.startsWith(cwd+"/"))path=path.substring(cwd.length()+1);
                 if(path.isEmpty())continue;
-                boolean secret=java.util.Arrays.stream(path.split("/")).anyMatch(WorkspaceFiles::denied);
+                JSONObject op=change.optJSONObject("kind");
+                String move=op!=null&&!op.isNull("movePath")?op.optString("movePath"):"";
+                boolean secret=secretPath(path)||secretPath(move);
                 if(secret){patch.append("[敏感文件，未展示差异]\n");continue;}
                 if(firstFile.isEmpty())firstFile=path;
-                JSONObject op=change.optJSONObject("kind");String action=op==null?"update":op.optString("type");
+                String action=op==null?"update":op.optString("type");
                 patch.append(switch(action){case "add"->"新增 ";case "delete"->"删除 ";default->"修改 ";}).append(Wire.clip(path,512));
-                if(op!=null&&!op.isNull("movePath"))patch.append(" → ").append(Wire.clip(op.optString("movePath"),512));
+                if(!move.isEmpty())patch.append(" → ").append(Wire.clip(move,512));
                 patch.append('\n');if(done)patch.append(Wire.clip(change.optString("diff"),8000)).append('\n');
             }
             String state=i.optString("status");boolean failed=state.equals("failed")||state.equals("declined");

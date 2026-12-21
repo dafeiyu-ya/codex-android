@@ -243,7 +243,7 @@ final class NativeRightToolAdapters {
         };
     }
 
-    static final int REQ_BROWSER_FILE = 1803;
+    static final int REQ_BROWSER_FILE = 1804;
 
     static boolean launchBrowserFileChooser(Activity act, boolean disposed, Intent intent, ValueCallback<Uri[]> unused) {
         if (disposed || intent == null) return false;

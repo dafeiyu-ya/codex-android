@@ -19,7 +19,7 @@ import {routeFiles,UPLOAD_DIR} from './gw/files.mjs';
 import {routeTerminal,stopTerms} from './gw/terminal.mjs';
 import {routeGit} from './gw/git.mjs';
 import {routeArc} from './gw/archiver.mjs';
-import {runShutdown} from './gw/crashguard.mjs';
+import {installCrashGuard,runShutdown} from './gw/crashguard.mjs';
 import {routeUsage} from './gw/usage.mjs';
 import {routeExtensions} from './gw/extensions.mjs';
 import {routeComponents,compRecover,componentBusy} from './gw/components.mjs';
@@ -51,7 +51,7 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
 
   if(maintenance)return sendJson(res,503,{error:"正在更换工具包"});
-  const deny = denyReason(req, u) || (/^\/api\/(perm|issue-draft|chat|queue|task|priv|mem|pdf|sessions|session|trash|abort|interrupted|settings|session-model|safe-mode|app|reconcile|work-island|exec-mode|priv|env-facts|ledger|cli|energy|devkit|components|ext|commands|gh|preview|storage|term|git|arc)(?:\/|$)/.test(p) && !req.ccBodySha ? 403 : 0);
+  const deny = denyReason(req, u) || (p.startsWith("/api/") && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
     const now = Date.now();
@@ -63,7 +63,10 @@ const server = http.createServer(async (req, res) => {
     req.resume();
     return sendJson(res, deny, { error: deny === 421 ? "bad host" : "forbidden" });
   }
-  if (req.socket && req.ccAuthed) req.socket.__cc = 1;      // 带凭据过了鉴权：连接槽快满时不挤它（见 guardSlots）；/ 这类不要凭据的页面不算
+  if (req.socket && req.ccAuthed) {
+    req.socket.__cc = 1;      // 带凭据过了鉴权：连接槽快满时不挤它（见 guardSlots）；/ 这类不要凭据的页面不算
+    if (req.socket.__unauthTimer) { clearTimeout(req.socket.__unauthTimer); req.socket.__unauthTimer = null; }
+  }
   // App 核身份用（见 access.mjs 的 proof）：不要令牌，回的东西没有令牌算不出来
   if (req.method === "GET" && p === "/__proof") {
     const r = proofFor(u, localAddr(req));
@@ -99,9 +102,29 @@ const server = http.createServer(async (req, res) => {
 });
 
 
+installCrashGuard();
 fs.mkdirSync(UPLOAD_DIR,{recursive:true,mode:0o700});
 syncGitProjects(PROJECTS);
 server.maxConnections=80;
+server.headersTimeout=15000;
+const SOCKETS=new Set();
+function guardSlots(sock){
+  sock.__at=Date.now();
+  SOCKETS.add(sock);
+  const timer=setTimeout(()=>{if(!sock.__cc&&!sock.destroyed)sock.destroy();},10000);
+  timer.unref?.();
+  sock.__unauthTimer=timer;
+  sock.once('close',()=>{
+    SOCKETS.delete(sock);
+    if(sock.__unauthTimer){clearTimeout(sock.__unauthTimer);sock.__unauthTimer=null;}
+  });
+  if(SOCKETS.size>=60){
+    const unauth=[...SOCKETS].filter(s=>s!==sock&&!s.__cc&&!s.destroyed).sort((a,b)=>(a.__at||0)-(b.__at||0));
+    let drop=SOCKETS.size-59;
+    for(const s of unauth){if(drop--<=0)break;s.destroy();}
+  }
+}
+server.on('connection',guardSlots);
 server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
 const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
 owner.on('line',line=>{try {const msg=JSON.parse(line);

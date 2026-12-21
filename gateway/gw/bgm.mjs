@@ -143,6 +143,10 @@ export async function routeBgm(req, res, u) {
     } catch (e) {
       return sendJson(res, e.status || 400, { ok: false, error: e.message || "upload failed" });
     }
+    if (req.ccBodySha && info.sha256 !== req.ccBodySha) {
+      try { fs.unlinkSync(tmpPath); } catch {}
+      return sendJson(res, 403, { ok: false, error: "body does not match signature" });
+    }
     if (!info.size) {
       try { fs.unlinkSync(tmpPath); } catch {}
       return sendJson(res, 400, { ok: false, error: tz("文件是空的") });

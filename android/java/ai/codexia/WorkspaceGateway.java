@@ -270,12 +270,12 @@ final class WorkspaceGateway {
             try{
                 WorkspaceGateway g=current;
                 if(g!=null&&!g.closing){
-                    if(g.reviews.saving()||g.view==null||g.view.phase!=Session.Phase.READY)throw new IOException("请先结束当前任务或登录");
+                    if(g.reviews.saving()||g.view==null||(g.view.phase!=Session.Phase.READY&&g.view.phase!=Session.Phase.FAILED))throw new IOException("请先结束当前任务或登录");
                     g.maintenanceReplyReset();
                     g.write(new JSONObject().put("op","maintenance"));
                     if(!g.reply.await(6,TimeUnit.SECONDS)||!g.canStop)throw new IOException("请等待队列、模块或组件安装完成");
                     g.close();
-                    if(!g.node.waitFor(4,TimeUnit.SECONDS))throw new IOException("网关未停止，请重启应用");
+                    if(g.node!=null&&!g.node.waitFor(2,TimeUnit.SECONDS))throw new IOException("网关未停止，请重启应用");
                     current=null;
                 }
                 MAIN.post(()->{if(!a.isDestroyed())run.run();});
@@ -284,5 +284,22 @@ final class WorkspaceGateway {
     }
     private volatile CountDownLatch reply;
     private void maintenanceReplyReset(){canStop=false;reply=new CountDownLatch(1);}
-    private void close(){if(closing)return;closing=true;actions.close();MAIN.post(reviews::shutdown);progress=null;session.close();if(node!=null&&node.isAlive())node.destroy();}
+    private final Object closeLock=new Object();
+    private void close(){
+        Process p;
+        synchronized(closeLock){
+            if(closing)return;
+            closing=true;
+            p=node;
+            try{if(writer!=null)writer.close();}catch(IOException ignored){}
+        }
+        actions.close();MAIN.post(reviews::shutdown);progress=null;session.close();
+        if(p!=null&&p.isAlive()){
+            p.destroy();
+            if(Looper.myLooper()!=Looper.getMainLooper()){
+                try{if(!p.waitFor(2500,TimeUnit.MILLISECONDS))p.destroyForcibly();}
+                catch(InterruptedException ex){p.destroyForcibly();Thread.currentThread().interrupt();}
+            }
+        }
+    }
 }

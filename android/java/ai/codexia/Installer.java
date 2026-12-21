@@ -1008,10 +1008,25 @@ final class Installer {
         }
         if (new File(env.usr, PENDING).isFile()) {
             ui.step(Tr.t("上次的开发工具包更新被打断了，接着完成…"));
-            finish();
-            recovered = (recovered == null ? "" : recovered + Tr.t("；")) + Tr.t("上次更新在收尾阶段被打断：重跑首次配置并写好校验基线");
-            if (carrySkipped) recovered += Tr.t("；上次搬用户自装包时卡住，这次跳过，旧目录留在 usr.old-kept");
-            return true;
+            try {
+                finish();
+                recovered = (recovered == null ? "" : recovered + Tr.t("；")) + Tr.t("上次更新在收尾阶段被打断：重跑首次配置并写好校验基线");
+                if (carrySkipped) recovered += Tr.t("；上次搬用户自装包时卡住，这次跳过，旧目录留在 usr.old-kept");
+                return true;
+            } catch (IOException bad) {
+                File trash = usrTrash();
+                clearDirSlot(trash);
+                if (existsEntry(env.usr)) renameOrThrow(env.usr, trash, env.usr.getPath());
+                deleteTree(trash);
+                new File(env.files, CARRY_TRY).delete();
+                if (old.isDirectory() && new File(old, ".devkit-ok").isFile()) {
+                    renameOrThrow(old, env.usr, old.getPath());
+                    recovered = Tr.t("未完成的新工具包无法继续配置：已回滚到旧版本");
+                    return true;
+                }
+                recovered = Tr.t("未完成的工具包安装无法继续：已清理残缺目录，请重新安装");
+                return true;
+            }
         }
         if (!env.usr.exists() && old.isDirectory()) { old.renameTo(env.usr); did = true; recovered = Tr.t("新版没换上：退回旧版"); }   // 新版没成：退回旧版
         if (neu.exists()) { deleteTree(neu); did = true; recovered = (recovered == null ? "" : recovered + Tr.t("；")) + Tr.t("删掉解到一半的新版"); }   // 解到一半的残骸

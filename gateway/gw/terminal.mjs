@@ -170,7 +170,17 @@ export function termEnv(){
   for(const k of ['CCAPP_NODUMP','CCAPP_TOKEN_FILE','CCAPP_SPAWN_KEY','CCAPP_FILES_SHA','CCAPP_SELF_EXE','TERMUX_EXEC__PROC_SELF_EXE','LD_LIBRARY_PATH'])delete env[k];
   return env;
 }
-export function killTree(child){ if(child?.pid>0&&child.exitCode===null){try{process.kill(-child.pid,'SIGTERM');}catch{child.kill('SIGTERM');}} }
+export function killTree(child) {
+  if (!(child?.pid > 0) || child.exitCode != null) return false;
+  try { process.kill(-child.pid, "SIGTERM"); return true; }
+  catch {
+    try {
+      if (typeof child.kill === "function") return child.kill("SIGTERM");
+      process.kill(child.pid, "SIGTERM");
+      return true;
+    } catch { return false; }
+  }
+}
 export function stopTerms(){
   const pending=TERMS.size>0||closingTerms>0;
   for(const t of TERMS.values())termKill(t);

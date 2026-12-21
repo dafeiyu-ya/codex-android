@@ -418,7 +418,10 @@ public class MainActivity extends Activity {
                 java.util.List<String> selected=chooseModules(new org.json.JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8)));
                 keepInstallAlive();
                 ins.installModules(bytes,selected,pin.getString("base"),pin.getJSONObject("gz").getString("sha256"),false);
-            } else if(!env.devkitReady())installFirstDevkit(ins);
+            } else if(!env.devkitReady()||!env.ldsoMatches()){
+                if(env.devkitReady()&&!env.ldsoMatches())say(Tr.t("开发工具包与当前应用加载器不匹配，需要重新安装"));
+                installFirstDevkit(ins);
+            }
             if(!env.devkitReady()||!env.ldsoMatches())throw new java.io.IOException("工具包尚未就绪，请重新安装");
             ins.ensureGateway();
             String key=Long.toString(env.devkitInfo().optLong("at"));

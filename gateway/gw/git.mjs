@@ -595,9 +595,9 @@ async function handleGit(req, res, p, u) {
     const name = String(body.name || "").trim(), email = String(body.email || "").trim();
     if (!name || /[\r\n\0]/.test(name+email) || !/^[^@\s]+@[^@\s]+$/.test(email)) return sendJson(res, 400, { error: tz("名字和邮箱都要填") });
     const scope=body.global===false?'--local':'--global';
-    const r1 = await git(root, ["config", scope, "user.name", name]);
+    const r1 = await git(root, ["config", scope, "--", "user.name", name]);
     if (r1.code) return sendJson(res, 500, { error: r1.err || r1.out.trim() || "git config user.name failed" });
-    const r2 = await git(root, ["config", scope, "user.email", email]);
+    const r2 = await git(root, ["config", scope, "--", "user.email", email]);
     if (r2.code) return sendJson(res, 500, { error: r2.err || r2.out.trim() || "git config user.email failed" });
     return sendJson(res, 200, { ok: true });
   }
@@ -606,12 +606,18 @@ async function handleGit(req, res, p, u) {
     // 撤销一个文件的改动：改回上次提交时的样子；新文件（没被 git 记录过的）直接删掉
     const file = gitRel(root, String(body.file || ""));
     if (!file) return sendJson(res, 400, { error: "file required" });
+    const full = path.join(root, file);
+    let isDir = false; try { isDir = fs.lstatSync(full).isDirectory(); } catch {}
+    if (isDir) return sendJson(res, 400, { error: tz("一次只能撤销一个文件") });
     const st = await git(root, ["status", "--porcelain=v1", "-z", "--", file]);
     // git 失败时 out 也是空的：以前当成“没有改动”假报成功（196 Git 域第 9 条）
     if (st.code) return sendJson(res, 500, { error: st.err || tz("读不出这个文件的状态") });
     if (!st.out) return sendJson(res, 200, { ok: true, message: tz("没有改动") });
-    if (st.out.startsWith("??")) {
-      try { fs.rmSync(path.join(root, file), { recursive: true, force: true }); } catch (e) { return sendJson(res, 500, { error: e.message }); }
+    const entries = st.out.split("\0").filter(Boolean);
+    if (entries.length === 1 && entries[0] === `?? ${file}`) {
+      try { fs.rmSync(full, { force: true }); } catch (e) { return sendJson(res, 500, { error: e.message }); }
+    } else if (entries.length === 1 && entries[0].startsWith("?? ")) {
+      return sendJson(res, 400, { error: tz("一次只能撤销一个文件") });
     } else {
       // 上次提交里没有这个路径（已暂存的新文件、重命名的新名字，或还没有任何提交）：改回去就是没有它 ——
       // 取消跟踪再删掉，跟没跟踪过的新文件一样；重命名还要把旧文件从上次提交里取回来（#106 07-004）

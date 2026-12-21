@@ -57,7 +57,6 @@ function resolveKernelPath(rawPath) {
   let cur = "/";
   let hops = 0;
   let i = 0;
-  let nonexistentTail = false;
   while (i < segs.length) {
     const seg = segs[i++];
     if (seg === "..") {
@@ -65,18 +64,16 @@ function resolveKernelPath(rawPath) {
       continue;
     }
     const next = cur === "/" ? "/" + seg : cur + "/" + seg;
-    if (!nonexistentTail) {
-      let lst = null;
-      try { lst = fs.lstatSync(next); } catch { nonexistentTail = true; }
-      if (lst && lst.isSymbolicLink()) {
-        if (++hops > 40) return { path: next, loop: true };
-        let target = "";
-        try { target = fs.readlinkSync(next); } catch { return { path: next, loop: true }; }
-        const tSegs = target.split("/").filter((x) => x && x !== ".");
-        if (path.isAbsolute(target)) cur = "/";
-        segs.splice(i, 0, ...tSegs);
-        continue;
-      }
+    let lst = null;
+    try { lst = fs.lstatSync(next); } catch {}
+    if (lst && lst.isSymbolicLink()) {
+      if (++hops > 40) return { path: next, loop: true };
+      let target = "";
+      try { target = fs.readlinkSync(next); } catch { return { path: next, loop: true }; }
+      const tSegs = target.split("/").filter((x) => x && x !== ".");
+      if (path.isAbsolute(target)) cur = "/";
+      segs.splice(i, 0, ...tSegs);
+      continue;
     }
     cur = next;
   }
