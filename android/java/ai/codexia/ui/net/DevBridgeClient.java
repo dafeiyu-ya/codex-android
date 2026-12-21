@@ -252,7 +252,7 @@ public final class DevBridgeClient {
     }
 
     public static SessionsResult fetchSessions(Context ctx, int limit) {
-        int clamped = Math.max(50, Math.min(5000, limit));
+        int clamped = Math.max(50, Math.min(SessionSummary.LIST_LIMIT, limit));
         FetchResult res = getJsonWithAutoRefresh(ctx, "/api/sessions?limit=" + clamped);
         if (!res.ok()) return new SessionsResult(false, null, res.endpoint(), res.error());
         try {

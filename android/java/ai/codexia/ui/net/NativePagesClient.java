@@ -24,7 +24,6 @@ public final class NativePagesClient {
     private static final int TIMEOUT_MCP_CLI_MS = 28_000;
     private static final int TIMEOUT_PROJECTS_MS = 12_000;
     private static final int TIMEOUT_PROJECT_GIT_MS = 310_000;
-    private static final int TIMEOUT_PROJECT_DEL_DIR_MS = 60_000;
     private static final int TIMEOUT_MODELS_MS = 15_000;
 
     public record CapsResult(boolean ok, CapsModels.CapsData data, String error) {}
@@ -204,9 +203,9 @@ public final class NativePagesClient {
         return res.ok() ? parseProjectWhereBody(res.body()) : new ProjectWhereResult(false, "", safeErr(res.error()));
     }
 
-    public static ProjectOpResult deleteProject(Context ctx, String id, boolean withDir) {
-        String path = "/api/projects/" + enc(id) + (withDir ? "?withDir=1" : "");
-        int timeoutMs = withDir ? TIMEOUT_PROJECT_DEL_DIR_MS : TIMEOUT_PROJECTS_MS;
+    public static ProjectOpResult deleteProject(Context ctx, String id) {
+        String path = "/api/projects/" + enc(id);
+        int timeoutMs = TIMEOUT_PROJECTS_MS;
         DevBridgeClient.FetchResult res = DevBridgeClient.deleteJsonWithAutoRefresh(ctx, path, null, timeoutMs);
         return res.ok() ? new ProjectOpResult(true, "") : new ProjectOpResult(false, safeErr(res.error()));
     }

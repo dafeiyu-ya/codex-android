@@ -39,7 +39,7 @@ export function record(r,s){
     // the current bucket; a failed write must not mutate the previous snapshot.
     const next={...d,quarters:{...d.quarters}},key=Math.floor(r.usageAt/part);
     if(isPlain(next.quarters[key]))next.quarters[key]=structuredClone(next.quarters[key]);
-    put(next,s,r.usage,r.usageAt,r.toolCount,s.model||identity.model);
+    put(next,s,r.usage,r.usageAt,r.toolCount,r.model||s.model||identity.model);
     if(saveState(file,next,{pretty:false}))db=next;
   }catch{}
 }

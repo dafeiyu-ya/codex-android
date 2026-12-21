@@ -1770,6 +1770,8 @@ function itemsToBlocks(items, opts) {
     var item = list[idx];
     if (!item || typeof item !== "object") continue;
 
+    // A locally removed question still separates two independent Codex turns.
+    if (item.role === "turn_boundary") { closeMessage(); continue; }
     if (item.role === "tool_result") continue;
 
     if (item.role === "turn_note") {

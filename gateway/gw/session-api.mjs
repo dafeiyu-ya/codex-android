@@ -1,3 +1,4 @@
+import {effectiveSession} from './session-defaults.mjs';
 import {selection,defaults,scopedPatch} from './model-providers.mjs';
 import {projectById} from './projects.mjs';
 import {mcpSummary} from './codex-extensions.mjs';
@@ -13,7 +14,7 @@ import {RUNS} from './runs.mjs';
 import {QUEUE,pump,parallelLimit} from './queue.mjs';
 import {CFG} from './config.mjs';
 import {NEXT,readJsonObj,sendJson} from './http.mjs';
-import {getSession,identity,listSessions,persist} from './runs.mjs';
+import {getSession,identity,listSessions,persist,searchSessions} from './runs.mjs';
 import {busy} from './queue.mjs';
 import {publish} from './bus.mjs';
 import {loadState, saveState} from './statefile.mjs';
@@ -22,26 +23,21 @@ import {SETTINGS as settings,configFile} from './settings-store.mjs';
 const touched = s=>{if(!persist(s))throw Object.assign(new Error('会话未能保存'),{status:507});publish({type:'sessions_changed',ids:[s.id],op:'update'});};
 export async function routeSessionApi(req,res,u,p){
   const get=req.method==='GET';const ok=v=>sendJson(res,200,v);
-  const {model,effort:defaultEffort}=defaults(identity,settings);
+  const {model}=defaults(identity,settings);
+  const projectId=u.searchParams.get('projectId')||u.searchParams.get('project')||'';
+  const draft={model:u.searchParams.get('model'),effort:u.searchParams.get('effort')};
   const {id:pid,chat,active:provider,providers}=selection(identity);
   const publicSettings=()=>{
     const {providerDefaults,...safe}=settings;
     return {...safe,...defaults(identity,settings),provider:pid,permissionMode:currentMode(),maxParallel:parallelLimit(),maxParallelCap:4,workspace:CFG.workspace};
   };
   if(get && p==='/api/sessions'){
-    const sessions=listSessions();return ok({sessions:sessions.slice(0,Number(u.searchParams.get('limit'))||5000),total:sessions.length,workspace:CFG.workspace});
+    const all=listSessions(Infinity),limit=Math.min(5000,Math.max(1,Number(u.searchParams.get('limit'))||150));
+    const sessions=all.slice(0,limit);
+    return ok({sessions,count:sessions.length,total:all.length,workspace:CFG.workspace});
   }
-  if(get && p==='/api/sessions/search') {
-    const q=String(u.searchParams.get('q')||'').toLowerCase();
-    const results=listSessions().filter(s=>s.title.toLowerCase().includes(q)||getSession(s.id).turns.some(t=>(t.user+t.answer).toLowerCase().includes(q)));
-    for(const hit of results){
-      const msgs=getSession(hit.id).turns.flatMap(t=>[t.user,t.answer]).filter(t=>t.toLowerCase().includes(q));
-      hit.count=msgs.length;hit.inTitle=hit.title.toLowerCase().includes(q);
-      const text=msgs[0]||hit.title;hit.snippet=text.slice(Math.max(0,text.toLowerCase().indexOf(q)-48)).slice(0,160);
-    }
-    return ok({q,results,total:results.length});
-  }
-  if(get && p==='/api/trash')return ok({items:listSessions(5000,true),keepDays:0});
+  if(get && p==='/api/sessions/search')return ok(await searchSessions(u.searchParams.get('q')||''));
+  if(get && p==='/api/trash')return ok({items:listSessions(Infinity,true),keepDays:0});
   if(get && p==='/api/status')return ok({ok:true,product:'pocket',appVersion:process.env.CCAPP_APP_VERSION||'',version:(process.env.POCKET_CLI_VERSION||'0.179.0'),ready:identity.ready,hasLedger:true,safeMode:!!settings.safeMode,busy:!!RUNS.size,running:RUNS.size,queued:QUEUE.length,held:QUEUE.filter(q=>q.held).length,pid:process.pid,uptimeMs:process.uptime()*1000,providerLabel:provider.label,keyMode:chat||identity.loggedIn?provider.keyMode:'none',auth:{loggedIn:chat&&identity.loggedIn},workspace:CFG.workspace,provider:pid,model});
   if(get && p==='/api/notices')return ok({items:[]});
 
@@ -49,14 +45,12 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/login/status')return ok({loggedIn:chat&&identity.loggedIn,authMethod:chat?(identity.loggedIn?'chatgpt':'none'):'apiKey',loginMode:chat,limits:chat?identity.limits||undefined:undefined});
   if(get && p==='/api/models') {
     const currentSession=getSession(u.searchParams.get('sid'));
-    const project=projectById(u.searchParams.get('projectId')||u.searchParams.get('project'));
-    const current=currentSession?.model||u.searchParams.get('model')||project?.model||model;
+    const {model:current,effort}=effectiveSession(currentSession,projectId,draft);
     const choices=identity.models.length?identity.models:model?[{id:model,name:model}]:[];
-    const effort=currentSession?.effort||u.searchParams.get('effort')||(current===project?.model?project.effort:'')||(current===model?defaultEffort:'')||'';
     const prior=currentSession?.turns.at(-1);
     const contextWindow=(current&&currentSession?.lastWindow?.model===current?currentSession.lastWindow.tokens:0)
       ||(current&&prior?.model===current?prior.contextWindow:0)||choices.find(v=>v.id===current)?.context_window||0;
-    return ok({contextWindow,compactLine:settings.autoCompactWindow>=100000&&settings.autoCompactWindow<=1000000?settings.autoCompactWindow:0,provider:pid,listProvider:pid,current,defaultModel:identity.model,effort,nativeModels:true,
+    return ok({contextWindow,compactLine:settings.autoCompactWindow>=100000&&settings.autoCompactWindow<=1000000?settings.autoCompactWindow:0,provider:pid,globalProvider:pid,listProvider:pid,current,defaultModel:identity.model,effort,nativeModels:true,
       providers,models:choices,
       effortLevels:choices.find(v=>v.id===current)?.efforts||[]});
   }
@@ -92,8 +86,8 @@ export async function routeSessionApi(req,res,u,p){
     const packages=settings.safeMode?[]:listSkills().filter(x=>!x.orphan&&x.mode!=='off'&&!/["\\\x00-\x1f]/.test(x.dir));
     const skills=packages.map(x=>x.dir);
     const shortcuts=packages.map(x=>({name:'skill '+(/\s/.test(x.dir)?'"'+x.dir+'"':x.dir),cat:'技能',desc:x.name,hint:x.description.slice(0,100)}));
-    const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||CFG.workspace)).map(([name,c])=>({name,desc:c.desc,hint:c.hint,custom:true,cat:'常用指令'}));
-    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:pid,model:session?.model||model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
+    const custom=settings.safeMode?[]:Object.entries(cmdDescs(session?.cwd||projectById(projectId)?.path||CFG.workspace)).map(([name,c])=>({name,desc:c.desc,hint:c.hint,custom:true,cat:'常用指令'}));
+    return ok({workspace:CFG.workspace,settings:{permissionMode:mode},provider:pid,model:effectiveSession(session,projectId).model,loggedIn:identity.loggedIn,tools,skills,mcpServers:mcpSummary(sid),
       rules:{allow:[],ask:tools,deny},
        slashCommands:[...['login','new','clear','rename','undo','skill','compact','tools','permissions','diff','plan','review','device','full','insane'].map(name=>({name,cat:'内置命令'})),...custom,...shortcuts]});
   }
@@ -112,9 +106,8 @@ export async function routeSessionApi(req,res,u,p){
   if(get && p==='/api/safe-mode')return ok({on:!!settings.safeMode});
   if(get && p==='/api/session-model'){
     const s=getSession(u.searchParams.get('sessionId')||u.searchParams.get('id'));
-    const project=projectById(u.searchParams.get('projectId')||u.searchParams.get('project'));
-    const inherited={provider:pid,model:project?.model||model,effort:project?.effort||defaultEffort};
-    return ok({provider:pid,model:s?.model||u.searchParams.get('model')||inherited.model,defaultModel:model,inherited,own:!!s?.model,effort:s?.effort||u.searchParams.get('effort')||(!s?.model?inherited.effort:''),cwd:s?.cwd||CFG.workspace,permissionMode:currentMode(s,u.searchParams.get('projectId'))});
+    if((u.searchParams.get('sessionId')||u.searchParams.get('id'))&&(!s||s.deleted))return sendJson(res,404,{error:'会话不存在'});
+    return ok(effectiveSession(s,projectId,draft));
   }
   if(get)return NEXT;
   const match=p.match(/^\/api\/session\/([0-9a-f-]{36})(?:\/(rename|pin|misc))?$/);
@@ -160,28 +153,52 @@ export async function routeSessionApi(req,res,u,p){
     return ok({...publicSettings(),ok:true});
   }
   if(p==='/api/session-model'){
-    const s=getSession(b.sessionId||b.id);if(!s)return sendJson(res,404,{error:'会话不存在'});
+    const s=getSession(b.sessionId||b.id);if(!s||s.deleted)return sendJson(res,404,{error:'会话不存在'});
     if(b.provider&&b.provider!==pid||busy(s.id))return sendJson(res,409,{error:'当前会话忙或接口已变化'});
     const chosen=b.reset?'':b.model??s.model??'';
     const effort=b.reset?'':b.effort??(chosen===s.model?s.effort||'':'');
-    const item=identity.models.find(m=>m.id===(chosen||model));
+    const item=identity.models.find(m=>m.id===(chosen||effectiveSession(s).inherited.model));
     if(typeof chosen!=='string'||chosen&&!item||typeof effort!=='string'||effort&&!item?.efforts?.includes(effort))return sendJson(res,400,{error:'型号或思考强度不可用'});
-    s.model=chosen;s.effort=effort;
-    touched(s);return ok({ok:true,provider:pid,model:s.model||model,effort:s.effort});
+    const next={...s,model:chosen,effort};
+    touched(next);const view=effectiveSession(next);
+    publish({type:'session_model',sessionId:s.id,provider:pid,model:view.model,effort:view.effort});
+    return ok({ok:true,...view});
   }
-  const ids=match?[match[1]]:b.ids,done=[],failed=[],locked=[];
-  if(!Array.isArray(ids))return sendJson(res,400,{error:'invalid ids'});
-  for(const id of ids){
-    const s=getSession(id);if(!s){failed.push(id);continue;}
-    if(match?.[2]==='rename')s.title=String(b.title||s.title).slice(0,150);
-    else if(match?.[2]==='pin')s.pinned=b.pin?Date.now():0;
-    else if(match?.[2]==='misc')s.misc=!!b.misc;
-    else if(req.method==='DELETE'||!match){
-      if(busy(id)){locked.push(id);continue;}
-      s.deleted=p!=='/api/trash/restore';if(s.deleted)publish({type:'session_gone',id});
-    } else return NEXT;
-    touched(s);done.push(id);
-    if(match?.[2])publish({type:'session_meta',sessionId:id,op:match[2],title:s.title,pinned:s.pinned,misc:!!s.misc});
+  if(match?.[2]){
+    if(req.method!=='POST')return NEXT;
+    const s=getSession(match[1]);if(!s||s.deleted)return sendJson(res,404,{error:'会话不存在'});
+    const op=match[2],next={...s};
+    if(op==='rename'){
+      if(typeof b.title!=='string'||!b.title.trim())return sendJson(res,400,{error:'会话标题不能为空'});
+      next.title=[...b.title.trim()].slice(0,150).join('');
+    }else if(typeof b[op]!=='boolean')return sendJson(res,400,{error:'参数无效'});
+    else if(op==='pin')next.pinned=b.pin?Date.now():0;
+    else next.misc=b.misc;
+    touched(next);
+    const meta={title:next.title,pinned:next.pinned||0,misc:!!next.misc};
+    publish({type:'session_meta',sessionId:next.id,op,...meta});return ok({ok:true,...meta});
   }
-  return ok({ok:!locked.length&&!failed.length,done,failed,busy:locked});
+  if(req.method!==(match?'DELETE':'POST'))return NEXT;
+  const restore=p==='/api/trash/restore',ids=match?[match[1]]:b.ids,done=[],failed=[],locked=[];
+  if(!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'))return sendJson(res,400,{error:'未选择会话'});
+  for(const id of new Set(ids)){
+    const s=getSession(id);let error='';
+    if(!s||!!s.deleted!==restore)error=restore&&s?'exists':'not_found';
+    else if(busy(id)){error='busy';locked.push(id);}
+    else{
+      const next={...s,deleted:!restore};
+      if(restore)delete next.deletedAt;else next.deletedAt=Date.now();
+      if(!persist(next))error='write_failed';
+    }
+    if(error){
+      if(match)return sendJson(res,error==='busy'?409:error==='write_failed'?507:404,
+        {ok:false,error,message:error==='busy'?'会话正在运行或排队':error==='write_failed'?'会话未能保存':'会话不存在'});
+      failed.push(restore?{id,error}:id);continue;
+    }
+    done.push(id);
+    if(!restore){revoke(id);publish({type:'session_gone',id});}
+  }
+  if(done.length)publish({type:'sessions_changed',op:restore?'restore':'trash',ids:done});
+  // Batch transport succeeded. Android reads the three sets separately; busy is a subset of failed.
+  return ok({ok:true,done,failed,busy:locked});
 }

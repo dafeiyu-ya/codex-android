@@ -56,10 +56,11 @@ public final class Trace {
                 System.out.println("PASS: browser-only cancel, stale result rejection, timeout, callback error, re-login, redaction, logout");return;
             }
             File dir=new File(System.getProperty("java.io.tmpdir")).getCanonicalFile();
+            File moved=java.nio.file.Files.createDirectory(dir.toPath().resolve("moved")).toFile();
             String original="";
             for(int i=1;i<=3;i++){
                 String id="work-"+i;
-                s.workspaceTurn(Wire.obj("scope",complete.scope,"id",id,"thread",i==3?original:"","cwd",dir.getPath(),"message","relay-check:"+id),dir);
+                s.workspaceTurn(Wire.obj("scope",complete.scope,"id",id,"thread",i==3?original:"","previousCwd",i==3?dir.getPath():"","cwd",i==3?moved.getPath():dir.getPath(),"message","relay-check:"+id),dir);
                 until(v->v.phase==Session.Phase.SENDING); ready();
                 StringBuilder output=new StringBuilder();String bound="";int ends=0;
                 for(org.json.JSONObject ev:wire){
@@ -83,6 +84,7 @@ public final class Trace {
                 if(i==2&&original.equals(bound))throw new AssertionError("cross-session reuse");
                 if(i==3&&!original.equals(bound))throw new AssertionError("resume failed");
             }
+            System.out.println("PASS stale warm resume, same-thread settings update, directory readback and turn binding");
             System.out.println("PASS protocol image event, deferred original read, deduplication, no stale image or raw payload on gateway");
             java.util.concurrent.LinkedBlockingQueue<WorkspaceFiles.Change> previews=new java.util.concurrent.LinkedBlockingQueue<>();
             s.reviewWith(new ProjectReview.Ui(){

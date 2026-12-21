@@ -17,6 +17,7 @@ public record SessionSummary(
     int sizeKb,
     String cwd
 ) {
+    public static final int LIST_LIMIT = 5000;
     public record Page(List<SessionSummary> sessions, int total, String workspace) {}
 
     public static Page parsePage(String json) {

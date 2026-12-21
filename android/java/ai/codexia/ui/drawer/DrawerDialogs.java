@@ -206,11 +206,11 @@ public final class DrawerDialogs {
             .setNegativeButton(NativeTheme.t("取消"), null), theme);
     }
 
-    static void confirmClearMisc(Context ctx, NativeTheme theme, List<String> ids, int keepDays, DrawerCallbacks cb) {
+    static void confirmClearMisc(Context ctx, NativeTheme theme, List<String> ids, DrawerCallbacks cb) {
         if (ids == null || ids.isEmpty() || cb == null) return;
         showNoAnim(ThemeDialogHelper.alertBuilder(ctx, theme)
             .setTitle(NativeTheme.t("清空杂项"))
-            .setMessage(NativeTheme.f("将杂项里的 {0} 个会话移入回收站？（保留 {1} 天内可恢复）", ids.size(), keepDays))
+            .setMessage(NativeTheme.f("把杂项里的 {0} 个会话移进回收站？", ids.size()))
             .setPositiveButton(NativeTheme.t("移入回收站"), (d, w) -> cb.onClearMiscSessions(ids))
             .setNegativeButton(NativeTheme.t("取消"), null), theme);
     }
@@ -219,17 +219,17 @@ public final class DrawerDialogs {
         if (cb == null) return;
         showNoAnim(ThemeDialogHelper.alertBuilder(ctx, theme)
             .setTitle(NativeTheme.t("彻底删除"))
-            .setMessage(NativeTheme.t("彻底删除这个会话？删除后不可恢复。"))
+            .setMessage(NativeTheme.f("清除 {0} 条本地记录？无法恢复，不删除官方线程。", 1))
             .setPositiveButton(NativeTheme.t("彻底删除"), (d, w) -> cb.onPurgeTrash(id))
             .setNegativeButton(NativeTheme.t("取消"), null), theme);
     }
 
-    static void confirmEmptyTrash(Context ctx, NativeTheme theme, int count, DrawerCallbacks cb) {
-        if (cb == null || count <= 0) return;
+    static void confirmEmptyTrash(Context ctx, NativeTheme theme, List<String> ids, DrawerCallbacks cb) {
+        if (cb == null || ids.isEmpty()) return;
         showNoAnim(ThemeDialogHelper.alertBuilder(ctx, theme)
             .setTitle(NativeTheme.t("清空回收站"))
-            .setMessage(NativeTheme.f("彻底删除回收站里的全部 {0} 个会话？不可恢复。", count))
-            .setPositiveButton(NativeTheme.t("全部删除"), (d, w) -> cb.onEmptyTrash())
+            .setMessage(NativeTheme.f("清除 {0} 条本地记录？无法恢复，不删除官方线程。", ids.size()))
+            .setPositiveButton(NativeTheme.t("全部删除"), (d, w) -> cb.onEmptyTrash(ids))
             .setNegativeButton(NativeTheme.t("取消"), null), theme);
     }
 

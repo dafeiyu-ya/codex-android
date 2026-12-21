@@ -66,7 +66,7 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
     private int searchTotal;
     private String searchError = "";
     private List<DrawerModels.TrashItem> trashItems = List.of();
-    private int trashKeepDays = 30;
+    private int trashKeepDays = 0;
     private LiveStatusModels.LiveSnapshot liveSnapshot = LiveStatusModels.LiveSnapshot.EMPTY;
     private List<String> visibleMiscIds = List.of();
     private final Map<String, Boolean> foldState = new HashMap<>();
@@ -136,7 +136,7 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
                 }
             }
             @Override public void onEmptyTrash() {
-                DrawerDialogs.confirmEmptyTrash(ctx, SessionDrawerView.this.theme, trashItems.size(), callbacks);
+                DrawerDialogs.confirmEmptyTrash(ctx, SessionDrawerView.this.theme, DrawerModels.trashIds(trashItems), callbacks);
             }
         });
 
@@ -275,7 +275,7 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
 
     public void setTrash(List<DrawerModels.TrashItem> items, int keepDays, String error) {
         this.trashItems = items == null ? List.of() : List.copyOf(items);
-        this.trashKeepDays = keepDays > 0 ? keepDays : 30;
+        this.trashKeepDays = Math.max(0, keepDays);
         setModeStatus(Mode.TRASH, error != null && !error.isEmpty() ? NativeTheme.f("回收站读取失败：{0}", error) : "");
         if (mode == Mode.TRASH) rebuildRows();
     }
@@ -415,7 +415,7 @@ public final class SessionDrawerView extends LinearLayout implements DrawerListA
         rebuildRows();
     }
 
-    @Override public void onClearMiscClicked() { DrawerDialogs.confirmClearMisc(ctx, theme, visibleMiscIds, trashKeepDays, callbacks); }
+    @Override public void onClearMiscClicked() { DrawerDialogs.confirmClearMisc(ctx, theme, visibleMiscIds, callbacks); }
     @Override public void onSessionClicked(SessionSummary summary, boolean hasHit) {
         if (callbacks != null) callbacks.onSelectSession(summary, hasHit ? searchQuery.trim() : "");
     }

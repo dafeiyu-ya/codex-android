@@ -202,7 +202,7 @@ public final class DrawerLogic {
 
     private static String normalizeForSearch(String s) {
         if (s == null || s.isEmpty()) return "";
-        return s.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
     }
 
     private static String[] timeBucket(long mtime, long today, long week, long month) {

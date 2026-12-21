@@ -1,6 +1,7 @@
 import {rememberEvent} from './run-replay.mjs';
 import {textClock,stepInput,stepOutcome} from './stream-delivery.mjs';
-import {apiId,defaults} from './model-providers.mjs';
+import {apiId} from './model-providers.mjs';
+import {effectiveSession} from './session-defaults.mjs';
 import {beginMcp,noteMcp,resetMcp} from './mcp-state.mjs';
 import {bindTools} from './thread-tools.mjs';
 import {checkedAttachments} from './turn-input.mjs';
@@ -69,6 +70,10 @@ function emit(r,event){
   rememberEvent(r,msg);publish(msg);
 }
 export function pump(){state();begin();}
+function usableDirectory(dir){
+  try{return !!dir&&fs.realpathSync(dir)===dir&&fs.statSync(dir).isDirectory()&&!pathBlocked(dir);}
+  catch{return false;}
+}
 function begin(){
   if(!identity.ready||!identity.loggedIn)return;
   while(RUNS.size<parallelLimit()){
@@ -78,7 +83,7 @@ function begin(){
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
     if(!s||s.deleted){state();continue;}
-    if(r.permissionKey!==permissionKey(s)){
+    if(r.permissionKey!==permissionKey(s)||!usableDirectory(s.cwd)){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
     Object.assign(r,{permMode:queuedMode(r),log:[],answer:'',timeline:[],perms:[],startedAt:Date.now(),cwd:s.cwd});
@@ -106,7 +111,7 @@ function begin(){
     }else if(r.skill){end(r,{error:'当前工作方式不加载所选技能，请重新发送'});return;}
     r.skillRoots=skill?.roots||[];
     const delivery={op:'turn',skill,reviewOnly:!!r.reviewOnly,planOnly:!!r.planOnly,mcp,installedTools:exclusive(r.permMode)?toolInventory():[],dirs:exclusive(r.permMode)?(SETTINGS.addDirs||[]):[],id:r.id,mode:r.permMode,scope:identity.scope,autoCompactWindow:SETTINGS.autoCompactWindow||0,sid:s.id,
-      cwd:s.cwd,knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:s.model||defaults(identity,SETTINGS).model||'',effort:s.effort||(!s.model?defaults(identity,SETTINGS).effort:'')};
+      cwd:s.cwd,previousCwd:s.threadCwd||'',knownExec:!s.devThread&&s.registeredExec===true,thread:s.devThread?'':s.threadId||'',message:r.text,attachments:r.attachments||[],model:r.model,effort:r.effort};
     if(JSON.stringify(delivery).length>175000){end(r,{error:'任务配置过大，请减少技能、MCP 或附件后重试'});return;}
     command(delivery);
   }
@@ -209,8 +214,8 @@ export function onHost(m){
     if(toolNotice)note(r,toolNotice);
     if(s.devThread){s.previousThread=s.threadId;delete s.devThread;}
     r.deviceSource=String(m.deviceSource||'');s.lastDeviceSource=r.deviceSource;
-    r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;s.model=m.model||s.model;
-    r.model=s.model||identity.model;
+    r.execution=m.execution;s.lastExecution=m.execution;s.threadId=m.thread;delete s.threadCwd;
+    r.model=m.model||r.model||identity.model;
     const prior=s.turns.at(-1);
     if(s.lastWindow?.model===r.model&&s.lastWindow?.tokens>0)r.window=s.lastWindow.tokens;
     else if(prior?.model===r.model&&prior?.contextWindow>0)r.window=prior.contextWindow;
@@ -400,7 +405,7 @@ export async function routeQueue(req,res,u,p){
   if(b.projectId&&!project)return sendJson(res,404,{error:'项目不存在'});
   const cwd=s?.cwd||project?.path||CFG.workspace;
 
-  if(pathBlocked(cwd)||!fs.statSync(cwd).isDirectory())return sendJson(res,403,{error:'工作目录不可用'});
+  if(!usableDirectory(cwd))return sendJson(res,403,{error:'工作目录不可用'});
   let skill=null;
   if(/^\/skill(?:\s|$)/.test(text)||text.startsWith('$')){
     try{skill=parseSkill(text);}catch(e){return sendJson(res,400,{error:e.message});}
@@ -419,21 +424,23 @@ export async function routeQueue(req,res,u,p){
     return sendJson(res,200,{id:active.id,sessionId:sid,started:true,injected:true});
   }
   if(b.pin?.provider&&b.pin.provider!==(identity.provider||'codex'))return sendJson(res,409,{error:'接口已变化，请重新选择模型'});
-  if(s?.model&&apiId(identity.provider)&&!identity.models.some(m=>m.id===s.model))return sendJson(res,409,{error:'接口不再包含旧型号，请重新选型'});
+  // Resolve once at admission, including effort and the actual containing project.
+  // Remember only explicit choices on the session, never the thread's last model.
+  const pin=(!s&&b.pin)||{};
+  if(pin.model&&!identity.models.some(m=>m.id===pin.model))return sendJson(res,409,{error:'指定型号不可用，请重新选择'});
+  const {model,effort}=effectiveSession(s||{cwd,model:pin.model,effort:pin.effort});
+  const item=identity.models.find(m=>m.id===model);
+  if(model&&!item&&(apiId(identity.provider)||identity.models.length&&model!==identity.model))
+    return sendJson(res,409,{error:'会话或项目型号不在当前接口中，请重新选择'});
+  if(pin.effort&&!item?.efforts?.includes(pin.effort))return sendJson(res,400,{error:'型号不支持此思考强度'});
   if(!s){
-    const fallback=defaults(identity,SETTINGS);
-    if(b.pin?.model&&!identity.models.some(m=>m.id===b.pin.model))return sendJson(res,409,{error:'指定型号不可用，请重新选择'});
     sid=crypto.randomUUID();
-    const chosen=b.pin?.model||project?.model||fallback.model||'';
-    if(chosen&&!identity.models.some(v=>v.id===chosen)&&chosen!==identity.model)return sendJson(res,409,{error:'项目型号不在当前接口中，请修改项目设置'});
-    const entry=identity.models.find(v=>v.id===(chosen||identity.model));
-    const effort=b.pin?.effort||project?.effort||fallback.effort||'';
-    if(b.pin?.perm&&!modes.includes(b.pin.perm))return sendJson(res,400,{error:'权限模式无效'});
-    s={id:sid,docMode:b.pin?.perm||'',title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:entry?chosen:'',effort:entry?.efforts?.includes(effort)?effort:''};
+    if(pin.perm&&!modes.includes(pin.perm))return sendJson(res,400,{error:'权限模式无效'});
+    s={id:sid,docMode:pin.perm||'',title:text.replace(/\s+/g,' ').slice(0,65),mtime:Date.now(),pinned:0,cwd,turns:[],model:pin.model||'',effort:pin.effort||''};
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,skill,attachments,planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,model,effort,skill,attachments,planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
   const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||(planOnly||reviewOnly||SETTINGS.safeMode))&&![...RUNS.values()].some(r=>r.sessionId===sid||exclusive(r.permMode)),injected:false};

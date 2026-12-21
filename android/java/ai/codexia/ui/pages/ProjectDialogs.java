@@ -41,7 +41,7 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** 项目整页弹窗、选择器与共用视图助手（新建 3 模式 + 防抖路径预览、重命名、换色、双确认删除、只读记忆 Markdown 查看器）。 */
+/** 项目整页弹窗、选择器与共用视图助手（新建 3 模式 + 防抖路径预览、重命名、换色、移除项目、只读记忆 Markdown 查看器）。 */
 public final class ProjectDialogs {
     private static final int MP = ViewGroup.LayoutParams.MATCH_PARENT, WC = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final long WHERE_DEBOUNCE_MS = 200L;
@@ -51,7 +51,7 @@ public final class ProjectDialogs {
     record PickOption(String value, String label) {}
     interface WhereLoader { void load(String name, Consumer<String> onPath); }
     interface CreateHandler { void submit(String name, String mode, String dir, String url, String instr, String color, Runnable onOk, Runnable onFail); }
-    interface DeleteHandler { void submit(boolean withDir, Runnable onOk, Runnable onFail); }
+    interface DeleteHandler { void submit(Runnable onOk, Runnable onFail); }
     interface MemoryLoader {
         void loadList(Consumer<List<ProjectModels.MemoryEntry>> onOk, Consumer<String> onErr);
         void loadFile(String file, Consumer<ProjectModels.MemoryContent> onOk, Consumer<String> onErr);
@@ -164,31 +164,19 @@ public final class ProjectDialogs {
     }
 
     static FormControlsKit.GoldenDialog buildDeleteProjectDialog(
-        Context ctx, NativeTheme t, ProjectModels.ProjectSummary p, Consumer<FormControlsKit.GoldenDialog> onTrackNested, DeleteHandler onDelete
+        Context ctx, NativeTheme t, ProjectModels.ProjectSummary p, DeleteHandler onDelete
     ) {
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.f("删除项目「{0}」", p.name()), 480);
-        String[] how = { "keep" };
-        List<RadioCardRef> radios = List.of(
-            addRadioCard(ctx, t, dlg.body(), "keep", NativeTheme.t("只删项目，目录和对话都留着"), subTv(ctx, t, NativeTheme.f("对话回到「不在项目里」，目录还在 {0}", p.path())), true),
-            addRadioCard(ctx, t, dlg.body(), "dir", NativeTheme.t("连目录一起删"), subTv(ctx, t, NativeTheme.t("对话进回收站（可恢复），目录直接删掉，不可恢复")), false));
-        for (RadioCardRef rc : radios) rc.box.setOnClickListener(v -> { how[0] = rc.key; for (RadioCardRef x : radios) x.setChecked(x.key.equals(how[0]), t); });
-        boolean[] busy = { false }; TextView[] delBtn = new TextView[1];
-        Runnable exec = () -> {
-            if (busy[0]) return;
-            busy[0] = true; delBtn[0].setEnabled(false); delBtn[0].setAlpha(0.5f);
-            onDelete.submit("dir".equals(how[0]), () -> { if (dlg.isShowing()) dlg.dismiss(); }, () -> { busy[0] = false; if (dlg.isShowing()) { delBtn[0].setEnabled(true); delBtn[0].setAlpha(1f); } });
-        };
+        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("移除项目"), 440);
+        TextView msg = tv(ctx, t, 14f, false, t.fgSub);
+        msg.setText(NativeTheme.f("从列表移除「{0}」？文件、会话和工作目录均保留。", p.name()));
+        msg.setLineSpacing(t.dpF(2f), 1f);
+        dlg.body().addView(msg, new LinearLayout.LayoutParams(MP, WC));
         dlg.addFooterButton(NativeTheme.t("取消"), "ghost", dlg::dismiss);
-        delBtn[0] = dlg.addFooterButton(NativeTheme.t("删除"), "danger", () -> {
-            if (busy[0]) return;
-            if (!"dir".equals(how[0])) { exec.run(); return; }
-            FormControlsKit.GoldenDialog cf = new FormControlsKit.GoldenDialog(ctx, t, NativeTheme.t("确认删除"), 420);
-            TextView msg = tv(ctx, t, 13.5f, false, t.fgSub); msg.setText(NativeTheme.f("目录 {0} 会被直接删掉，不能恢复。确定？", p.path())); msg.setLineSpacing(t.dpF(2f), 1f);
-            cf.body().addView(msg, new LinearLayout.LayoutParams(MP, WC));
-            cf.addFooterButton(NativeTheme.t("取消"), "ghost", cf::dismiss);
-            cf.addFooterButton(NativeTheme.t("删除"), "danger", () -> { cf.dismiss(); exec.run(); });
-            if (onTrackNested != null) onTrackNested.accept(cf);
-            cf.show();
+        TextView[] button = new TextView[1];
+        button[0] = dlg.addFooterButton(NativeTheme.t("移除"), "danger", () -> {
+            if (!button[0].isEnabled()) return;
+            button[0].setEnabled(false);
+            onDelete.submit(dlg::dismiss, () -> button[0].setEnabled(true));
         });
         return dlg;
     }

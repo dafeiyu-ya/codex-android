@@ -63,6 +63,7 @@ python3 scripts/prompts.py test --out "$d"
 python3 tests/prompt_contract.py
 ensure_prompts_js
 node tests/turn-input-contract.mjs
+node tests/session-projects.mjs
 node tests/mcp-contract.mjs
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work

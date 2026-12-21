@@ -53,7 +53,7 @@ public final class DrawerCodec {
                 MiniJson.bool(m, "purgePending", false)
             ));
         }
-        return new DrawerModels.TrashPage(out, MiniJson.numInt(root, "keepDays", 30));
+        return new DrawerModels.TrashPage(out, MiniJson.numInt(root, "keepDays", 0));
     }
 
     /** 归并 /api/session/:id/agents 的 spawn/done/resume/msg/msg_ok/summary 联络簿记录。 */

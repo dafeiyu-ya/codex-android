@@ -148,7 +148,7 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         if (apiPath.startsWith("/api/projects")) {
             metaSync.refreshSessionModel(true);
             metaSync.refreshProjectsAsync();
-            NativeBridgeEventsHelper.handleProjectDeletedApi(this, drawerCtrl, metaSync, apiPath);
+            drawerCtrl.onRefreshSessions();
         }
         if (apiPath.startsWith("/api/perm/mode")) metaSync.refreshPermModeAndQuota();
     }

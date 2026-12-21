@@ -231,7 +231,7 @@ final class DrawerChromeViews {
     void updateLiveCount(int liveCount) { searchFilterBar.updateLiveCount(liveCount); }
 
     void updateTrashBar(int keepDays, boolean empty) {
-        trashHint.setText(NativeTheme.f("已删除会话保留 {0} 天", keepDays));
+        trashHint.setText(keepDays > 0 ? NativeTheme.f("已删除会话保留 {0} 天", keepDays) : NativeTheme.t("回收站不会自动清空"));
         trashEmptyBtn.setVisibility(empty ? View.GONE : View.VISIBLE);
     }
 

@@ -1,3 +1,4 @@
+import {effectiveSession} from './session-defaults.mjs';
 import {temporaryNote} from './stream-delivery.mjs';
 // ─────────────────────────────────────────────────────────────────────
 //  native.mjs —— 原生客户端旁路路由 /api/native/*
@@ -624,7 +625,8 @@ export async function routeNative(req, res, u, p) {
     const history = [];
     for (let i=start;i<end;i++) {
       const t = record.turns[i];
-      if(!t.hideUser)history.push({role:'user',uuid:'u-'+t.id,text:t.user});
+      if(t.hideUser)history.push({role:'turn_boundary'});
+      else history.push({role:'user',uuid:'u-'+t.id,text:t.user});
       if(t.hideAnswer)continue;
       const common={uuid:'a-'+t.id,durationMs:t.durationMs,interrupted:t.interrupted};
       let pos=0;
@@ -654,7 +656,7 @@ export async function routeNative(req, res, u, p) {
       blocks=blocks.concat(doc.blocks);
     }
     const last=record.turns.at(-1);
-    const activeModel=live?.model||record.model||identity.model;
+    const activeModel=live?.model||effectiveSession(record).model;
     const sameModel=!last?.model||last.model===activeModel;
     const knownWindow=activeModel&&record.lastWindow?.model===activeModel?record.lastWindow.tokens:0;
     return sendJson(res,200,{id:sid,title:record.title,cwd:record.cwd,schemaEpoch:epoch,blocks,

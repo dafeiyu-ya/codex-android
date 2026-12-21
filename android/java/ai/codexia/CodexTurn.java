@@ -9,7 +9,7 @@ import static ai.codexia.Wire.obj;
 
 /** One UI run. Only presentation data travels to Node; the login protocol stays in Session. */
 final class CodexTurn {
-    final String id, session, scope, text, thread, cwd, model, effort;
+    final String id, session, scope, text, thread, cwd, previousCwd, model, effort;
     private final Consumer<JSONObject> out;
     private final Map<String,StringBuilder> streamed = new HashMap<>();
     private boolean ended, first = true;
@@ -66,7 +66,7 @@ final class CodexTurn {
         serverKey=serverFingerprint(mcp.toString()+"\n"+extraDirs+(roots==null||roots.length()==0?"":"\nskills:"+roots));
         serverNames=mcp.length()==0?"":mcp.names().toString();
         session=m.optString("sid",m.optString("id"));scope=m.optString("scope");
-        id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");
+        id=m.optString("id"); text=m.optString("message"); cwd=m.optString("cwd");previousCwd=m.optString("previousCwd","");
         thread=m.optString("thread"); model=m.optString("model"); effort=m.optString("effort"); out=sink;
     }
     static String serverFingerprint(String data){
@@ -410,6 +410,7 @@ final class CodexTurn {
     JSONObject prompt(String current) {
         JSONObject p=Wire.prompt(current,text);
         try {
+            if(!cwd.isEmpty())p.put("cwd",cwd);
             for(int i=0;i<prepared.length();i++)p.getJSONArray("input").put(prepared.get(i));
             if(model.matches("[A-Za-z0-9_.:/-]{1,120}"))p.put("model",model);
             if(effort.matches("none|minimal|low|medium|high|xhigh"))p.put("effort",effort);

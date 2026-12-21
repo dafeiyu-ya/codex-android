@@ -1,4 +1,6 @@
-import {projectView,apiId} from './model-providers.mjs';
+import {busy} from './queue.mjs';
+import {SETTINGS} from './settings-store.mjs';
+import {defaults,projectView,apiId} from './model-providers.mjs';
 import {mcpNames} from './codex-extensions.mjs';
 import {spawn} from 'node:child_process';
 import {termEnv,devkitProgram} from './terminal.mjs';
@@ -34,13 +36,14 @@ export const projectById = (id) => projectView(PROJECTS.find((p) => p.id === id)
 /** 目录属于哪个项目：等于项目目录或在它下面（取最深的那个） */
 export function projectOfDir(dir) {
   if (!dir) return null;
-  const d = real(dir);
+  // Stored paths were canonical when registered. Never follow a replacement link
+  // to silently transfer a project's identity, defaults or permissions.
+  const d = path.resolve(dir);
   let best = null;
   for (const p of PROJECTS) {
-    const r = real(p.path);
-    if ((d === r || d.startsWith(r + "/")) && (!best || r.length > real(best.path).length)) best = p;
+    if ((d === p.path || d.startsWith(p.path + "/")) && (!best || p.path.length > best.path.length)) best=p;
   }
-  return best;
+  return projectView(best,identity.provider);
 }
 function slugName(name) {
   const s = String(name).trim().toLowerCase().replace(/[^a-z0-9一-龥._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -49,18 +52,18 @@ function slugName(name) {
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
 /** 列表：带每个项目的对话数、最后活动时间、记忆条数 */
+function members(id){return listSessions(Infinity).filter(s=>projectOfDir(s.cwd)?.id===id);}
 function listProjects() {
-  const sess = listSessions(5000);
-  return PROJECTS.map((p) => {
-    const r = real(p.path);
-    const mine = sess.filter((s) => s.cwd && (real(s.cwd) === r || real(s.cwd).startsWith(r + "/")));
-    return {
-      ...projectView(p,identity.provider),
-      exists: isDir(p.path),
-      sessions: mine.length,
-      lastAt: Math.max(p.created || 0, ...mine.map((s) => s.mtime || 0)),
-      memory: memoryEntries(p).length,
-    };
+  const counts=new Map();
+  for(const s of listSessions(Infinity)){
+    const id=projectOfDir(s.cwd)?.id;if(!id)continue;
+    const entry=counts.get(id)||{sessions:0,lastAt:0};
+    entry.sessions++;entry.lastAt=Math.max(entry.lastAt,s.mtime||0);counts.set(id,entry);
+  }
+  return PROJECTS.map(p=>{
+    const exists=isDir(p.path)&&real(p.path)===p.path&&!pathBlocked(p.path);
+    return {...projectView(p,identity.provider),exists,sessions:counts.get(p.id)?.sessions||0,
+      lastAt:Math.max(p.created||0,counts.get(p.id)?.lastAt||0),memory:exists?memoryEntries(p).length:0};
   });
 }
 const MEM_MAX_FILES = 200;
@@ -262,28 +265,29 @@ export async function routeProjects(req, res, u, p) {
   if (!m) return NEXT;
   const proj = PROJECTS.find(p=>p.id===dec(m[1]));
   if (!proj) return sendJson(res, 404, { error: tz("项目不存在") });
-  if (pathBlocked(real(proj.path))) return sendJson(res,403,{error:'路径不属于工作区'});
+  if (req.method!=="DELETE" && (real(proj.path)!==proj.path||pathBlocked(real(proj.path)))) return sendJson(res,403,{error:'路径不属于工作区'});
   const sub = m[2] || "";
 
   if (!sub && req.method === "GET") {
     const one = listProjects().find((x) => x.id === proj.id);
-    const r = real(proj.path);
-    const sessions = listSessions(5000).filter((s) => s.cwd && (real(s.cwd) === r || real(s.cwd).startsWith(r + "/")))
+    const sessions = members(proj.id)
       .map((s) => ({ id: s.id, title: s.title, mtime: s.mtime, pinned: s.pinned }));
     return sendJson(res, 200, { project: one, sessions, files: topFiles(proj), mcp: mcpNames(),
       memory: memoryEntries(proj) });
   }
   if (!sub && req.method === "PATCH") {
-    const pid=identity.provider||'codex';
+    const pid=identity.provider||'codex',scope=identity.scope;
     const b = await readJsonObj(req, res);
     if (!b) return;
-    if(pid!==(identity.provider||'codex'))return sendJson(res,409,{error:'接口已变化'});
+    if(scope!==identity.scope||!PROJECTS.includes(proj)||pid!==(identity.provider||'codex'))return sendJson(res,409,{error:'接口已变化'});
     const current=projectView(proj,pid);
     const before = { providerDefaults:proj.providerDefaults,name: proj.name, color: proj.color, provider: proj.provider, model: proj.model, effort: proj.effort, perm: proj.perm };
     if('provider' in b&&!['','follow',pid].includes(b.provider))return sendJson(res,400,{error:'请先切换到目标接口'});
     if('perm' in b&&(!['','follow',...modes].includes(b.perm)))return sendJson(res,400,{error:'权限模式无效'});
     const model='model' in b?(SAME.includes(b.model)?'':b.model):current.model;
-    const entry=identity.models.find(m=>m.id===(model||identity.model));
+    const entry=identity.models.find(m=>m.id===(model||defaults(identity,SETTINGS).model));
+    const affected='perm' in b&&(SAME.includes(b.perm)?'':b.perm)!==proj.perm?members(proj.id):[];
+    if(affected.some(s=>busy(s.id)))return sendJson(res,409,{error:'项目中仍有运行或排队的任务'});
     if('model'in b&&model&&!entry)return sendJson(res,400,{error:'此模型不可用'});
     if('effort' in b&&!SAME.includes(b.effort)&&!entry?.efforts?.includes(b.effort))return sendJson(res,400,{error:'型号不支持此思考强度'});
     if(apiId(pid)){
@@ -298,7 +302,7 @@ export async function routeProjects(req, res, u, p) {
     if (typeof b.name === "string" && b.name.trim()) proj.name = b.name.trim().slice(0, 60);
     if (typeof b.color === "string" && /^#[0-9a-f]{6}$/i.test(b.color)) proj.color = b.color;
     if (!save()) { Object.assign(proj, before); return sendJson(res, 500, SAVE_FAIL()); }
-    if('perm' in b)revoke();
+    for(const s of affected)revoke(s.id);
     return sendJson(res, 200, { ok: true, project: projectView(proj,pid) });
   }
   if (!sub && req.method === "DELETE") {
@@ -309,10 +313,12 @@ export async function routeProjects(req, res, u, p) {
       if (withDir) {
         return sendJson(res,403,{error:'只支持从项目列表移除，不删除目录'});
       }
+      const affected=members(proj.id);
+      if(affected.some(s=>busy(s.id)))return sendJson(res,409,{error:'项目中仍有运行或排队的任务'});
       const beforeList = PROJECTS;
       PROJECTS = PROJECTS.filter((x) => x.id !== proj.id);
       if (!save()) { PROJECTS = beforeList; return sendJson(res, 500, SAVE_FAIL()); }
-      log(`📁 删除项目「${proj.name}」${withDir ? "（连目录）" : ""}`);
+      for(const s of affected)revoke(s.id);
       return sendJson(res, 200, { ok: true });
     } finally { DELETING_PROJS.delete(proj.id); }
   }

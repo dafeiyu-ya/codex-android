@@ -317,7 +317,7 @@ public final class ShellLayoutHelper {
         @Override public void onLoadTrash() { if (d() != null) d().onLoadTrash(); }
         @Override public void onRestoreTrash(String id) { if (d() != null) d().onRestoreTrash(id); }
         @Override public void onPurgeTrash(String id) { if (d() != null) d().onPurgeTrash(id); }
-        @Override public void onEmptyTrash() { if (d() != null) d().onEmptyTrash(); }
+        @Override public void onEmptyTrash(java.util.List<String> ids) { if (d() != null) d().onEmptyTrash(ids); }
         @Override public void onOpenSessionsPage() { if (d() != null) d().onOpenSessionsPage(); }
         @Override public void onNavPinsChanged(java.util.List<String> pins) { if (d() != null) d().onNavPinsChanged(pins); }
         @Override public void onOpenProjects() { if (d() != null) d().onOpenProjects(); }

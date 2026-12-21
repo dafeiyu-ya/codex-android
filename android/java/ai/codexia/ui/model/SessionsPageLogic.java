@@ -211,7 +211,7 @@ public final class SessionsPageLogic {
                 visIds.add(s.id()); rows.add(makeRow(s, activeSessionId, selecting, sel.contains(s.id()), live, projects, sc, "", 0, ""));
             }
         }
-        if (rem > 0) rows.add(new LoadMoreRow(rem, Math.min(PAGE_STEP, rem)));
+        if (rem > 0 && base.size() < SessionSummary.LIST_LIMIT) rows.add(new LoadMoreRow(rem, Math.min(PAGE_STEP, rem)));
         rows.add(new TipRow("sess-tip", tx.t("选择、导入、回收站、刷新、断开在标题旁的 ⋯ 里；单个会话点右边的 ⋯ 或长按。")));
         return new BuildResult(List.copyOf(rows), List.copyOf(visIds), clearable, filters, all.size(), total, rem, liveCnt);
     }

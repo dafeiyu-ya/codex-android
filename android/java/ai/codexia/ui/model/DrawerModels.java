@@ -51,10 +51,16 @@ public final class DrawerModels {
         }
     }
 
+    /** Freeze the exact set shown at confirmation, not the state at network delivery. */
+    public static List<String> trashIds(List<TrashItem> rows) {
+        java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+        for (TrashItem item : rows) ids.add(item.id());
+        return List.copyOf(ids);
+    }
     public record TrashPage(List<TrashItem> items, int keepDays) {
         public TrashPage {
             items = items == null ? List.of() : List.copyOf(items);
-            keepDays = keepDays > 0 ? keepDays : 30;
+            keepDays = Math.max(0, keepDays);
         }
     }
 

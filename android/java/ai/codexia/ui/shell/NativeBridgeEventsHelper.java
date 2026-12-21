@@ -319,7 +319,7 @@ public final class NativeBridgeEventsHelper implements NativeHostBridge.BridgeSh
                 ids[1 + i] = p.id();
             }
         }
-        String title = NativeTheme.t(activeSession ? "移到项目（会话记录跟着挪到项目目录）" : "项目");
+        String title = NativeTheme.t(activeSession ? "切换会话工作目录" : "项目");
         AlertDialog dlg = ThemeDialogHelper.alertBuilder(act, theme)
             .setTitle(title)
             .setItems(labels, (d, which) -> {
@@ -409,38 +409,4 @@ public final class NativeBridgeEventsHelper implements NativeHostBridge.BridgeSh
         }
     }
 
-    static void handleProjectDeletedApi(
-        NativeWorkspaceController ctrl, NativeDrawerController drawerCtrl,
-        NativeSessionMetaSync meta, String apiPath
-    ) {
-        if (apiPath == null || !apiPath.contains("withDir=1")) return;
-        drawerCtrl.onRefreshSessions();
-        String delPath = "";
-        int idx = apiPath.indexOf("path=");
-        if (idx >= 0) {
-            String raw = apiPath.substring(idx + 5);
-            int amp = raw.indexOf('&');
-            if (amp >= 0) raw = raw.substring(0, amp);
-            try { delPath = java.net.URLDecoder.decode(raw, "UTF-8"); }
-            catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) { /* 保留原路径 */ delPath = raw; }
-        }
-        String sid = ctrl.currentSessionId();
-        String curCwd = sid.isEmpty() ? meta.draftProjectPath() : meta.effectiveSessionCwd(sid);
-        if (!delPath.isEmpty() && !curCwd.isEmpty() && sameOrChildPath(curCwd, delPath)) {
-            ctrl.onSwitchToNewChat();
-        }
-    }
-
-    private static boolean sameOrChildPath(String path, String base) {
-        String p = normStoragePath(path), b = normStoragePath(base);
-        return !b.isEmpty() && (p.equals(b) || p.startsWith(b + "/"));
-    }
-
-    private static String normStoragePath(String s) {
-        String t = s == null ? "" : s.trim();
-        while (t.length() > 1 && t.endsWith("/")) t = t.substring(0, t.length() - 1);
-        if (t.equals("/sdcard")) return "/storage/emulated/0";
-        if (t.startsWith("/sdcard/")) return "/storage/emulated/0" + t.substring(7);
-        return t;
-    }
 }

@@ -13,7 +13,6 @@ import java.util.regex.Pattern;
 /** 纯 JVM 项目管理数据模型与 MiniJson 解码器（对齐 gateway/gw/projects.mjs 与 14-projects-sched.js，零 Android 依赖）。 */
 public final class ProjectModels {
     public static final List<String> DEFAULT_COLORS = List.of("#c96442", "#2f6aa8", "#3d7a2a", "#8a5cb8", "#b08a2e", "#2f8a8a", "#b0506e", "#6b7280");
-    public static final List<String> DEFAULT_EFFORT_LEVELS = List.of("low", "medium", "high", "xhigh");
     public static final List<String> PERM_MODES = DocumentModes.ALL;
     private static final Pattern HEX_COLOR_RE = Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final Pattern SLUG_BAD_RE = Pattern.compile("[^a-z0-9\\u4e00-\\u9fa5._-]+");
@@ -81,13 +80,13 @@ public final class ProjectModels {
         public ProviderChoice { id = UiBlock.safe(id); label = UiBlock.safe(label); labelEn = UiBlock.safe(labelEn); defaultModel = UiBlock.safe(defaultModel); }
         public String displayLabel(boolean preferEn) { return (preferEn && !labelEn.isEmpty()) ? labelEn : (!label.isEmpty() ? label : id); }
     }
-    public record ModelChoice(String id, String name) {
-        public ModelChoice { id = UiBlock.safe(id); name = UiBlock.safe(name); }
+    public record ModelChoice(String id, String name, List<String> efforts) {
+        public ModelChoice { id = UiBlock.safe(id); name = UiBlock.safe(name); efforts=List.copyOf(efforts); }
         public String displayName() { return ComposerModels.prettyModelName(id); }
     }
     public record ProviderModelsOption(String provider, String listProvider, String globalProvider,
             List<ProviderChoice> providers, List<ModelChoice> models, List<String> effortLevels) {
-        public static final ProviderModelsOption EMPTY = new ProviderModelsOption("", "", "", List.of(), List.of(), DEFAULT_EFFORT_LEVELS);
+        public static final ProviderModelsOption EMPTY = new ProviderModelsOption("", "", "", List.of(), List.of(), List.of());
         public ProviderModelsOption {
             provider = UiBlock.safe(provider); listProvider = UiBlock.safe(listProvider); globalProvider = UiBlock.safe(globalProvider);
             providers = providers == null ? List.of() : List.copyOf(providers); models = models == null ? List.of() : List.copyOf(models);
@@ -99,7 +98,11 @@ public final class ProjectModels {
             for (ProviderChoice p : providers) if (id.equals(p.id())) return p.displayLabel(preferEn);
             return id;
         }
-        public List<String> effectiveEffortLevels() { return effortLevels.isEmpty() ? DEFAULT_EFFORT_LEVELS : effortLevels; }
+        public List<String> effortsFor(String model) {
+            if (model == null || model.isEmpty()) return effortLevels;
+            for (ModelChoice row : models) if (row.id().equals(model)) return row.efforts();
+            return List.of();
+        }
     }
 
     public static ProjectsListData parseProjectsList(String json) {
@@ -161,7 +164,9 @@ public final class ProjectModels {
         List<ModelChoice> models = new ArrayList<>();
         for (Object o : MiniJson.asArr(m.get("models"))) {
             Map<String, Object> mm = MiniJson.asObj(o); String id = MiniJson.str(mm, "id", "");
-            if (!id.isEmpty()) models.add(new ModelChoice(id, MiniJson.str(mm, "name", id)));
+            List<String> levels = new ArrayList<>();
+            for (Object level : MiniJson.asArr(mm.get("efforts"))) if (level instanceof String v && !v.isEmpty()) levels.add(v);
+            if (!id.isEmpty()) models.add(new ModelChoice(id, MiniJson.str(mm, "name", id), levels));
         }
         List<String> effs = new ArrayList<>();
         for (Object o : MiniJson.asArr(m.get("effortLevels"))) if (o instanceof String s && !s.isEmpty()) effs.add(s);

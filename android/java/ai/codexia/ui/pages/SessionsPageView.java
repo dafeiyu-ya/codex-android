@@ -71,7 +71,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
     private NativeTheme theme;
     private Mode mode = Mode.LIST;
     private boolean visible, destroyed, importing, exporting, trashing, purgingAll;
-    private int insetL, insetT, insetR, insetB, serverTotal, keepDays = 30, searchTotal, sessSeq, trashSeq, searchSeq, auxSeq, sessionLimit = SessionsPageLogic.DEFAULT_PAGE_LIMIT;
+    private int insetL, insetT, insetR, insetB, serverTotal, keepDays = 0, searchTotal, sessSeq, trashSeq, searchSeq, auxSeq, sessionLimit = SessionsPageLogic.DEFAULT_PAGE_LIMIT;
     private String activeFilter = "all", searchQuery = "", sessErr = "", trashErr = "", searchErr = "", modeBarKey = "";
     private List<SessionSummary> sessions = List.of();
     private List<DrawerModels.TrashItem> trashItems = List.of();
@@ -268,7 +268,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             }
             mb[4] = addModeBtn(row, "subtle", () -> { mode = Mode.LIST; exportedResult = null; renderAll(); });
         } else if (mode == Mode.TRASH) {
-            if (!trashItems.isEmpty()) mb[1] = addModeBtn(row, "danger", () -> confirmPurge(List.of(), true, NativeTheme.t("清空回收站"), NativeTheme.f("清除回收站中全部 {0} 条本地记录？无法恢复，不删除官方线程。", trashItems.size()), NativeTheme.t("全部删除")));
+            if (!trashItems.isEmpty()) mb[1] = addModeBtn(row, "danger", () -> confirmPurge(List.of(), true, NativeTheme.t("清空回收站"), NativeTheme.f("清除 {0} 条本地记录？无法恢复，不删除官方线程。", trashItems.size()), NativeTheme.t("全部删除")));
             mb[2] = addModeBtn(row, "ghost", this::toggleTrashMode);
         }
         modeBar.addView(hsv, new LinearLayout.LayoutParams(MP, WC));
@@ -283,7 +283,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             SessionsListAdapter.styleTv(mb[0], theme, 13f, false, theme.fg); mb[0].setText(NativeTheme.f("已导出 {0} 个会话", exportedResult.count()) + " · " + SessionsPageLogic.baseNameOf(exportedResult.file()));
             styleModeBtn(mb[1], NativeTheme.t("保存到…"), "primary", true); styleModeBtn(mb[2], NativeTheme.t("分享…"), "ghost", true); styleModeBtn(mb[3], NativeTheme.t("在文件浏览器打开"), "ghost", true); styleModeBtn(mb[4], NativeTheme.t("完成"), "subtle", true);
         } else if (mode == Mode.TRASH && mb[0] != null) {
-            SessionsListAdapter.styleTv(mb[0], theme, 13f, false, theme.tokens.fg3Decor); mb[0].setText(NativeTheme.f("删除的会话在这里保留 {0} 天，之后自动清除。", keepDays));
+            SessionsListAdapter.styleTv(mb[0], theme, 13f, false, theme.tokens.fg3Decor); mb[0].setText(keepDays > 0 ? NativeTheme.f("删除的会话在这里保留 {0} 天，之后自动清除。", keepDays) : NativeTheme.t("回收站不会自动清空"));
             styleModeBtn(mb[1], NativeTheme.t("清空回收站"), "danger", !purgingAll); styleModeBtn(mb[2], NativeTheme.t("返回会话"), "ghost", true);
         }
     }
@@ -324,7 +324,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
     }
     private void confirmBatchTrash(List<String> ids) {
         final List<String> targets = ids == null ? List.of() : List.copyOf(ids);
-        if (!trashing && !targets.isEmpty()) confirm(NativeTheme.t("删除所选"), NativeTheme.f("把选中的 {0} 个会话移进回收站？{1} 天内可以恢复。", targets.size(), keepDays), NativeTheme.t("移入回收站"), "danger", () -> execBatchTrash(targets, true));
+        if (!trashing && !targets.isEmpty()) confirm(NativeTheme.t("删除所选"), NativeTheme.f("把选中的 {0} 个会话移进回收站？", targets.size()), NativeTheme.t("移入回收站"), "danger", () -> execBatchTrash(targets, true));
     }
     private void execBatchTrash(List<String> ids, boolean exitSelect) {
         final List<String> targets = ids == null ? List.of() : List.copyOf(ids);
@@ -336,20 +336,20 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             if (host != null && !host.currentSessionId().isEmpty() && r.done().contains(host.currentSessionId())) host.newChat("", "", "");
             if (r.failedCount() == 0) toast(NativeTheme.t("已移进回收站"));
             else if (r.goneCount() == 0) toast(NativeTheme.f("{0} 个已删除，{1} 个正在生成没删", r.doneCount(), r.busyCount()));
-            else if (r.busyCount() == 0) toast(NativeTheme.f("{0} 个已删除，{1} 个已经不在了（别处删了或已在回收站）", r.doneCount(), r.goneCount()));
+            else if (r.busyCount() == 0) toast(NativeTheme.f("{0} 个已删除，{1} 个已不存在或无法删除", r.doneCount(), r.goneCount()));
             else toast(NativeTheme.f("{0} 个已删除，{1} 个正在生成没删，{2} 个已经不在了", r.doneCount(), r.busyCount(), r.goneCount()));
             if (exitSelect) { mode = Mode.LIST; selectedIds.clear(); }
             if (host != null) host.onDataMutated("/api/sessions/trash"); loadSessions();
         }); }, () -> { trashing = false; renderChrome(); });
     }
     private void confirmPurge(List<String> ids, boolean all, String title, String msg, String btn) {
-        final List<String> targets = all ? List.of() : List.copyOf(ids == null ? List.of() : ids);
-        if (purgingAll || (!all && (targets.isEmpty() || hasAny(purgingIds, targets)))) return;
+        final List<String> targets = all ? DrawerModels.trashIds(trashItems) : List.copyOf(ids == null ? List.of() : ids);
+        if (purgingAll || targets.isEmpty() || hasAny(purgingIds, targets)) return;
         confirm(title, msg, btn, "danger", () -> {
             if (purgingAll || (!all && hasAny(purgingIds, targets))) return;
             Runnable fin = () -> { if (all) purgingAll = false; else purgingIds.removeAll(targets); renderChrome(); };
             if (all) { purgingAll = true; renderChrome(); } else purgingIds.addAll(targets);
-            runOp(() -> NativeDrawerClient.purgeTrash(appCtx, targets, all), "/api/trash/purge", NativeTheme.t("已删除"), "删除失败：{0}", this::loadTrash, fin);
+            runOp(() -> NativeDrawerClient.purgeTrash(appCtx, targets), "/api/trash/purge", NativeTheme.t("已删除"), "删除失败：{0}", null, () -> { fin.run(); loadTrash(); });
         });
     }
     private void showPageMenu(View anchor) {
@@ -380,7 +380,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
             new SessionsListAdapter.MenuSpec("ic_tool_edit", NativeTheme.t("重命名"), false, () -> showTrackedDialog(SessionsListAdapter.buildRenameDialog(getContext(), theme, s, next -> runOp(() -> NativeDrawerClient.renameSession(appCtx, s.id(), next), "/api/session/" + s.id() + "/rename", NativeTheme.t("已重命名"), "操作失败：{0}", this::loadSessions, null)))),
             new SessionsListAdapter.MenuSpec("ic_tool_list", s.misc() ? NativeTheme.t("移出杂项") : NativeTheme.t("归入杂项"), false, () -> runOp(() -> NativeDrawerClient.setMiscSession(appCtx, s.id(), !s.misc()), "/api/session/" + s.id() + "/misc", "", "操作失败：{0}", this::loadSessions, null)),
             new SessionsListAdapter.MenuSpec("ic_share", NativeTheme.t("导出"), false, () -> confirmExport(List.of(s.id()))),
-            new SessionsListAdapter.MenuSpec("ic_trash", NativeTheme.t("删除（进回收站）"), true, () -> { if (!trashing) { trashing = true; renderChrome(); runOp(() -> NativeDrawerClient.trashSession(appCtx, s.id()), "/api/session/" + s.id(), NativeTheme.f("已移进回收站（{0} 天内可恢复）", keepDays), "删除失败：{0}", () -> { if (host != null && s.id().equals(host.currentSessionId())) host.newChat("", "", ""); loadSessions(); }, () -> { trashing = false; renderChrome(); }); } })));
+            new SessionsListAdapter.MenuSpec("ic_trash", NativeTheme.t("删除（进回收站）"), true, () -> { if (!trashing) { trashing = true; renderChrome(); runOp(() -> NativeDrawerClient.trashSession(appCtx, s.id()), "/api/session/" + s.id(), NativeTheme.t("已移进回收站"), "删除失败：{0}", () -> { if (host != null && s.id().equals(host.currentSessionId())) host.newChat("", "", ""); loadSessions(); }, () -> { trashing = false; renderChrome(); }); } })));
     }
     @Override public void onSizeClicked(SessionSummary s) { showTrackedDialog(SessionsListAdapter.buildSizeDialog(getContext(), theme)); }
     @Override public void onRestoreTrash(String id) {
@@ -388,7 +388,7 @@ public final class SessionsPageView extends FrameLayout implements CenterPageVie
         renderAll();
         runOp(() -> NativeDrawerClient.restoreTrash(appCtx, List.of(id)), "/api/trash/restore", NativeTheme.t("已恢复"), "恢复失败：{0}", () -> { loadTrash(); loadSessions(); }, () -> { restoringIds.remove(id); renderAll(); });
     }
-    @Override public void onPurgeTrash(String id) { confirmPurge(List.of(id), false, NativeTheme.t("彻底删除"), NativeTheme.t("彻底删除这个会话？不可恢复。"), NativeTheme.t("彻底删除")); }
+    @Override public void onPurgeTrash(String id) { confirmPurge(List.of(id), false, NativeTheme.t("彻底删除"), NativeTheme.f("清除 {0} 条本地记录？无法恢复，不删除官方线程。", 1), NativeTheme.t("彻底删除")); }
     @Override public void onLoadMoreClicked() { sessionLimit += SessionsPageLogic.PAGE_STEP; loadSessions(); }
     private void openMoveProject(SessionSummary s) {
         if (SessionsPageLogic.LiveSets.fromSnapshot(liveSnapshot).isBusy(s.id())) { toast(NativeTheme.t("这个会话还在跑，等它停下再挪")); return; }

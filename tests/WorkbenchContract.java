@@ -18,6 +18,15 @@ public final class WorkbenchContract {
             for(int i=0;i<urls.length();i++)require(ProjectModels.isValidGitUrl(urls.getString(i))==k.equals("valid"),k+" URL "+i);
         }
         require(ProjectModels.slugName("..").equals("project"),"nontraversal");
+        var trash=DrawerCodec.parseTrashPage("""
+            {"keepDays":0,"items":[{"id":"demo","deletedAt":1780000000000,"size":2048}]}
+            """);
+        require(trash.keepDays()==0&&trash.items().get(0).sizeBytes()==2048&&trash.items().get(0).deletedAt()==1780000000000L,"manual trash retention");
+        var catalog=ProjectModels.parseProviderModels("""
+            {"models":[{"id":"a","efforts":["low"]},{"id":"b","efforts":["high"]}],"effortLevels":["low"]}
+            """);
+        require(catalog.effortsFor("b").equals(List.of("high"))&&catalog.effortsFor("removed").isEmpty(),"project model-specific effort");
+        System.out.println("PASS Android trash date, size, manual retention and model-specific project levels");
         String root="/example/home/workspace";
         for(String up:List.of("",root)){
             var d=WorkspaceFiles.parseDirectory(new JSONObject().put("path",root).put("parent",up).put("entries",new JSONArray()).toString());

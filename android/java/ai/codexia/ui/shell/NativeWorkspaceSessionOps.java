@@ -100,13 +100,14 @@ final class NativeWorkspaceSessionOps {
                 }
             }
         }
-        if (turnUserFooter == null) { toast(NativeTheme.f("删除失败：{0}", "找不到对应提问")); return; }
+        if (turnUserFooter == null && DrawerLogic.extractUuidFromMsgId(targetFooter.msgId()).isEmpty()) { toast(NativeTheme.f("删除失败：{0}", "找不到对应提问")); return; }
         int afterCount = 0;
         for (int i = turnUserIdx + 1; i < blocks.size(); i++) {
             if (blocks.get(i) instanceof MsgFooterBlock fb && "user".equals(fb.role())) afterCount++;
         }
         final int after = afterCount;
-        final String userText = turnUserFooter.copyText(), uuid = DrawerLogic.extractUuidFromMsgId(turnUserFooter.msgId());
+        final String userText = turnUserFooter == null ? "" : turnUserFooter.copyText();
+        final String uuid = turnUserFooter == null ? "" : DrawerLogic.extractUuidFromMsgId(turnUserFooter.msgId());
         final String replyUuid = "user".equals(which) ? "" : DrawerLogic.extractUuidFromMsgId(targetFooter.msgId());
         String confirmMsg = deleteConfirmMessage(which);
 

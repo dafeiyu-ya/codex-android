@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as folder:
         body=dict(message='hello',projectId=project['id'],idem='test-1',cid='t1',attachments=[str(target)])
         rid=api('/api/chat',body)['id'];cmd=recv();assert cmd['id']==rid and cmd['cwd']==project['path'] and cmd['attachments']==[str(target)];sid=cmd['sid']
         assert cmd['model']=='other' and cmd['effort']=='high' and cmd['autoCompactWindow']==120000
-        assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model='test'))
+        assert api('/api/chat',body)['duplicate'];write(dict(op='thread',id=rid,thread='t'*32,model=cmd['model']))
         write(dict(op='delta',id=rid,text='## Title\n\n中文 **test**\n\n```js\nconst x=1;\n```'))
         counts=dict(inputTokens=10,outputTokens=6,cachedInputTokens=3,totalTokens=16)
         for repeat in range(2):write(dict(op='tokens',id=rid,total=counts,last=counts,window=100000))
@@ -231,6 +231,31 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='delta',id=runB,text='after'));write(dict(op='end',id=runB));time.sleep(.08)
         view=str(api('/api/native/session/'+sidB)['blocks']);assert all(n in view for n in ('before','after','adjust','pocket_read','read OK')) and 'DO_NOT_KEEP' not in view,view[:900]
         print('PASS signed interleaving, question card, cross-run denial, acknowledged steer, queued follow-up and history with tools')
+        assert api('/api/sessions/search?q=adjust')['results'][0]['id']==sidB
+        packed=api('/api/sessions/export',dict(ids=[sidB]))
+        with zipfile.ZipFile(packed['file']) as z:
+            portable=json.loads(z.read('pocket-sessions.json'))['sessions'][0]
+            assert 'threadId' not in portable and 'other-thread' not in str(portable) and 'cwd' not in portable
+            assert portable['turns'][0]['inserts']==[dict(at=6,text='adjust')]
+        archive=Path(packed['file']).read_bytes()
+        assert len(api('/api/sessions/import',archive)['imported'])==1
+        clone=next(x['id'] for x in api('/api/sessions/search?q=adjust')['results'] if x['id']!=sidB)
+        cloneView=api('/api/native/session/'+clone)
+        assert cloneView['cwd']==str(workspace) and 'adjust' in str(cloneView['blocks'])
+        api('/api/session/'+clone,method='DELETE')
+        deleted=api('/api/trash');item=deleted['items'][0]
+        assert item['id']==clone and item['size']>0 and item['deletedAt']>0 and deleted['keepDays']==0
+        assert api('/api/trash/restore',dict(ids=[clone]))['done']==[clone]
+        assert api('/api/sessions/trash',dict(ids=[clone,'missing']))['done']==[clone]
+        assert api('/api/trash/purge',dict(ids=[clone]))['purged']==1
+        api('/api/native/session/'+clone,expect=404)
+        moved=api('/api/sessions/'+sidB+'/move',dict(projectId=None));assert moved['cwd']==str(workspace)
+        assert api('/api/native/session/'+sidB)['cwd']==str(workspace)
+        resumed=api('/api/chat',dict(message='moved',sessionId=sidB));cmd=recv()
+        assert cmd['id']==resumed['id'] and cmd['cwd']==str(workspace) and cmd['previousCwd']==project['path']
+        assert cmd['mode']=='fullAccess' and cmd['thread']=='other-thread'
+        write(dict(op='end',id=resumed['id']))
+        print('PASS signed ZIP, interjection history, removal, restore, purge, session move and same-thread dispatch')
         interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted
         write(dict(op='delta',id=interrupted,text='partial text'))
         queued=api('/api/chat',dict(message='not-started',sessionId=sid))['id']

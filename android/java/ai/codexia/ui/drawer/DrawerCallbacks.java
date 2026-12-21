@@ -22,7 +22,7 @@ public interface DrawerCallbacks {
     void onLoadTrash();
     void onRestoreTrash(String id);
     void onPurgeTrash(String id);
-    void onEmptyTrash();
+    void onEmptyTrash(List<String> ids);
     default void onOpenSessionsPage() {}
     default void onOpenProjects() {}
     default void onOpenExtensions() {}
@@ -69,7 +69,7 @@ public interface DrawerCallbacks {
             @Override public void onLoadTrash() { if (base != null) base.onLoadTrash(); }
             @Override public void onRestoreTrash(String id) { if (base != null) base.onRestoreTrash(id); }
             @Override public void onPurgeTrash(String id) { if (base != null) base.onPurgeTrash(id); }
-            @Override public void onEmptyTrash() { if (base != null) base.onEmptyTrash(); }
+            @Override public void onEmptyTrash(List<String> ids) { if (base != null) base.onEmptyTrash(ids); }
             @Override public void onOpenSessionsPage() { if (base != null) base.onOpenSessionsPage(); }
             @Override public void onNavPinsChanged(List<String> pins) { if (base != null) base.onNavPinsChanged(pins); }
             @Override public void onOpenProjects() { if (onProjects != null) onProjects.run(); }

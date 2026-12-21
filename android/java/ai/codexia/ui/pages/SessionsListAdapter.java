@@ -203,7 +203,7 @@ final class SessionsListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     static FormControlsKit.GoldenDialog buildMoveProjectDialog(Context c, NativeTheme t, SessionSummary s, List<SessionsPageLogic.ProjectRef> projects, BiConsumer<String, String> onPick) {
-        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(c, t, NativeTheme.t("移到项目（会话记录跟着挪到项目目录）"), 440);
+        FormControlsKit.GoldenDialog dlg = new FormControlsKit.GoldenDialog(c, t, NativeTheme.t("切换会话工作目录"), 440);
         SessionsPageLogic.ProjectRef cur = SessionsPageLogic.findProjectForCwd(projects, s.cwd());
         PageShellKit.CardList list = new PageShellKit.CardList(c, t);
         list.addRow(pickRow(c, t, (cur == null ? "✓ " : "") + NativeTheme.t("不放进项目"), () -> { dlg.dismiss(); onPick.accept(null, null); }));

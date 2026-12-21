@@ -730,17 +730,41 @@ final class Session implements Closeable {
             }
             if(skills!=null&&!skills.names.isEmpty())params.put("developerInstructions",params.optString("developerInstructions")+"\n"+Prompts.extensionsSkillNames(skills.names));
             bindProvider(params,run.model);
+            requestThread(params,resume,interactive,false);
+        }
+        void requestThread(JSONObject params,boolean resume,boolean interactive,boolean rechecked)throws Exception{
             rpc(resume?"thread/resume":"thread/start",params,(r,e)->{
                 if(!live())return;
                 if(e!=null){end((resume?"无法恢复原线程：":"无法新建线程：")+e,false);return;}
+                // A warm resume may ignore overrides. Never accept an arbitrary directory,
+                // another thread or a different permission profile as a move.
                 String actual;
-                try{actual=run.fullAccess()?Wire.checkedNativeThread(r,control,expectedProvider()):Wire.checkedThread(r,control,false,expectedProvider());
-                    if(api()&&!(run.model.isEmpty()?defaultModel:run.model).equals(r.optString("model")))throw new IOException();}
+                boolean oldCwd=resume&&!rechecked&&!run.previousCwd.isEmpty()&&!control.equals(run.previousCwd)
+                    &&run.previousCwd.equals(r.optString("cwd"));
+                String expectedCwd=oldCwd?run.previousCwd:control;
+                try{actual=run.fullAccess()?Wire.checkedNativeThread(r,expectedCwd,expectedProvider())
+                    :Wire.checkedThread(r,expectedCwd,false,expectedProvider());}
                 catch(Exception mismatch){fail("官方线程权限、目录或环境核对不通过，未提交任务");return;}
-                if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)){
+                if((resume&&!actual.equals(run.thread))||subscribed.containsKey(actual)&&subscribed.get(actual)!=this){
                     fail("线程返回了错误的会话标识");return;
                 }
                 tid=actual;subscribed.put(tid,this);
+                if(run.cancelled||!sameAccount(run.scope)||run.fullAccess()&&!nativeAllowed()){end("",true);return;}
+                String wanted=run.model.isEmpty()?defaultModel:run.model;
+                boolean oldModel=api()&&!wanted.equals(r.optString("model"));
+                if(oldCwd||oldModel){
+                    if(!resume||rechecked){end("线程型号或目录未更新，未发送任务",false);return;}
+                    JSONObject update=obj("threadId",tid);
+                    if(oldCwd)update.put("cwd",control);
+                    if(oldModel)update.put("model",wanted);
+                    rpc("thread/settings/update",update,(ignored,problem)->{
+                        if(!live())return;
+                        if(run.cancelled||!sameAccount(run.scope)||run.fullAccess()&&!nativeAllowed()){end("",true);return;}
+                        if(problem!=null){end("官方线程设置未更新，未发送任务",false);return;}
+                        // Read back all of the original assertions before any turn/start.
+                        requestThread(params,true,interactive,true);
+                    });return;
+                }
                 run.bound(tid,run.model.isEmpty()?r.optString("model",model):run.model);
                 if(run.cancelled){end("",true);return;}
                 if(run.fullAccess()){

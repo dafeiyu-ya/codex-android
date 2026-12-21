@@ -63,7 +63,7 @@ public final class NativeSessionMetaSync {
     private ComposerModels.QuotaBrief quotaBrief = ComposerModels.QuotaBrief.EMPTY;
     private Map<String, Object> pendingNewPin;
     private String lastModelSyncSid;
-    private long lastModelSyncGen = -1L, modelRead, quotaRead;
+    private long lastModelSyncGen = -1L, modelRead, quotaRead, projectRead;
     private String lastModel = "";
     private String serverModel = "";
     private String serverProvider = "";
@@ -368,7 +368,7 @@ public final class NativeSessionMetaSync {
                 Map<String, Object> next = pendingNewPin == null
                     ? new LinkedHashMap<>() : new LinkedHashMap<>(pendingNewPin);
                 if (provider != null && !provider.isEmpty()) next.put("provider", provider);
-                if (model != null) next.put("model", model);
+                if (model != null) { if (!model.equals(next.get("model"))) next.remove("effort"); next.put("model", model); }
                 if (effort != null) next.put("effort", effort);
                 pendingNewPin = next;
             }
@@ -419,15 +419,25 @@ public final class NativeSessionMetaSync {
         if (workspace != null && !workspace.isEmpty()) defaultWorkspace = workspace;
         if (!draftProjectId.isEmpty()) {
             NativeDrawerClient.ProjectItem f = NativeBridgeEventsHelper.findProjectById(cachedProjects, draftProjectId);
-            if (f == null) clearDraftProject(); else if (draftProjectPath.isEmpty() || draftProjectName.isEmpty()) { draftProjectPath = f.path(); draftProjectName = f.name(); if (!draftProjectPath.isEmpty()) composer.setWorkspaceDir(draftProjectPath); }
+            if (f == null) {
+                clearDraftProject();
+                if (host.currentSessionId().isEmpty()) {
+                    if (!defaultWorkspace.isEmpty()) composer.setWorkspaceDir(defaultWorkspace);
+                    refreshSessionModel(true);
+                }
+            } else {
+                draftProjectPath = f.path(); draftProjectName = f.name();
+                if (host.currentSessionId().isEmpty() && !draftProjectPath.isEmpty()) composer.setWorkspaceDir(draftProjectPath);
+            }
         }
         syncProjectPill();
     }
     void refreshProjectsAsync() {
         if (host.isDestroyed() || io.isShutdown()) return;
+        final long ticket=++projectRead;
         io.execute(() -> {
             NativeDrawerClient.ProjectsResult r = NativeDrawerClient.fetchProjects(act);
-            if (r.ok()) ui.post(() -> { if (!host.isDestroyed()) applyProjectsSnapshot(r.projects(), r.workspace()); });
+            if (r.ok()) ui.post(() -> { if (!host.isDestroyed() && ticket==projectRead) applyProjectsSnapshot(r.projects(), r.workspace()); });
         });
     }
     void syncProjectPill() {

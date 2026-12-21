@@ -181,8 +181,8 @@ public final class NativeDrawerClient {
         }
     }
 
-    public static OpResult purgeTrash(Context ctx, List<String> ids, boolean all) {
-        Map<String, Object> body = all ? Map.of("all", true) : Map.of("ids", ids == null ? List.of() : ids);
+    public static OpResult purgeTrash(Context ctx, List<String> ids) {
+        Map<String, Object> body = Map.of("ids", ids == null ? List.of() : ids);
         DevBridgeClient.FetchResult res = DevBridgeClient.postJsonWithAutoRefresh(ctx, "/api/trash/purge", body, 15000);
         return new OpResult(res.ok(), res.ok() ? "" : res.error());
     }
@@ -224,8 +224,9 @@ public final class NativeDrawerClient {
             try {
                 Map<String, Object> m = MiniJson.asObj(MiniJson.parse(body));
                 cwd = MiniJson.str(m, "cwd", "");
-            } catch (Exception ignored) { /* 旧网关无 cwd 字段时回落调用方项目路径 */ }
-            return new MoveResult(true, cwd, "");
+                if (MiniJson.bool(m, "ok", false) && cwd.startsWith("/")) return new MoveResult(true, cwd, "");
+            } catch (Exception ignored) { /* 未收到目录时不更新会话视图。 */ }
+            return new MoveResult(false, "", NativeHostBridge.t("操作失败"));
         }
         String err = transportErr == null ? "" : transportErr;
         try {
@@ -285,7 +286,7 @@ public final class NativeDrawerClient {
                 if (in == null) throw new IOException(NativeHostBridge.t("读不了这个文件"));
                 for (int n; (n = in.read(buf)) != -1; ) {
                     if (n == 0) continue;
-                    if (n > NativeHostBridge.MAX_STREAM_UPLOAD_BYTES - total) throw new IOException(NativeHostBridge.t("文件超过 4 GB，没收"));
+                    if (n > (25L << 20) - total) throw new IOException(NativeHostBridge.t("会话 ZIP 不能超过 25 MiB"));
                     md.update(buf, 0, n); out.write(buf, 0, n); total += n;
                     if (total >= nextSpaceCheck) {
                         nextSpaceCheck = total + (16L << 20);

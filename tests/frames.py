@@ -10,6 +10,7 @@ signed=False
 attempt=3
 thread=0
 lanes={}
+updated=False
 for line in sys.stdin:
     m=json.loads(line)
     p=m.get('params',{})
@@ -36,11 +37,15 @@ for line in sys.stdin:
     elif method=='initialized': pass
     elif method=='account/read': answer(account={'type':'chatgpt'} if signed else None)
     elif method=='model/list': answer(data=[{'model':'test','displayName':'Test','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'medium'}]}])
+    elif method=='thread/settings/update':
+        assert not updated and p==dict(threadId=tid,cwd=str(cwd/'moved'))
+        updated=True;answer()
     elif method=='thread/resume':
         assert 'ephemeral' not in p and 'dynamicTools' not in p and p['excludeTurns'] and p['sandbox']=='read-only'
         tid=p['threadId']
-        cwd=pathlib.Path(p['cwd'])
-        answer(thread={'id':tid,'ephemeral':False},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=p['cwd'])
+        requested=pathlib.Path(p['cwd'])
+        cwd=requested.parent if requested.name=='moved' and not updated else requested
+        answer(thread={'id':tid,'ephemeral':False},model='test',modelProvider='openai',approvalPolicy='on-request',approvalsReviewer='user',sandbox={'type':'readOnly','networkAccess':False},cwd=str(cwd))
     elif method=='thread/start':
         assert p['config']['features']['shell_tool'] is False and p['sandbox']=='read-only'
         names=[v['name'] for v in p.get('dynamicTools',[])]
@@ -75,6 +80,8 @@ for line in sys.stdin:
         assert p['threadId']==lanes['task-A'] and p['expectedTurnId']=='task-A' and p['input'][0]['text']=='steer me'
         answer(turnId='task-A');continue
     elif method=='turn/start':
+        assert p['cwd']==str(cwd)
+        if p['input'][0]['text']=='relay-check:work-3':assert updated and cwd.name=='moved'
         if p['input'][0]['text'].startswith('task-'):
             label=p['input'][0]['text'];lanes[label]=p['threadId']
             answer(turn={'id':label})

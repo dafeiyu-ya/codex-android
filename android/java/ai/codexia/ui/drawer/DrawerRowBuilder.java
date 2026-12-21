@@ -141,7 +141,7 @@ public final class DrawerRowBuilder {
             }
         }
         int remaining = totalSessions - sessions.size();
-        if (remaining > 0 && "all".equals(filter)) {
+        if (remaining > 0 && sessions.size() < SessionSummary.LIST_LIMIT && "all".equals(filter)) {
             rows.add(new DrawerRow.FooterRow("load-more", NativeTheme.f("还有 {0} 个更早会话 · 点此加载更多", remaining), true));
         }
         if (showSrHint && anyOpen) {

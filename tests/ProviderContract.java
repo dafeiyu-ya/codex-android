@@ -56,6 +56,12 @@ public final class ProviderContract {
             Wire.checkedThread(r,cwd.getPath(),true,p.id);check(p.model.equals(r.getString("model")));
             params.put("model","org/demo-two").put("ephemeral",false);Wire.nativeThread(params,Map.of("LANG","C.UTF-8"));
             JSONObject n=call(cli,in,4,"thread/start",params);Wire.checkedNativeThread(n,cwd.getPath(),p.id);check("org/demo-two".equals(n.getString("model")));
+            String tid=n.getJSONObject("thread").getString("id");
+            String moved=Files.createDirectory(dir.toPath().resolve("moved")).toRealPath().toString();
+            call(cli,in,7,"thread/settings/update",obj("threadId",tid,"cwd",moved));
+            JSONObject actual=call(cli,in,8,"thread/read",obj("threadId",tid,"includeTurns",false)).getJSONObject("thread");
+            check(tid.equals(actual.getString("id"))&&moved.equals(actual.getString("cwd")));
+            System.out.println("PASS pinned CLI thread/settings/update and thread/read in a second temporary directory, same thread, no model turn");
             System.out.println("PASS pinned App Server, no ChatGPT account, actual provider argv, read-only and native threads, two selected models. No turn sent.");
         }finally{cli.destroy();cli.waitFor(2,java.util.concurrent.TimeUnit.SECONDS);if(cli.isAlive())cli.destroyForcibly();}
     }

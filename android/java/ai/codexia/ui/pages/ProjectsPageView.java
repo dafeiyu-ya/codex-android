@@ -2,7 +2,6 @@ package ai.codexia.ui.pages;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -55,7 +54,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     private ProjectModels.ProjectDetail detail; private ProjectModels.ProjectInstr detailInstr;
     private ProjectModels.ProviderModelsOption globalModels;
     private View instrActionsRow; private PageShellKit.StatusPill instrDirtyPill; private TextView instrSaveBtn;
-    private PopupWindow activePopup; private FormControlsKit.GoldenDialog activeDialog, nestedDialog; private Runnable activeDialogCleanup;
+    private PopupWindow activePopup; private FormControlsKit.GoldenDialog activeDialog; private Runnable activeDialogCleanup;
 
     public ProjectsPageView(Context ctx, NativeTheme theme, CenterPageHost host) {
         super(ctx);
@@ -90,7 +89,6 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
     @Override public boolean onBackPressed() {
         if (activePopup != null && activePopup.isShowing()) { dismissPopup(); return true; }
-        if (nestedDialog != null && nestedDialog.isShowing()) { dismissNestedDialog(); return true; }
         if (activeDialog != null && activeDialog.isShowing()) { dismissDialog(); return true; }
         if (!currentProjectId.isEmpty()) { requestLeaveDetail(); return true; }
         return false;
@@ -222,17 +220,17 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
             new ProjectDialogs.MenuSpec("ic_folder", NativeTheme.t("在文件浏览器打开目录"), false, () -> { if (host != null) host.openFiles(p.path()); }),
             new ProjectDialogs.MenuSpec("ic_term", NativeTheme.t("在终端打开这个目录"), false, () -> { if (host != null) host.openTerminal(p.path()); }),
             new ProjectDialogs.MenuSpec("ic_git_branch", NativeTheme.t("git 面板"), false, () -> { if (host != null) host.openGit(p.path()); }),
-            new ProjectDialogs.MenuSpec("ic_trash", NativeTheme.t("删除项目…"), true, () -> openDeleteDialog(p)))));
+            new ProjectDialogs.MenuSpec("ic_trash", NativeTheme.t("移除项目"), true, () -> openDeleteDialog(p)))));
     }
     private void openDeleteDialog(ProjectModels.ProjectSummary p) {
-        showTrackedDialog(ProjectDialogs.buildDeleteProjectDialog(getContext(), theme, p, this::trackNestedDialog, (withDir, onOk, onFail) -> {
+        showTrackedDialog(ProjectDialogs.buildDeleteProjectDialog(getContext(), theme, p, (onOk, onFail) -> {
             if (deletingProject) { onFail.run(); return; }
             deletingProject = true;
-            runAsync(() -> NativePagesClient.deleteProject(appCtx, p.id(), withDir), r -> {
+            runAsync(() -> NativePagesClient.deleteProject(appCtx, p.id()), r -> {
                 deletingProject = false; if (!r.ok()) { onFail.run(); toast(NativeTheme.f("删除失败：{0}", r.error())); return; }
                 onOk.run(); if (p.id().equals(currentProjectId)) leaveDetailNow();
-                if (host != null) host.onDataMutated("/api/projects/" + p.id() + (withDir ? "?withDir=1&path=" + Uri.encode(p.path()) : ""));
-                toast(NativeTheme.t("已删除项目")); loadProjects();
+                if (host != null) host.onDataMutated("/api/projects/" + p.id());
+                toast(NativeTheme.t("已移除项目")); loadProjects();
             }, () -> { deletingProject = false; onFail.run(); });
         }), null);
     }
@@ -293,7 +291,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         TextView tt = ProjectDialogs.tv(ctx, theme, 17f, true, theme.fg); tt.setText(p != null ? p.name() : NativeTheme.t("项目")); tt.setSingleLine(true); tt.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(tt, new LinearLayout.LayoutParams(0, WC, 1f));
         if (p != null) {
-            bar.addView(PageShellKit.StyledButton.makeButton(ctx, theme, "+ " + NativeTheme.t("新对话"), "primary", true, () -> guardLeave(() -> { if (host != null) host.newChat(p.id(), p.path(), p.name()); })), ProjectDialogs.llp(WC, WC, theme.dp(8), 0, 0, 0));
+            if (p.exists()) bar.addView(PageShellKit.StyledButton.makeButton(ctx, theme, "+ " + NativeTheme.t("新对话"), "primary", true, () -> guardLeave(() -> { if (host != null) host.newChat(p.id(), p.path(), p.name()); })), ProjectDialogs.llp(WC, WC, theme.dp(8), 0, 0, 0));
             bar.addView(ProjectDialogs.iconBtn(ctx, theme, "ic_more_horiz", NativeTheme.t("更多"), theme.fgSub, 34, 7, v -> openProjectMenu(v, p)), ProjectDialogs.llp(theme.dp(34), theme.dp(34), theme.dp(4), 0, 0, 0));
         }
         root.addView(bar, new LinearLayout.LayoutParams(MP, WC));
@@ -329,7 +327,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     }
 
     private void buildDefaultsAndMcpSection(Context ctx, LinearLayout root, ProjectModels.ProjectSummary proj) {
-        PageShellKit.CardList card = addSecCard(ctx, root, "ic_sliders", NativeTheme.t("默认设置"), NativeTheme.t("（只管这个项目里新开的对话）"), null, null);
+        PageShellKit.CardList card = addSecCard(ctx, root, "ic_sliders", NativeTheme.t("默认设置"), NativeTheme.t("未单独设置的会话跟随项目"), null, null);
         ProjectModels.ProviderModelsOption gm = globalModels != null ? globalModels : ProjectModels.ProviderModelsOption.EMPTY;
         boolean en = !"zh".equals(ProjectDialogs.appLocale().getLanguage()); String follow = NativeTheme.t("跟随全局");
         List<ProjectModels.ProviderChoice> usable = gm.usableProviders();
@@ -347,7 +345,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         if (!hasM) mo.add(new ProjectDialogs.PickOption(proj.model(), ProjectModels.prettyModel(proj.model())));
         String mLbl = modelsLoading ? NativeTheme.t("加载中…") : (proj.model().isEmpty() ? follow : ProjectModels.prettyModel(proj.model()));
         if (modelsLoading) card.addRow(ProjectDialogs.makeDropdownRow(ctx, theme, NativeTheme.t("型号"), mLbl, null)); else addPickRow(ctx, card, proj.id(), NativeTheme.t("型号"), proj.model(), mLbl, mo, "model", false);
-        List<ProjectDialogs.PickOption> eo = new ArrayList<>(); eo.add(new ProjectDialogs.PickOption("", follow)); for (String lv : (!am.effortLevels().isEmpty() ? am : gm).effectiveEffortLevels()) eo.add(new ProjectDialogs.PickOption(lv, lv));
+        List<ProjectDialogs.PickOption> eo = new ArrayList<>(); eo.add(new ProjectDialogs.PickOption("", follow)); for (String lv : am.effortsFor(proj.model())) eo.add(new ProjectDialogs.PickOption(lv, lv));
         addPickRow(ctx, card, proj.id(), NativeTheme.t("思考强度"), proj.effort(), proj.effort().isEmpty() ? follow : proj.effort(), eo, "effort", false);
         List<ProjectDialogs.PickOption> pmo = new ArrayList<>(); pmo.add(new ProjectDialogs.PickOption("", follow)); for (String k : ProjectModels.PERM_MODES) pmo.add(new ProjectDialogs.PickOption(k, NativeTheme.t(ProjectModels.permShortKey(k))));
         addPickRow(ctx, card, proj.id(), NativeTheme.t("权限模式"), proj.perm(), proj.perm().isEmpty() ? follow : NativeTheme.t(ProjectModels.permShortKey(proj.perm())), pmo, "perm", false);
@@ -402,7 +400,7 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
     private HorizontalScrollView buildQuickStrip(Context ctx, ProjectModels.ProjectSummary p, boolean withNewChat, int memCount) {
         HorizontalScrollView hsv = new HorizontalScrollView(ctx); hsv.setHorizontalScrollBarEnabled(false); hsv.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout row = ProjectDialogs.hBox(ctx); hsv.addView(row, new ViewGroup.LayoutParams(WC, WC)); int g6 = theme.dp(6);
-        if (withNewChat) row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("新对话"), "subtle", true, () -> { if (host != null) host.newChat(p.id(), p.path(), p.name()); }));
+        if (withNewChat && p.exists()) row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("新对话"), "subtle", true, () -> { if (host != null) host.newChat(p.id(), p.path(), p.name()); }));
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("文件"), "ghost", true, () -> { if (host != null) host.openFiles(p.path()); }), ProjectDialogs.llp(WC, WC, withNewChat ? g6 : 0, 0, 0, 0));
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("终端"), "ghost", true, () -> { if (host != null) host.openTerminal(p.path()); }), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
         row.addView(PageShellKit.StyledButton.makeButton(ctx, theme, NativeTheme.t("Git"), "ghost", true, () -> { if (host != null) host.openGit(p.path()); }), ProjectDialogs.llp(WC, WC, g6, 0, 0, 0));
@@ -415,12 +413,10 @@ public final class ProjectsPageView extends FrameLayout implements CenterPageVie
         dismissDialog(); activeDialog = d; activeDialogCleanup = cleanup;
         d.setOnDismiss(() -> { if (activeDialog == d) { activeDialog = null; Runnable c = activeDialogCleanup; activeDialogCleanup = null; if (c != null) c.run(); } }); d.show();
     }
-    private void trackNestedDialog(FormControlsKit.GoldenDialog d) { dismissNestedDialog(); nestedDialog = d; d.setOnDismiss(() -> { if (nestedDialog == d) nestedDialog = null; }); }
     private void dismissPopup() { PopupWindow p = activePopup; activePopup = null; if (p != null) try { if (p.isShowing()) p.dismiss(); } catch (IllegalArgumentException ignored) { /* teardown */ } }
-    private void dismissNestedDialog() { FormControlsKit.GoldenDialog d = nestedDialog; nestedDialog = null; safeDismiss(d); }
     private void dismissDialog() { Runnable c = activeDialogCleanup; activeDialogCleanup = null; FormControlsKit.GoldenDialog d = activeDialog; activeDialog = null; if (c != null) c.run(); safeDismiss(d); }
     private static void safeDismiss(FormControlsKit.GoldenDialog d) { if (d != null) try { if (d.isShowing()) d.dismiss(); } catch (IllegalArgumentException ignored) { /* teardown */ } }
-    private void dismissOverlays() { dismissPopup(); dismissNestedDialog(); dismissDialog(); }
+    private void dismissOverlays() { dismissPopup(); dismissDialog(); }
     private void toast(String msg) { if (host != null && msg != null && !msg.isEmpty()) host.toast(msg); }
     private <T> void runAsync(Supplier<T> bg, Consumer<T> onUi, Runnable onReject) {
         if (destroyed || io.isShutdown()) { if (onReject != null) onReject.run(); return; }

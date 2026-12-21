@@ -273,16 +273,16 @@ final class NativeDrawerController implements DrawerCallbacks {
     @Override
     public void onPurgeTrash(String id) {
         runIo(() -> {
-            NativeDrawerClient.OpResult r = NativeDrawerClient.purgeTrash(act, List.of(id), false);
+            NativeDrawerClient.OpResult r = NativeDrawerClient.purgeTrash(act, List.of(id));
             postUi(() -> { if (r.ok()) { toast("已彻底删除"); onLoadTrash(); } else toast(r.error()); });
         });
     }
 
     @Override
-    public void onEmptyTrash() {
+    public void onEmptyTrash(List<String> ids) {
         runIo(() -> {
-            NativeDrawerClient.OpResult r = NativeDrawerClient.purgeTrash(act, List.of(), true);
-            postUi(() -> { if (r.ok()) { toast("回收站已清空"); onLoadTrash(); } else toast(r.error()); });
+            NativeDrawerClient.OpResult r = NativeDrawerClient.purgeTrash(act, ids);
+            postUi(() -> { toast(r.ok() ? "已删除" : r.error()); onLoadTrash(); });
         });
     }
 
@@ -312,7 +312,7 @@ final class NativeDrawerController implements DrawerCallbacks {
         labels[0] = NativeTheme.t("不放进项目");
         for (int i = 0; i < n; i++) labels[i + 1] = projects.get(i).name();
         AlertDialog dlg = ThemeDialogHelper.alertBuilder(act, theme)
-            .setTitle(NativeTheme.t("移到项目（会话记录跟着挪到项目目录）"))
+            .setTitle(NativeTheme.t("切换会话工作目录"))
             .setItems(labels, (d, which) -> {
                 if (host.isDestroyed()) return;
                 NativeDrawerClient.ProjectItem picked = which > 0 && which <= n ? projects.get(which - 1) : null;
