@@ -27,13 +27,13 @@ with tempfile.TemporaryDirectory() as folder:
         raise RuntimeError('gateway exited')
     def connect():return http.client.HTTPConnection(bind,port,timeout=6)
     def sha(b):return hashlib.sha256(b).hexdigest()
-    def api(url,body=None,method=None,expect=200):
+    def api(url,body=None,method=None,expect=200,*,signed_body=None,raw_result=False):
         method=method or ('POST' if body is not None else 'GET');c=connect();b=(body if isinstance(body,bytes) else json.dumps(body).encode()) if body is not None else b''
-        ts=str(int(time.time()*1000));nonce=secrets.token_hex(16);digest=sha(b)
+        ts=str(int(time.time()*1000));nonce=secrets.token_hex(16);digest=sha(b if signed_body is None else signed_body)
         sig=mac(token,':'.join(['sig2',boot,bind,method,ts,nonce,digest,url]));headers={'X-CC-Sig':ts+'.'+nonce+'.'+sig,'X-CC-Body':digest,'X-CC-Lang':'zh'}
         c.request(method,url,b if body is not None else None,headers);r=c.getresponse()
         if (url.startswith('/api/native/events') or url.endswith('/stream')) and r.status==200:return c,r
-        raw=r.read();c.close();assert r.status==expect,(url,r.status,raw[:180]);return json.loads(raw)
+        raw=r.read();c.close();assert r.status==expect,(url,r.status,raw[:180]);return raw if raw_result else json.loads(raw)
     def frame():
         while True:
             raw=stream.readline();assert raw
@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/sessions')['workspace']==str(workspace)
         assert api('/api/ui',dict(navPins=['sessions','projects']))['navPins']==['sessions','projects']
         print('PASS gateway boot, proof, signed requests, rejection, UI preferences')
+        audio=b'ID3'+bytes(64)
+        upload='/api/bgm?name='+quote('片段.mp3')
+        api(upload,audio,expect=403,signed_body=b'other')
+        assert not api('/api/bgm')['items'] and not list((home/'bgm').glob('.upload.*'))
+        music=api(upload,audio)['item']
+        assert api('/api/bgm/file/'+music['id'],raw_result=True)==audio
+        assert api('/api/bgm/del',dict(id=music['id']))['ok']
+        print('PASS signed binary BGM upload/read/delete and mismatched body cleanup')
         if os.environ.get('TEST_DEVKIT')=='1':
             from DevkitRoundtrip import roundtrip
             roundtrip(data,app,api)
@@ -69,6 +77,12 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/file/save?path='+url+'&mtime='+str(f['mtime']),b'new text')['ok'];assert target.read_text()=='new text'
         api('/api/file/save?path='+url+'&mtime=1',b'outdated',expect=409)
         assert target.read_text()=='new text'
+        image=target.with_name('图 1.png');image.write_bytes(b'\x89PNG\r\n\x1a\n'+bytes(24))
+        assert api('/api/file?path='+quote(str(image),safe=''),raw_result=True)==image.read_bytes()
+        html=target.with_name('page.html');html.write_text('<p>preview</p>')
+        grant=api('/api/preview',dict(path=str(html),net=False))
+        assert not grant['net'] and grant['url'].startswith('http://localhost:')
+        print('PASS signed local image bytes and offline preview grant')
         # Third-party credentials, real projects and the Android Shell are not used in this test.
         api('/api/git/status?dir='+quote(str(home)),expect=403)
         repo=api('/api/git/init',dict(dir=project['path']))
@@ -117,7 +131,53 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/sessions')['sessions'][0]['title']=='renamed'
         assert api('/api/models')['provider']=='codex'
         rid=api('/api/chat',dict(message='follow up',sessionId=sid))['id'];assert recv()['thread']=='t'*32
-        api('/api/abort',dict(id=rid));assert recv()['op']=='stop';write(dict(op='end',id=rid,aborted=True));time.sleep(.06)
+        # Go beyond both the compact run log (1,200) and the independent event ring
+        # (4,000). A denied provider lock is an ordered barrier on the host pipe.
+        def barrier():
+            write(dict(op='providerLock',ticket='fixture-lock'))
+            assert recv()==dict(op='providerLock',ticket='fixture-lock',ok=False)
+        def reconnect(cursor,expect_resume):
+            global stream
+            client,stream=api('/api/native/events?focus='+sid+'&skipRunId='+rid+'&since='+cursor)
+            hello=frame();assert hello['type']=='hello' and hello['resume'] is expect_resume
+            frames=[]
+            for _ in range(5000):
+                event=frame()
+                if event['type']=='sync':break
+                frames.append(event)
+            else:raise AssertionError('SSE replay did not reach sync')
+            stream.close();client.close();return json.dumps(frames)
+        stale=api('/api/native/session/'+sid)
+        write(dict(op='delta',id=rid,text='segment-before-tools'))
+        write(dict(op='tool',id=rid,key='left',name='Bash',input={'command':'pwd'},done=False))
+        write(dict(op='output',id=rid,key='left',text='earlier-preview'))
+        for n in range(2050):write(dict(op='tokens',id=rid,total=counts,last=counts,window=100000))
+        write(dict(op='tool',id=rid,key='right',name='Bash',input={'command':'ls'},done=False))
+        write(dict(op='output',id=rid,key='left',text='new-preview'))
+        barrier()
+        cursor=lambda page:page['busBoot']+'.'+str(page['busSeq'])
+        replay=reconnect(cursor(stale),False)
+        assert all(x in replay for x in ('segment-before-tools',rid+':left',rid+':right','new-preview'))
+        assert 'earlier-preview' not in replay
+        fresh=api('/api/native/session/'+sid)
+        write(dict(op='output',id=rid,key='right',text='right-preview'));barrier()
+        resumed=reconnect(cursor(fresh),True)
+        assert 'right-preview' in resumed and 'segment-before-tools' not in resumed
+        print('PASS expired SSE cursor: both steps and current output; warm resume: new preview without duplicate prose')
+        # In this disposable HOME only, make just the usage path unwritable. End-of-run
+        # processing should persist the conversation without publishing an unsaved bucket.
+        before=api('/api/usage')['quarters'];usage=home/'usage';saved=home/'usage.saved'
+        usage.rename(saved);usage.write_bytes(b'fixture')
+        try:
+            api('/api/abort',dict(id=rid));assert recv()['op']=='stop';write(dict(op='end',id=rid,aborted=True))
+            write(dict(op='providerLock',ticket='after-stop'))
+            assert recv()==dict(op='providerLock',ticket='after-stop',ok=True)
+            write(dict(op='providerUnlock',ticket='after-stop'))
+            assert api('/api/usage')['quarters']==before
+            assert 'segment-before-tools' in str(api('/api/native/session/'+sid)['blocks'])
+        finally:
+            usage.unlink();saved.rename(usage)
+        print('PASS usage write failure keeps previous totals and does not lose the turn')
         if os.environ.get('FRAME_OUT'):Path(os.environ['FRAME_OUT']).write_text('\n'.join(json.dumps(v) for v in [page,*evs])+'\n')
         write(dict(op='identity',scope='b'*64,ready=True,loggedIn=True));time.sleep(.06);assert not api('/api/sessions')['sessions'];api('/api/native/session/'+sid,expect=404)
         write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True));time.sleep(.06)
@@ -162,6 +222,8 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/perm/answer',choice)['ok'];assert recv()==dict(op='answer',id=runB,token='challenge-one',answers={'choose?':'a'})
         write(dict(op='resolved',id=runB,token='challenge-one',accepted=True));time.sleep(.05)
         api('/api/perm/answer',choice,expect=409)
+        # The 180-entry history timeline is independent of the rolling reconnect log.
+        for n in range(185):write(dict(op='note',id=runB,text='note '+str(n)))
         with concurrent.futures.ThreadPoolExecutor() as pool:
             request=pool.submit(api,'/api/chat',dict(sessionId=sidB,message='adjust',mode='inject',idem='ticket-one'))
             cmd=recv();assert cmd['op']=='steer' and cmd['id']==runB and cmd['text']=='adjust'

@@ -24,6 +24,7 @@ if [[ ${1:-} == --stream ]]; then
     cp="out/work/classes:$json${ANDROID_JAR:+:$ANDROID_JAR}"
     javac --release 17 -encoding UTF-8 -cp "$cp" -d "$d" tests/StreamHandoffContract.java
     java -cp "$d:$cp" ai.codexia.StreamHandoffContract >"$d/frames"
+    node tests/run-replay.mjs
     node tests/stream-handoff.mjs "$d/frames" "$d/patches"
     java -cp "$d:$cp" ai.codexia.StreamHandoffContract "$d/patches"
     exit 0
@@ -74,6 +75,10 @@ java -cp "$d:$json" ai.codexia.DocumentChecks "$d"
 java -cp "$d:$json" ai.codexia.AndroidCommandContract
 java -cp "$d:$json" ai.codexia.UpdateContract
 java -cp "$d:$json" ai.codexia.McpContract
+if [[ -n ${ANDROID_JAR:-} ]]; then
+    javac --release 17 -encoding UTF-8 -cp "$json" -d "$d" tests/ProviderVaultContract.java
+    java -cp "$d:$json" ai.codexia.ProviderVaultContract "$d"
+fi
 timeout 25 java -cp "$d:$json" ai.codexia.ProviderContract
 timeout 20 java -cp "$d:$json" ai.codexia.ProviderDiscoveryContract
 args=()

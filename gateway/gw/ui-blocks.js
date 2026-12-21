@@ -2377,10 +2377,12 @@ function reduceLiveEvent(st, ev) {
     }
     case "delta":
     case "text_delta":
+      // A trimmed replay may no longer contain the tool or note between two segments.
+      if (ev.segmentStart) finalizeTextSegment();
       if (ev.text) pushTextDelta(ev.text, false);
       break;
     case "assistant_text":
-      if (ev.text) {
+      if (ev.text || (ev.text === "" && ev.replaceChars > 0)) {
         // Codex completion corrects only the last message item, not the whole paragraph.
         if (Number.isInteger(ev.replaceChars)) {
           if (ev.replaceChars >= 0 && ev.replaceChars <= st.segText.length)

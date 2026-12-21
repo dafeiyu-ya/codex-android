@@ -63,7 +63,7 @@ public final class NativeChatStreamHelper {
     private final ChatFrameBatcher batcher;
     private final Host host;
     private final int pageBlockBudget, maxJumpPages;
-    private final Object sseLock = new Object();
+    private volatile long subscription;
     private NativeSseClient sseClient;
     private volatile long lastReconnectRefreshMs;
 
@@ -121,19 +121,21 @@ public final class NativeChatStreamHelper {
 
     void updateSseFocus(String nextSessionId) {
         NativeSseClient c;
-        synchronized (sseLock) { c = sseClient; }
+        synchronized (streamOrderLock) { c = sseClient; }
         if (c != null) c.updateFocusSessionId(nextSessionId);
     }
 
     void startSse(long gen, String sid, String initialSince, String skipRunId) {
         NativeSseClient toClose, client;
-        synchronized (sseLock) {
+        synchronized (streamOrderLock) {
             if (host.isDestroyed() || gen != host.viewGenCounter()) return;
+            final long ticket = ++subscription;
             toClose = sseClient;
             client = new NativeSseClient(appCtx, sid, initialSince, skipRunId, new NativeSseClient.Listener() {
                 @Override public void onConnected(boolean resumed) { onConnected(resumed, false); }
                 @Override public void onConnected(boolean resumed, boolean sentSinceCursor) {
-                    store.dispatch(s -> s.viewGen() == gen ? s.withConnection(true) : s);
+                    if (ticket != subscription || host.isDestroyed() || gen != host.viewGenCounter()) return;
+                    store.dispatch(s -> ticket == subscription && s.viewGen() == gen ? s.withConnection(true) : s);
                     if (shouldRefreshOnHelloReconnect(resumed, sentSinceCursor)) {
                         long now = System.currentTimeMillis();
                         if (now - lastReconnectRefreshMs >= 1500L) {
@@ -142,15 +144,15 @@ public final class NativeChatStreamHelper {
                             if (!curSid.isEmpty()) host.refreshCurrentSilent(gen, curSid);
                             ui.post(() -> {
                                 NativeChatController.GlobalListener gl = host.globalListener();
-                                if (!host.isDestroyed() && gen == host.viewGenCounter() && gl != null) {
+                                if (ticket == subscription && !host.isDestroyed() && gen == host.viewGenCounter() && gl != null) {
                                     gl.onSseReconnectFullSync();
                                 }
                             });
                         }
                     }
                 }
-                @Override public void onDisconnected(String reason) { store.dispatch(s -> s.viewGen() == gen ? s.withConnection(false) : s); }
-                @Override public void onEvent(NativeStreamEvent ev) { handleStreamEvent(gen, ev); }
+                @Override public void onDisconnected(String reason) { store.dispatch(s -> ticket == subscription && s.viewGen() == gen ? s.withConnection(false) : s); }
+                @Override public void onEvent(NativeStreamEvent ev) { handleStreamEvent(ticket, gen, ev); }
             });
             sseClient = client;
         }
@@ -162,6 +164,7 @@ public final class NativeChatStreamHelper {
 
     void setTrackedRunId(long gen, String runId, boolean started) {
         synchronized (streamOrderLock) {
+            if (host.isDestroyed() || gen != host.viewGenCounter()) return;
             java.util.List<NativeStreamEvent> replay = liveness.setTrackedRunId(runId, started);
             if (!replay.isEmpty()) {
                 for (NativeStreamEvent ev : replay) dispatchLocalStreamEventLocked(gen, ev);
@@ -169,16 +172,17 @@ public final class NativeChatStreamHelper {
         }
     }
 
-    void handleStreamEvent(long gen, NativeStreamEvent ev) {
-        if (host.isDestroyed() || gen != host.viewGenCounter() || ev == null) return;
+    private void handleStreamEvent(long ticket, long gen, NativeStreamEvent ev) {
+        if (ticket != subscription || host.isDestroyed() || gen != host.viewGenCounter() || ev == null) return;
         if (host.globalListener() != null && needsGlobalDispatch(ev)) {
             ui.post(() -> {
-                if (!host.isDestroyed() && gen == host.viewGenCounter() && host.globalListener() != null) {
+                if (ticket == subscription && !host.isDestroyed() && gen == host.viewGenCounter() && host.globalListener() != null) {
                     host.globalListener().onGlobalStreamEvent(ev);
                 }
             });
         }
         synchronized (streamOrderLock) {
+            if (ticket != subscription || host.isDestroyed() || gen != host.viewGenCounter()) return;
             String sid = store.getState().sessionId();
             if (liveness.bufferIfAwaitingRun(sid, ev)) return;
             dispatchLocalStreamEventLocked(gen, ev);
@@ -232,7 +236,7 @@ public final class NativeChatStreamHelper {
 
     void closeSseOnly() {
         NativeSseClient c;
-        synchronized (sseLock) { c = sseClient; sseClient = null; }
+        synchronized (streamOrderLock) { ++subscription; c = sseClient; sseClient = null; }
         if (c != null) c.close();
     }
 

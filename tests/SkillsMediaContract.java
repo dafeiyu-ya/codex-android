@@ -71,6 +71,14 @@ public final class SkillsMediaContract {
         String old=GeneratedMedia.restore(base,scope,home,thread,file.toString());
         check(old.equals(GeneratedMedia.restore(base,scope,home,thread,file.toString())));
         check(Arrays.equals(png,GeneratedMedia.read(base,scope,file.toString(),1024)));
+        // Replacing the legacy alias must neither overwrite a previous image nor
+        // truncate a second name that happens to refer to the old alias inode.
+        Path folder=root.resolve("generated-media").resolve(scope),alias;
+        try(var files=Files.list(folder)){alias=files.filter(x->x.toString().endsWith(".ref")).findFirst().orElseThrow();}
+        Path previous=Files.createLink(root.resolve("previous.ref"),alias);
+        String fresh=GeneratedMedia.store(base,scope,home,thread,obj("savedPath",file.toString()));
+        check(!fresh.equals(old)&&old.equals(GeneratedMedia.PREFIX+Files.readString(previous)));
+        check(fresh.equals(GeneratedMedia.restore(base,scope,home,thread,file.toString())));
         check(GeneratedMedia.source(home,"other-thread",file.toString())==null);
         Path link=Files.createSymbolicLink(generated.resolve("ig_bad.png"),file);
         for(String path:List.of(link.toString(),home+"/auth.json",file.toString().replace(thread,"other-thread"))){

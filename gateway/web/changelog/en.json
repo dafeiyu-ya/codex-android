@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.31.0",
+    "date": "2026-12-21",
+    "title": "Long chat recovery and workbench stability",
+    "md": "- Fix overwritten steps and mismatched previews when reconnecting during long runs. Prioritize active steps and open questions, preserve text boundaries and drop late events from old connections.\n- Do not switch providers when settings cannot be read. Confirmed damage can be reset under Settings → Providers and models. Reset clears API profiles and keys without resending past messages.\n- Improve terminal shutdown, Save As, draft conflicts, Devkit recovery and generated image references. Tighten checks for file sharing, Git discard, cancelled approvals and local gateway requests."
+  },
+  {
     "v": "0.30.0",
     "date": "2026-12-20",
     "title": "Smoother replies and stable tool steps",

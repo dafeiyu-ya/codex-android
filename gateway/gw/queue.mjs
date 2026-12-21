@@ -1,3 +1,4 @@
+import {rememberEvent} from './run-replay.mjs';
 import {textClock,stepInput,stepOutcome} from './stream-delivery.mjs';
 import {apiId,defaults} from './model-providers.mjs';
 import {beginMcp,noteMcp,resetMcp} from './mcp-state.mjs';
@@ -62,17 +63,10 @@ export function snapshot() {
     interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:identity.provider||'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
-const MAX_RUN_LOG = 1200;
 function emit(r,event){
   const msg={runId:r.id,sessionId:r.sessionId,at:Date.now(),...event};
-  const last=r.log.length?r.log[r.log.length-1]:null;
-  if(msg.type==='delta'&&last&&last.type==='delta'&&typeof last.text==='string'&&typeof msg.text==='string'){
-    last.text+=msg.text;last.at=msg.at;
-  }else{
-    r.log.push(msg);
-    if(r.log.length>MAX_RUN_LOG)r.log.splice(2,r.log.length-MAX_RUN_LOG);
-  }
-  publish(msg);
+  if(['tool_use','note','inject','perm_request'].includes(msg.type))r.segmentAt=r.answer.length;
+  rememberEvent(r,msg);publish(msg);
 }
 export function pump(){state();begin();}
 function begin(){
@@ -117,7 +111,16 @@ function begin(){
     command(delivery);
   }
 }
-function timeline(r,entry){if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});}
+function timeline(r,entry){
+  // A late user interruption must not disappear behind a full history of notices.
+  if(r.timeline.length>=180&&entry.kind==='inject'){
+    let i=r.timeline.findIndex(t=>t.kind==='note'&&!t.plan);
+    if(i<0)i=r.timeline.findIndex(t=>t.kind==='tool'&&typeof t.ok==='boolean');
+    if(i<0)i=r.timeline.findIndex(t=>t.kind!=='inject');
+    r.timeline.splice(Math.max(0,i),1);
+  }
+  if(r.timeline.length<180)r.timeline.push({at:r.answer.length,...entry});
+}
 function note(r,text){flushPend(r);timeline(r,{kind:'note',text});emit(r,{type:'note',text,kind:'info'});}
 function resolve(r,token,ok){
   const index=r.perms.findIndex(q=>q.id===token);if(index<0)return;
@@ -236,7 +239,7 @@ export function onHost(m){
     const part=String(m.text||''); const length=Number(m.length)||0;
     if(!Number.isSafeInteger(length)||length<0||length>r.answer.length)return;
     const start=r.answer.length-length;
-    if(r.timeline.some(t=>t.at>start))return; // never replace text across a closed tool segment
+    if(start<(r.segmentAt||0)||r.timeline.some(t=>t.at>start))return; // never replace text across a closed tool segment
     r.answer=r.answer.slice(0,start)+part;
     emit(r,{type:'assistant_text',text:part,replaceChars:length});return;
   }
@@ -282,11 +285,7 @@ export function onHost(m){
       if(!Object.keys(patch).length)return;
     }else return;
     // Only the latest preview is retained for reconnect. Never reorder state after a terminal event.
-    const ev={type:'tool_update',runId:r.id,sessionId:r.sessionId,at:Date.now(),id:key,status:'running',...patch};
-    const slots=r.previewSlots??=new Map(),index=slots.get(key);
-    if(index==null){slots.set(key,r.log.length);r.log.push(ev);}
-    else r.log[index]={...r.log[index],...ev};
-    publish(ev);return;
+    emit(r,{type:'tool_update',id:key,status:'running',...patch});return;
   }
   if(m.op==='agent'){
     const a=r.agents??=[];if(a.length>70)return;

@@ -71,6 +71,11 @@ try{
  fs.writeFileSync(path.join(repo,'a 1.txt'),'must not be selected');
  assert.ok((await gitOp('commit',selected)).ok);assert.equal(git(['ls-files']),'a [1].txt');
  assert.equal((await gitView('log')).commits.length,1);
+ const disposable=path.join(repo,'scratch'),file=path.join(disposable,'discard me.txt');
+ fs.mkdirSync(disposable);fs.writeFileSync(file,'only this file');
+ await gitOp('discard',{file:disposable},400);assert.ok(fs.existsSync(file));
+ assert.ok((await gitOp('discard',{file})).ok);assert.ok(!fs.existsSync(file)&&fs.statSync(disposable).isDirectory());
+ console.log('PASS Git discard refuses a folder and removes just the selected untracked file');
  const branch=(await gitView('status')).branch;assert.ok(branch);
  assert.ok((await gitOp('switch',{branch:'feature',create:true})).ok);
  assert.ok((await gitView('branches')).local.some(x=>x.name==='feature'&&x.current));

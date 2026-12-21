@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.UUID;
@@ -77,7 +78,13 @@ final class GeneratedMedia {
         Files.write(dest,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
         if(src!=null)try{
             Path ref=dir.resolve(alias(item.getString("savedPath")));
-            if(!Files.isSymbolicLink(ref))Files.write(ref,file.getBytes(StandardCharsets.US_ASCII),StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE);
+            // Replace the directory entry, never truncate a previous reference in place.
+            // Readers see either the old complete name or the new one.
+            Path tmp=Files.createTempFile(dir,"image-",".tmp");
+            try{
+                Files.write(tmp,file.getBytes(StandardCharsets.US_ASCII),StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS);
+                Files.move(tmp,ref,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            }finally{Files.deleteIfExists(tmp);}
         }catch(Exception ignored){/* A secondary link cannot invalidate the actual image. */}
         return PREFIX+file;
     }

@@ -35,8 +35,12 @@ export function record(r,s){
   try{
     const d=current();if(d.off)return;
     r.usageAt=Date.now();
-    put(d,s,r.usage,r.usageAt,r.toolCount,s.model||identity.model);
-    saveState(file,d,{pretty:false});
+    // Publish to readers only if the matching snapshot was committed. Copy only
+    // the current bucket; a failed write must not mutate the previous snapshot.
+    const next={...d,quarters:{...d.quarters}},key=Math.floor(r.usageAt/part);
+    if(isPlain(next.quarters[key]))next.quarters[key]=structuredClone(next.quarters[key]);
+    put(next,s,r.usage,r.usageAt,r.toolCount,s.model||identity.model);
+    if(saveState(file,next,{pretty:false}))db=next;
   }catch{}
 }
 function ensureBucket(d,now){

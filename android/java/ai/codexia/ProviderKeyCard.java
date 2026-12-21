@@ -65,8 +65,28 @@ public final class ProviderKeyCard {
                         else toast("提供商已变化，请刷新");
                     }
                 });
-            }catch(Exception e){main.post(()->{if(attached&&gen==generation){list.removeAllViews();SettingsPage.text(list,theme,"无法打开加密配置，未切换提供商",14,false,theme.errColor,10,10);}});}
+            }catch(Exception e){
+                boolean damaged=e instanceof ProviderVault.Damaged;
+                main.post(()->{if(attached&&gen==generation)unavailable(damaged);});
+            }
         });
+    }
+    private void unavailable(boolean damaged){
+        active=null;profiles.clear();list.removeAllViews();
+        SettingsPage.text(list,theme,NativeTheme.t("无法读取接口配置，未切换提供商"),14,false,theme.errColor,10,10);
+        SettingsPage.link(list,theme,NativeTheme.t("重试"),"",false,()->load(""));
+        if(!damaged)return;
+        String label=NativeTheme.t("重置接口配置");
+        SettingsPage.link(list,theme,label,"ChatGPT",false,()->SettingsPage.confirm(host,ctx,theme,label,
+            NativeTheme.t("将清除所有 API 配置和密钥并切换到 ChatGPT。项目和历史文件保留，旧消息不会重发。"),label,true,()->{
+                if(saving||!attached||active!=null)return;
+                saving=true;
+                WorkspaceGateway.changeProviders(vault::resetDamaged,true,error->{
+                    saving=false;if(!attached)return;
+                    if(!error.isEmpty())toast(error);
+                    load("");refresh.run();
+                });
+            }));
     }
     private String title(String id){return CHAT.equals(id)?"ChatGPT":profiles.get(id).optString("label");}
     private void render(){

@@ -193,22 +193,22 @@ public final class Share extends ContentProvider {
             if (!sub.mkdirs()) throw new IOException(Tr.t("建不了分享目录"));
             File dst = new File(sub, sanitizeShareName(cf.getName()));
             long copied = 0;
-            try (java.io.FileInputStream in = new java.io.FileInputStream(fd);
-                 java.io.FileOutputStream out = new java.io.FileOutputStream(dst)) {
+            // Keep one owner for the OS descriptor on success and every error path.
+            try (FileOutputStream out = new FileOutputStream(dst)) {
                 byte[] buf = new byte[32768];
-                for (int n; (n = in.read(buf)) != -1; ) {
-                    if (n == 0) continue;
+                for (int n; (n = android.system.Os.read(fd, buf, 0, buf.length)) > 0; ) {
                     copied += n;
-                    if (copied > maxBytes) { dst.delete(); throw new IOException(Tr.t("文件超过 512 MB，不分享")); }
+                    if (copied > maxBytes) throw new IOException(Tr.t("文件超过 512 MB，不分享"));
                     out.write(buf, 0, n);
                 }
+            } catch (Exception failed) {
+                dst.delete();sub.delete();throw failed;
             }
-            fd = null; // FileInputStream.close() 已关闭 fd
             return dst;
         } catch (android.system.ErrnoException e) {
             throw new IOException(Tr.t("无法核验文件属性，不分享"), e);
         } finally {
-            if (fd != null) try { android.system.Os.close(fd); } catch (android.system.ErrnoException ignored) {}
+            try { android.system.Os.close(fd); } catch (android.system.ErrnoException ignored) {}
         }
     }
 
