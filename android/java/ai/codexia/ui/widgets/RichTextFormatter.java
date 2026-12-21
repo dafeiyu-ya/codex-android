@@ -232,6 +232,17 @@ public final class RichTextFormatter {
         String raw, List<InlineSpan> spans, NativeTheme theme, int lineHeightPx, boolean useSerif, boolean cacheable
     ) {
         String s = raw == null ? "" : ParagraphGeometry.sanitizeCombiningFlood(raw);
+        if (raw != null && s.length() != raw.length() && spans != null && !spans.isEmpty()) {
+            int[] map = ParagraphGeometry.combiningFloodIndexMap(raw);
+            int maxIdx = raw.length();
+            List<InlineSpan> remapped = new ArrayList<>(spans.size());
+            for (InlineSpan sp : spans) {
+                int ns = map[Math.max(0, Math.min(maxIdx, sp.start()))];
+                int ne = map[Math.max(0, Math.min(maxIdx, sp.end()))];
+                if (ne > ns) remapped.add(new InlineSpan(ns, ne, sp.kind(), sp.arg()));
+            }
+            spans = remapped;
+        }
         boolean hasSpans = spans != null && !spans.isEmpty();
         boolean hasParaBreak = !s.isEmpty() && s.indexOf("\n\n") >= 0;
         if (s.isEmpty() || (!hasSpans && lineHeightPx <= 0 && !hasParaBreak)) {

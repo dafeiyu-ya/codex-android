@@ -305,7 +305,34 @@ function texToUnicodeSpans(tex, depth) {
     text += ch;
     i++;
   }
-  return { text: text.replace(/\s{2,}/g, " ").trim(), spans: spans };
+  // 折叠连续空白并修剪首尾时同步重映射 spans 坐标，避免上下标错位
+  var norm = "";
+  var posMap = new Array(text.length + 1);
+  var prevWs = false;
+  for (var ti = 0; ti < text.length; ti++) {
+    posMap[ti] = norm.length;
+    var tc = text[ti];
+    if (tc === " " || tc === "\t" || tc === "\n" || tc === "\r") {
+      if (!prevWs) { norm += " "; prevWs = true; }
+    } else {
+      norm += tc;
+      prevWs = false;
+    }
+  }
+  posMap[text.length] = norm.length;
+  var trimStart = 0;
+  while (trimStart < norm.length && norm[trimStart] === " ") trimStart++;
+  var trimEnd = norm.length;
+  while (trimEnd > trimStart && norm[trimEnd - 1] === " ") trimEnd--;
+  var finalText = norm.slice(trimStart, trimEnd);
+  var mappedSpans = [];
+  for (var si = 0; si < spans.length; si++) {
+    var sp = spans[si];
+    var ns = Math.max(0, (posMap[Math.min(sp.s, text.length)] || 0) - trimStart);
+    var ne = Math.min(finalText.length, (posMap[Math.min(sp.e, text.length)] || 0) - trimStart);
+    if (ne > ns) mappedSpans.push({ s: ns, e: ne, k: sp.k, a: sp.a });
+  }
+  return { text: finalText, spans: mappedSpans };
 }
 
 /** 单遍线性解析行内 Markdown（粗体/斜体/删除线/行内代码/链接/行内公式），未闭合分隔符缓存负结果防 O(N²)（B5-02） */
@@ -318,6 +345,7 @@ function parseInline(raw, depth, wroteMap, inLink) {
   var out = "";
   var spans = [];
   var plainBuf = "";
+  var noItalicUntil = -1;
   var i = 0, n = s.length;
   var noMore = { lp: false, br: false, bi: false, b: false };
   var noTickLen = {};
@@ -535,12 +563,13 @@ function parseInline(raw, depth, wroteMap, inLink) {
       }
     }
 
-    // 斜体 *...*（前后非空白限制，防止乘法 2 * 3 * 4 误伤）
-    if (c === "*" && s[i + 1] !== "*" && s[i + 1] !== " ") {
+    // 斜体 *...*（前后非空白限制，防止乘法 2 * 3 * 4 误伤；缓存无闭合行终点防 O(N²) 退化）
+    if (c === "*" && s[i + 1] !== "*" && s[i + 1] !== " " && i >= noItalicUntil) {
       var prevCh = i > 0 ? s[i - 1] : "";
       if (!prevCh || /[\s(\[{（【《“‘，、。；：！？—·]/.test(prevCh)) {
         var closeI = -1;
-        for (var ij = i + 1; ij < n; ij++) {
+        var ij = i + 1;
+        for (; ij < n; ij++) {
           if (s[ij] === "\n") break;
           if (s[ij] === "*" && s[ij - 1] !== " " && s[ij - 1] !== "*" && s[ij + 1] !== "*") {
             closeI = ij;
@@ -552,6 +581,7 @@ function parseInline(raw, depth, wroteMap, inLink) {
           i = closeI + 1;
           continue;
         }
+        noItalicUntil = ij;
       }
     }
 
@@ -961,17 +991,19 @@ function parseMarkdownBlocks(text, opts) {
     var joined = paraBuf.join("\n").trim();
     paraBuf = [];
     if (!joined) return;
-    // 纯单行图片语法或单行本地图片路径提取为独立 ImageBlock
+    // 纯单行图片语法或单行本地图片路径提取为独立 ImageBlock（校验协议白名单，拦截 javascript:/content:/file:）
     var mdImg = MD_IMG_LINE_RE.exec(joined);
     if (mdImg) {
       var u = (mdImg[2] || mdImg[3] || "").trim();
-      var isLocal = u.charAt(0) === "/";
-      blocks.push({
-        blockId: nextId(), msgId: msgId, role: role, type: "image",
-        path: isLocal ? u : "", url: isLocal ? "" : u, alt: mdImg[1] || "",
-        width: 0, height: 0, missing: false
-      });
-      return;
+      var isLocal = u.charAt(0) === "/" && u.charAt(1) !== "/";
+      if (isLocal || /^https?:\/\//i.test(u)) {
+        blocks.push({
+          blockId: nextId(), msgId: msgId, role: role, type: "image",
+          path: isLocal ? u : "", url: isLocal ? "" : u, alt: mdImg[1] || "",
+          width: 0, height: 0, missing: false
+        });
+        return;
+      }
     }
     var locImg = LOCAL_IMG_LINE_RE.exec(joined);
     if (locImg) {

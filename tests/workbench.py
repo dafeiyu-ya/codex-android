@@ -128,23 +128,27 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/settings',dict(maxParallel=2))['maxParallel']==2
         api('/api/settings',dict(maxParallel=5),expect=400)
         assert api('/api/projects/'+project['id'],dict(model='other',effort='high'),method='PATCH')['project']['effort']=='high'
-        assert api('/api/perm/mode',dict(mode='turnRead'))['mode']=='turnRead'
-        assert api('/api/settings')['permissionMode']=='turnRead'
-        api('/api/perm/mode',dict(mode='bypassPermissions'),expect=400)
-        assert api('/api/projects/'+project['id'],dict(perm='plan'),method='PATCH')['ok']
-        assert api('/api/session-model?id='+sid)['permissionMode']=='plan'
-        assert api('/api/perm/mode',dict(mode='sessionRead',sessionId=sid))['mode']=='sessionRead'
-        assert api('/api/session-model?id='+sid)['permissionMode']=='sessionRead'
+        assert api('/api/perm/mode',dict(mode='fullAccess'))['mode']=='fullAccess'
+        assert api('/api/settings')['permissionMode']=='fullAccess'
+        for retired in ('bypassPermissions','turnRead','sessionRead','linux','workcopy'):
+            api('/api/perm/mode',dict(mode=retired),expect=400)
+        assert api('/api/projects/'+project['id'],dict(perm='insane'),method='PATCH')['ok']
+        assert api('/api/session-model?id='+sid)['permissionMode']=='insane'
+        assert api('/api/perm/mode',dict(mode='fullAccess',sessionId=sid))['mode']=='fullAccess'
+        assert api('/api/session-model?id='+sid)['permissionMode']=='fullAccess'
         assert api('/api/safe-mode',dict(on=True))['ok']
-        assert api('/api/session-model?id='+sid)['permissionMode']=='default'
+        api('/api/perm/mode',dict(mode='insane',sessionId=sid),expect=400)
         assert api('/api/safe-mode',dict(on=False))['ok']
-        assert api('/api/perm/mode',dict(mode='follow',sessionId=sid))['mode']=='plan'
-        assert api('/api/perm/mode',dict(mode='sessionRead',sessionId=sid))['mode']=='sessionRead'
-        runA=api('/api/chat',dict(message='first',sessionId=sid))['id'];a=recv();assert a['id']==runA and a['mode']=='sessionRead'
+        assert api('/api/perm/mode',dict(mode='follow',sessionId=sid))['mode']=='insane'
+        assert api('/api/perm/mode',dict(mode='fullAccess',sessionId=sid))['mode']=='fullAccess'
+        runA=api('/api/chat',dict(message='first',sessionId=sid))['id'];a=recv();assert a['id']==runA and a['mode']=='fullAccess'
         after=api('/api/chat',dict(message='next',sessionId=sid));assert not after['started']
-        startB=api('/api/chat',dict(message='second',projectId=project['id']));cmd=recv();assert cmd['id']==startB['id'] and cmd['id']!=runA
-        runB=startB['id'];sidB=cmd['sid'];assert sidB!=sid and cmd['mode']=='plan'
-        print('PASS independent global, project and session settings, inherited mode, safe mode, parallel isolation')
+        # fullAccess/insane lanes are exclusive: a second session waits in queue until runA finishes
+        startB=api('/api/chat',dict(message='second',projectId=project['id']));assert not startB['started']
+        write(dict(op='end',id=runA));nextCmd=recv();assert nextCmd['id']==after['id']
+        write(dict(op='end',id=after['id']));cmd=recv();assert cmd['id']==startB['id'] and cmd['id']!=runA
+        runB=startB['id'];sidB=cmd['sid'];assert sidB!=sid and cmd['mode']=='insane'
+        print('PASS independent global, project and session settings, inherited mode, safe mode, exclusive fullAccess/insane queue')
         write(dict(op='thread',id=runB,thread='other-thread',model='other'))
         write(dict(op='delta',id=runB,text='before'))
         write(dict(op='tool',id=runB,key='t',name='pocket_read',input={'path':'a.java','content':'DO_NOT_KEEP'},done=False))
@@ -164,33 +168,6 @@ with tempfile.TemporaryDirectory() as folder:
             write(dict(op='steered',id=runB,ticket=cmd['ticket'],ok=True));assert request.result(4)['injected']
         write(dict(op='delta',id=runB,text='after'));write(dict(op='end',id=runB));time.sleep(.08)
         view=str(api('/api/native/session/'+sidB)['blocks']);assert all(n in view for n in ('before','after','adjust','pocket_read','read OK')) and 'DO_NOT_KEEP' not in view,view[:900]
-        write(dict(op='end',id=runA));assert recv()['id']==after['id']
-        write(dict(op='end',id=after['id']));time.sleep(.05)
-        assert api('/api/perm/mode',dict(sessionId=sid,mode='linux'))['mode']=='linux'
-        vmrun=api('/api/chat',dict(message='offline guest',sessionId=sid))['id'];cmd=recv();assert cmd['id']==vmrun and cmd['mode']=='linux'
-        wait=api('/api/chat',dict(message='wait for guest',sessionId=sidB));assert not wait['started']
-        write(dict(op='tool',id=vmrun,name='Bash',key='vm',input={'command':'do-not-record'},done=False))
-        write(dict(op='tool',id=vmrun,name='Bash',key='vm',display='private output',text='Linux · exit 0',done=True))
-        write(dict(op='end',id=vmrun));assert recv()['id']==wait['id'];write(dict(op='end',id=wait['id']));time.sleep(.07)
-        text=str(api('/api/native/session/'+sid));assert 'Linux · exit 0' in text and 'private output' not in text and 'do-not-record' not in text
-        assert api('/api/perm/mode',dict(sessionId=sid,mode='default'))['ok']
-        api('/api/perm/mode',dict(mode='workcopy'),expect=400)
-        api('/api/perm/mode',dict(sessionId=sid,mode='workcopy'),expect=400)
-        api('/api/chat',dict(message='missing project',pin={'perm':'workcopy'}),expect=409)
-        api('/api/safe-mode',dict(on=True))
-        api('/api/chat',dict(message='safe',projectId=project['id'],pin={'perm':'workcopy'}),expect=409)
-        api('/api/safe-mode',dict(on=False))
-        task=api('/api/chat',dict(message='fix tests',projectId=project['id'],pin={'perm':'workcopy'}))
-        cmd=recv();assert cmd['mode']=='workcopy' and not cmd['devThread']
-        write(dict(op='thread',id=task['id'],thread='new-isolated',model='test'));time.sleep(.05)
-        w=api('/api/chat',dict(message='must wait',sessionId=sid));assert not w['started']
-        write(dict(op='end',id=cmd['id']));assert recv()['id']==w['id'];write(dict(op='end',id=w['id']));time.sleep(.06)
-        again=api('/api/chat',dict(message='next',sessionId=cmd['sid']));more=recv();assert more['devThread'] and more['mode']=='workcopy'
-        write(dict(op='end',id=again['id']));time.sleep(.06)
-        api('/api/perm/mode',dict(sessionId=cmd['sid'],mode='default'),expect=400)
-        assert api('/api/perm/mode',dict(sessionId=cmd['sid'],mode='linux'))['ok']
-        print('PASS dedicated workcopy thread, explicit project, safe-mode exclusion and scoped queue')
-        print('PASS sandbox exclusivity and history minimisation')
         print('PASS signed interleaving, question card, cross-run denial, acknowledged steer, queued follow-up and history with tools')
         interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted
         write(dict(op='delta',id=interrupted,text='partial text'))

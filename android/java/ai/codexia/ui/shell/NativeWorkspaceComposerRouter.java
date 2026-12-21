@@ -94,6 +94,7 @@ final class NativeWorkspaceComposerRouter {
             if(atts!=null&&!atts.isEmpty()){notifyFailed.run();host.toast("工具查询不能附带文件");return;}
             if(host.isDestroyed()||io.isShutdown()){notifyFailed.run();return;}
             String name=diff?"":typed.substring(6).trim(),sid=host.currentSessionId();
+            composer.draftStore().dropLost(sid, idem);
             String project=metaSync.pendingProjectIdForSend(sid),draft=metaSync.modeFor(sid,"");
             io.execute(()->{
                 String text=diff?NativeActionClient.latestDiff(act,sid):permissions?NativeActionClient.permissionReport(act,sid,project,draft):NativeActionClient.localTools(act,name);
@@ -111,11 +112,13 @@ final class NativeWorkspaceComposerRouter {
             host.onSwitchToNewChat(); host.toast("已开启新对话"); return;
         }
         if((atts==null||atts.isEmpty())&&java.util.Set.of("/device","/full","/default","/insane","/plan","/review").contains(typed)){
+            composer.draftStore().dropLost(host.currentSessionId(), idem);
             if(onAccepted!=null)onAccepted.run();
             String choice=typed.substring(1);
             onChangePermMode(switch(choice){case "full","default"->"fullAccess";default->choice;});return;
         }
         if("/undo".equals(typed)) {
+            composer.draftStore().dropLost(host.currentSessionId(), idem);
             ai.codexia.NativeHostBridge.undoCodex(act,host.currentSessionId());
             if(onAccepted!=null)onAccepted.run();return;
         }

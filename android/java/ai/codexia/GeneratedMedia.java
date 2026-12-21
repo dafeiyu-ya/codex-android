@@ -76,7 +76,8 @@ final class GeneratedMedia {
         Path dir=folder(base,scope,true),dest=dir.resolve(file);
         Files.write(dest,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
         if(src!=null)try{
-            Files.write(dir.resolve(alias(item.getString("savedPath"))),file.getBytes(StandardCharsets.US_ASCII),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+            Path ref=dir.resolve(alias(item.getString("savedPath")));
+            if(!Files.isSymbolicLink(ref))Files.write(ref,file.getBytes(StandardCharsets.US_ASCII),StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE);
         }catch(Exception ignored){/* A secondary link cannot invalidate the actual image. */}
         return PREFIX+file;
     }

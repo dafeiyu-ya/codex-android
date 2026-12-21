@@ -495,13 +495,16 @@ export function createWorkIsland(opts = {}) {
         update(L().text, L().titleText, "writing");
         break;
       case "activity":
+      case "turn_activity": {
         if (otherRun || !active || isWaiting() || active.failed) break;
-        if (ev.stage === "image" || ev.stage === "imageRead") {
+        const stg = ev.activity || ev.stage || "";
+        if (stg === "image" || stg === "imageRead") {
           update(L().tool(L().toolName("image_generation")), L().toolTitle("image_generation"), "working");
-        } else if (ev.stage === "finishing") {
+        } else if (stg === "finishing") {
           update(L().resume, L().working, "working");
         }
         break;
+      }
       case "tool_use": {
         if (otherRun || !active) break;
         if (isQuestionTool(ev.name)) {

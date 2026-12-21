@@ -17,7 +17,7 @@ class Offline(BaseHTTPRequestHandler):
             item=dict(type='custom_tool_call',id='cell'+str(n),call_id='local'+str(n),name='exec',input=code,status='completed')
         else:
             output=json.dumps(req['input'][-1].get('output'))
-            if n==1:assert 'User approved and saved 2 file' in output and 'a-b' in output,output[:400]
+            if n==1:assert 'Saved with user authorization: 2 file(s).' in output and 'a-b' in output,output[:400]
             if n==3:assert 'return a+b' in output and 'assert add(1,2)==3' in output,output[:400]
             item=dict(type='message',id='reply'+str(n),role='assistant',status='completed',content=[dict(type='output_text',text='ok')])
         response=dict(id='r'+str(n),object='response')

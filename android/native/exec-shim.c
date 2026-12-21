@@ -82,6 +82,7 @@ static int streq(const char *a, const char *b) {
 }
 static int has(const char *s, char c) { for (; *s; s++) if (*s == c) return 1; return 0; }
 static int exists(const char *p) { return sc(NR_faccessat, AT_FDCWD, (long)p, 0, 0) == 0; }
+static int executable(const char *p);
 
 /* 往 buf 里拼字符串，返回起点；放不下返回 0 */
 typedef struct { char *b; size_t n, cap; } arena;
@@ -223,6 +224,7 @@ static int mkplan(const char *path, char *const *argv, char *const *envp, char *
             p->path = cur; p->argv = av + s; p->envp = ne;
             return 1;
         }
+        if (!executable(cur)) return -EACCES_;
         char line[256];
         int k = kind(cur, line, sizeof line);
         if (k == K_SCRIPT) {
@@ -303,12 +305,18 @@ static int mkplan(const char *path, char *const *argv, char *const *envp, char *
     return -ELOOP_;
 }
 
-#define PLAN_SPACE(argv, envp)                                              \
+#define PLAN_MAX_ARGC 1536
+#define PLAN_MAX_ENVC 1024
+#define PLAN_SPACE_RET(argv, envp, err_ret)                                 \
     int ac_ = 0, ec_ = 0;                                                   \
-    while ((argv) && (argv)[ac_]) ac_++;                                    \
-    while ((envp) && (envp)[ec_]) ec_++;                                    \
-    char *av_[ac_ + 24]; /* 前 20 格留给加载器和解释器 */ char *ev_[ec_ + 3]; char buf_[8192]; \
-    arena ar_ = { buf_, 0, sizeof buf_ }; plan pl_
+    while ((argv) && (argv)[ac_] && ac_ <= PLAN_MAX_ARGC) ac_++;            \
+    while ((envp) && (envp)[ec_] && ec_ <= PLAN_MAX_ENVC) ec_++;            \
+    int avn_ = (ac_ > PLAN_MAX_ARGC ? 24 : ac_ + 24);                       \
+    int evn_ = (ec_ > PLAN_MAX_ENVC ? 3 : ec_ + 3);                         \
+    char *av_[avn_]; /* 前 20 格留给加载器和解释器 */ char *ev_[evn_]; char buf_[4096]; \
+    arena ar_ = { buf_, 0, sizeof buf_ }; plan pl_;                         \
+    if (ac_ > PLAN_MAX_ARGC || ec_ > PLAN_MAX_ENVC) return (err_ret)
+#define PLAN_SPACE(argv, envp) PLAN_SPACE_RET(argv, envp, (ERRNO = E2BIG_, -1))
 
 static long raw_execve(const char *p, char *const *a, char *const *e) { return sc(NR_execve, (long)p, (long)a, (long)e, 0); }
 
@@ -368,7 +376,7 @@ ssize_t readlinkat(int fd, const char *p, char *buf, size_t sz) {
 int execve(const char *path, char *const argv[], char *const envp[]) {
     if (!path) { ERRNO = EFAULT_; return -1; }
     if (streq(path, "/proc/self/exe")) { const char *e = realself(); if (e) path = e; }
-    PLAN_SPACE(argv, envp);
+    PLAN_SPACE_RET(argv, envp, E2BIG_);
     int mr = mkplan(path, argv, envp, av_, ev_, &ar_, &pl_);
     if (mr < 0) { ERRNO = -mr; return -1; }
     if (mr > 0) { ERRNO = (int)-raw_execve(pl_.path, pl_.argv, pl_.envp); return -1; }
@@ -541,7 +549,7 @@ int posix_spawn(int *pid, const char *path, const void *fa, const void *at, char
     if (!path) return EFAULT_;
     if (!real_spawn) real_spawn = (spawn_fn)dlsym(RTLD_NEXT, "posix_spawn");
     if (streq(path, "/proc/self/exe")) { const char *e = realself(); if (e) path = e; }
-    PLAN_SPACE(argv, envp);
+    PLAN_SPACE_RET(argv, envp, E2BIG_);
     int mr = mkplan(path, argv, envp, av_, ev_, &ar_, &pl_);
     if (mr < 0) return -mr;
     if (!real_spawn) return ENOEXEC_;

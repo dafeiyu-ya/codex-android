@@ -34,6 +34,12 @@ public final class SignedUpdates {
     private static volatile String audit="";
     private static volatile boolean checking,working,verifying,auditFailed;
     private static volatile Asset candidate,exporting;
+    private static volatile long exportingAt;
+    private static boolean exportBusy(){
+        if(exporting==null)return false;
+        if(System.currentTimeMillis()-exportingAt>90_000L){exporting=null;exportingAt=0;return false;}
+        return true;
+    }
     record Asset(String version,String name,String url,String sha,long size){}
     private static JSONObject item(String state,String next,String detail,long done,long total){
         return obj("id","app","name","Pocket CLI","current",Pins.APP_VERSION,"latest",next,"state",state,"message",detail,"done",done,"total",total);
@@ -58,7 +64,7 @@ public final class SignedUpdates {
         return hit;
     }
     static synchronized void check(){
-        if(checking||working||exporting!=null||"ready".equals(appState.optString("state")))return;
+        if(checking||working||exportBusy()||"ready".equals(appState.optString("state")))return;
         checking=true;candidate=null;appState=item("unknown","","正在查询公开发行版…",0,0);
         IO.execute(()->{
             HttpURLConnection c=null;
@@ -127,7 +133,7 @@ public final class SignedUpdates {
     }
     public static synchronized boolean download(Context ctx,String version){
         Asset a=candidate;
-        if(a==null||!a.version.equals(version)||working||checking||verifying||exporting!=null)return false;
+        if(a==null||!a.version.equals(version)||working||checking||verifying||exportBusy())return false;
         Context app=ctx.getApplicationContext();working=true;appState=item("downloading",a.version,"下载后将核对签名",0,a.size);
         IO.execute(()->{
             File f=null;boolean downloaded=false;
@@ -152,21 +158,21 @@ public final class SignedUpdates {
     }
     public static synchronized boolean save(Context ctx,String version){
         Asset a=candidate;
-        if(a==null||!a.version.equals(version)||working||exporting!=null||!"ready".equals(appState.optString("state")))return false;
+        if(a==null||!a.version.equals(version)||working||exportBusy()||!"ready".equals(appState.optString("state")))return false;
         while(ctx instanceof android.content.ContextWrapper w){
             if(ctx instanceof MainActivity ma){
                 try{
-                    exporting=a;
+                    exporting=a;exportingAt=System.currentTimeMillis();
                     ma.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_TITLE,a.name),SAVE_APK);
                     return true;
-                }catch(RuntimeException e){exporting=null;return false;}
+                }catch(RuntimeException e){exporting=null;exportingAt=0;return false;}
             }
             ctx=w.getBaseContext();
         }return false;
     }
     static synchronized void saved(Context ctx,Uri dest){
-        Asset a=exporting;exporting=null;
+        Asset a=exporting;exporting=null;exportingAt=0;
         if(a==null||dest==null||!"content".equals(dest.getScheme())||MainActivity.isOwnAuthority(dest.getAuthority(),dest.getHost(),ctx.getPackageName()))return;
         Context app=ctx.getApplicationContext();working=true;appState=item("verifying",a.version,"复核并保存安装包…",0,0);
         IO.execute(()->{

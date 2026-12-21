@@ -26,11 +26,10 @@ final class McpRuntime {
                 if(custom!=null)for(var keys=custom.keys();keys.hasNext();){
                     String key=keys.next();
                     if(env.has(key)||key.startsWith("LD_")||key.startsWith("CCAPP_")||key.startsWith("POCKET_")){
-                        missing.add(name);break;
+                        throw new IllegalArgumentException("MCP env conflict: "+key);
                     }
                     env.put(key,custom.getString(key));
                 }
-                if(missing.contains(name))continue;
                 server.put("env",env).put("command",launcher.getPath()).put("cwd",cwd);
             }
             ready.put(name,server);

@@ -5,6 +5,10 @@ import { spawn } from "node:child_process";
 import { CFG } from "./config.mjs";
 import { SETTINGS } from "./settings-store.mjs";
 import { writeAtomic } from "./statefile.mjs";
+import { termEnv } from "./terminal.mjs";
+import { onShutdown } from "./crashguard.mjs";
+const ACTIVE_CURL = new Set();
+onShutdown("pget", () => { for (const c of ACTIVE_CURL) killChild(c); ACTIVE_CURL.clear(); });
 
 // ── 分段并行下载 ─────────────────────────────────────────────────────
 // 单个连接常被限速（实测 dl.cccodroid.net 单线 2.7 MB/s，4 路并行 14 MB/s）：服务器认 Range、文件又够大时，
@@ -83,10 +87,10 @@ export async function pget({ curl, url, file, total, n = 4, curlArgs = [], onPro
         if (cancelled()) return "cancelled";
         const err = await new Promise((resolve) => {
           const c = spawn(curl, ["-fsSL", "--connect-timeout", "15", "--speed-limit", "20480", "--speed-time", "30", ...curlArgs,
-            "-r", `${seg[0] + seg[2]}-${seg[1]}`, url], { stdio: ["ignore", "pipe", "pipe"], detached: true });
-          kids.add(c);
+            "-r", `${seg[0] + seg[2]}-${seg[1]}`, url], { env: termEnv(), stdio: ["ignore", "pipe", "pipe"], detached: true });
+          kids.add(c); ACTIVE_CURL.add(c);
           let e = "", settled = false, queued = seg[2], pending = Promise.resolve();
-          const done = (msg) => { if (settled) return; settled = true; kids.delete(c); resolve(msg); };
+          const done = (msg) => { if (settled) return; settled = true; kids.delete(c); ACTIVE_CURL.delete(c); resolve(msg); };
           c.stdout.on("data", (b) => {
             if (fatal || settled) return;
             const room = seg[1] - seg[0] + 1 - queued;
@@ -153,7 +157,7 @@ export async function pget({ curl, url, file, total, n = 4, curlArgs = [], onPro
 function rangeOk(curl, url, curlArgs) {
   return new Promise((resolve) => {
     let out = "";
-    const c = spawn(curl, ["-sSL", "--connect-timeout", "10", "--max-time", "20", ...curlArgs, "-r", "0-0", "-o", "/dev/null", "-w", "%{http_code}", url], { stdio: ["ignore", "pipe", "ignore"] });
+    const c = spawn(curl, ["-sSL", "--connect-timeout", "10", "--max-time", "20", ...curlArgs, "-r", "0-0", "-o", "/dev/null", "-w", "%{http_code}", url], { env: termEnv(), stdio: ["ignore", "pipe", "ignore"] });
     c.stdout.on("data", (d) => { if (out.length < 64) out += d; });
     c.on("error", () => resolve(false));
     c.on("close", (code) => resolve(code === 0 && out.trim() === "206"));
@@ -162,13 +166,15 @@ function rangeOk(curl, url, curlArgs) {
 
 function single({ curl, url, file, total, curlArgs, onProgress, cancelled }) {
   return new Promise((resolve) => {
-    const c = spawn(curl, ["-fsSL", "--connect-timeout", "15", "--speed-limit", "20480", "--speed-time", "30", ...curlArgs, "-C", "-", "-o", file, url], { stdio: ["ignore", "ignore", "pipe"], detached: true });
+    const c = spawn(curl, ["-fsSL", "--connect-timeout", "15", "--speed-limit", "20480", "--speed-time", "30", ...curlArgs, "-C", "-", "-o", file, url], { env: termEnv(), stdio: ["ignore", "ignore", "pipe"], detached: true });
+    ACTIVE_CURL.add(c);
     let e = ""; c.stderr.on("data", (d) => { e = (e + d).slice(-8192); });
     const size = () => { try { return fs.statSync(file).size; } catch { return 0; } };
     const tick = setInterval(() => { onProgress(size()); if (cancelled()) killChild(c); }, 1000);
     tick.unref?.();
-    c.on("error", (er) => { clearInterval(tick); resolve("curl " + (er.code || er.message)); });   // 同上：起不来别带走网关
+    c.on("error", (er) => { ACTIVE_CURL.delete(c); clearInterval(tick); resolve("curl " + (er.code || er.message)); });   // 同上：起不来别带走网关
     c.on("close", (code) => {
+      ACTIVE_CURL.delete(c);
       clearInterval(tick); onProgress(size());
       if (code === 0 || (total > 0 && size() === total)) return resolve("");
       resolve((e.trim().split("\n").pop() || "curl " + code).replace(/^curl: \(\d+\) /, ""));

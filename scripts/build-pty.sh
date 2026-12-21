@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
-ndk=${ANDROID_NDK_HOME:-$(ls -d "${ANDROID_SDK_ROOT:-/opt/android-sdk}"/ndk/* | sort -V | tail -1)}
+sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}
+ndk=${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}
 pre=$(ls -d "$ndk"/toolchains/llvm/prebuilt/* | head -1)
 flags=(-fPIE -pie -O2 -Wl,-z,relro,-z,now,-z,noexecstack,-z,max-page-size=16384)
 if [[ $(uname -m) == aarch64 && -x $PWD/cache/sdk/usr/lib/llvm-18/bin/clang ]]; then
@@ -15,9 +16,9 @@ fi
 if [[ $# -gt 1 ]]; then
     dst=$2
     for spec in execshim:exec-shim enosys:seccomp-enosys nodump:nodump; do
-        "${driver[@]}" -O2 -shared -fPIC -nostdlib -fno-stack-protector -Wl,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libcc${spec%:*}.so" "android/native/${spec#*:}.c"
+        "${driver[@]}" -O2 -shared -fPIC -nostdlib -fno-stack-protector -Wl,-z,relro,-z,now,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libcc${spec%:*}.so" "android/native/${spec#*:}.c"
     done
-    "${driver[@]}" -DBIONIC -O2 -shared -fPIC -fno-stack-protector -Wl,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libccexecshimb.so" android/native/exec-shim.c -ldl
+    "${driver[@]}" -DBIONIC -O2 -shared -fPIC -fno-stack-protector -Wl,-z,relro,-z,now,-z,noexecstack,-z,max-page-size=16384,--hash-style=both -o "$dst/libccexecshimb.so" android/native/exec-shim.c -ldl
     "${driver[@]}" "${flags[@]}" android/native/loader-run.c -o "$dst/libccrun.so"
     "${driver[@]}" "${flags[@]}" android/native/seccomp-enosys-run.c -o "$dst/libccenosysrun.so"
 fi

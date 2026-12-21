@@ -170,11 +170,21 @@ function pkgAlive(pid) {
 function lock() {
   fs.mkdirSync(STATE, { recursive: true });
   const f = path.join(STATE, ".lock");
-  // 用 wx 原子占锁：先查再写，两个 pkg 同时起来会都以为自己拿到了（审查 10-30 第九份 安卓低15）。占着的进程已经没了就清掉重占
+  // 用 wx 原子占锁：先查再写，两个 pkg 同时起来会都以为自己拿到了（审查 10-30 第九份 安卓低15）。
+  // 若对方刚建好空文件尚未写完 PID（mtime < 2s 且内容为空），不要误判陈旧锁抢删
   for (let i = 0; ; i++) {
     try { fs.writeFileSync(f, String(process.pid), { flag: "wx" }); break; }
-    catch (e) { if (e.code !== "EEXIST" || i >= 2) throw e; }
-    let pid = 0; try { pid = Number(fs.readFileSync(f, "utf8")); } catch {}
+    catch (e) { if (e.code !== "EEXIST" || i >= 4) throw e; }
+    let pid = 0, freshEmpty = false;
+    try {
+      const raw = fs.readFileSync(f, "utf8").trim();
+      pid = Number(raw);
+      if (!raw) {
+        const st = fs.statSync(f);
+        if (Date.now() - st.mtimeMs < 2000) freshEmpty = true;
+      }
+    } catch {}
+    if (freshEmpty) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); continue; }
     if (pid && pid !== process.pid && pkgAlive(pid)) die(`另一个 pkg（pid ${pid}）正在运行，等它结束再试`);
     try { fs.unlinkSync(f); } catch {}
   }
@@ -412,6 +422,7 @@ function arMembers(file) {
     for (let off = 8; off + 60 <= st.size;) {
       fs.readSync(fd, h, 0, 60, off);
       const name = h.subarray(0, 16).toString().trim().replace(/\/$/, ""), size = parseInt(h.subarray(48, 58).toString().trim(), 10);
+      if (!Number.isSafeInteger(size) || size < 0 || off + 60 + size > st.size) throw new Error("deb 归档长度无效");
       out.push({ name, offset: off + 60, size });
       off += 60 + size + (size % 2);
     }
@@ -440,6 +451,7 @@ function* readTar(buf) {
     const h = buf.subarray(off, off + 512);
     if (h.every((x) => x === 0)) break;
     const size = parseInt(str(h.subarray(124, 136)).trim() || "0", 8);
+    if (!Number.isSafeInteger(size) || size < 0 || off + 512 + size > buf.length) throw new Error("tar 成员长度无效");
     yield { name: str(h.subarray(0, 100)).replace(/^\.\//, ""), type: String.fromCharCode(h[156] || 48), data: buf.subarray(off + 512, off + 512 + size) };
     off += 512 + Math.ceil(size / 512) * 512;
   }
@@ -599,6 +611,7 @@ function relinkAlts(d) {
     if (!b || a.prio > b.prio) best.set(a.link, a);
   }
   for (const r of new Set([...managed, ...best.keys()])) {
+    if (!r || path.isAbsolute(r) || r.split("/").some((seg) => !seg || seg === "." || seg === "..")) continue;
     const f = path.join(PREFIX, r), want = best.get(r);
     let st = null; try { st = fs.lstatSync(f); } catch {}
     if (st && !managed.has(r)) continue;                       // 工具包的、或某个包的真文件
@@ -606,7 +619,7 @@ function relinkAlts(d) {
     if (!want) { if (st) fs.unlinkSync(f); managed.delete(r); continue; }
     if (st && fs.readlinkSync(f) === want.target) continue;
     if (st) fs.unlinkSync(f);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
+    mkdirInPrefix(path.dirname(f));
     fs.symlinkSync(want.target, f);
     managed.add(r);
   }
@@ -623,9 +636,26 @@ const relOf = (abs) => abs.startsWith(TARGET + "files/usr/") ? abs.slice((TARGET
 let REAL_PREFIX = null;
 function mkdirInPrefix(dir) {
   REAL_PREFIX ||= fs.realpathSync(PREFIX);
-  fs.mkdirSync(dir, { recursive: true });
-  const real = fs.realpathSync(dir);
-  if (real !== REAL_PREFIX && !real.startsWith(REAL_PREFIX + "/")) throw new Error(`${path.relative(PREFIX, dir)} 经链接指到了前缀外面（${real}），不往里放文件`);
+  const rel = path.relative(PREFIX, dir);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`${dir} 不在前缀目录内，拒绝创建`);
+  }
+  let cur = REAL_PREFIX;
+  for (const seg of rel ? rel.split(path.sep).filter(Boolean) : []) {
+    const next = path.join(cur, seg);
+    let lst = null;
+    try { lst = fs.lstatSync(next); } catch {}
+    if (!lst) {
+      fs.mkdirSync(next);
+      cur = next;
+    } else {
+      const real = fs.realpathSync(next);
+      if (real !== REAL_PREFIX && !real.startsWith(REAL_PREFIX + "/")) {
+        throw new Error(`${path.relative(PREFIX, next)} 经链接指到了前缀外面（${real}），不往里放文件`);
+      }
+      cur = real;
+    }
+  }
 }
 function placeOne(p, u, { auto, upgrade }, d) {
   const old = d.pkgs[p.name], mineBefore = new Set((old && old.files) || []);

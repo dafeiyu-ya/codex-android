@@ -281,7 +281,7 @@ public final class CodeBlockView extends FrameLayout {
             return false;
         }
         String rawLang = block.lang() == null ? "" : block.lang().trim();
-        String nextLang = !rawLang.isEmpty() ? rawLang.toLowerCase(Locale.ROOT) : "";
+        String nextLang = rawLang.isEmpty() ? NativeTheme.t("代码") : rawLang.toLowerCase(Locale.ROOT);
         if (!nextLang.equals(lastLang)) return false;
         this.boundBlock = block;
         boolean hadGutter = gutterView.getVisibility() == View.VISIBLE;

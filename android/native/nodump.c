@@ -14,10 +14,26 @@
  * 不依赖任何 libc（直接发 prctl），glibc（claude 经 ld.so --preload）与 bionic（网关经 LD_PRELOAD）都能载。
  * 构造函数的 (argc, argv, envp) 两边的加载器都会传。
  */
+#define NR_exit_group 94
 #define NR_prctl 167
+#define NR_getppid 173
 #define PR_SET_PDEATHSIG 1
 #define PR_SET_DUMPABLE 4
 #define SIGKILL_ 9
+
+static long raw0(long n) {
+    register long x8 __asm__("x8") = n;
+    register long x0 __asm__("x0");
+    __asm__ volatile("svc 0" : "=r"(x0) : "r"(x8) : "memory");
+    return x0;
+}
+
+static long raw1(long n, long a) {
+    register long x8 __asm__("x8") = n;
+    register long x0 __asm__("x0") = a;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8) : "memory");
+    return x0;
+}
 
 static long raw2(long n, long a, long b) {
     register long x8 __asm__("x8") = n;
@@ -31,17 +47,25 @@ __attribute__((constructor)) static void nodump(int argc, char **argv, char **en
     (void)argc; (void)argv;
     if (!envp) return;
     static const char key[] = "CCAPP_NODUMP=";
+    int want = 0;
     for (char **e = envp; *e; e++) {
         const char *s = *e;
         int i = 0;
         while (key[i] && s[i] == key[i]) i++;
         if (key[i]) continue;
-        char v = s[i];
-        if (v == '1' && s[i + 1] == 0) {
-            raw2(NR_prctl, PR_SET_PDEATHSIG, SIGKILL_);
-            raw2(NR_prctl, PR_SET_DUMPABLE, 0);
+        if (s[i] == '1' && s[i + 1] == 0) {
+            want = 1;
             (*e)[i] = '0';
         }
-        return;
+    }
+    if (want) {
+        long pp = raw0(NR_getppid);
+        if (pp <= 1) raw1(NR_exit_group, 127);
+        if (raw2(NR_prctl, PR_SET_PDEATHSIG, SIGKILL_) != 0 || raw0(NR_getppid) != pp) {
+            raw1(NR_exit_group, 127);
+        }
+        if (raw2(NR_prctl, PR_SET_DUMPABLE, 0) != 0) {
+            raw1(NR_exit_group, 127);
+        }
     }
 }

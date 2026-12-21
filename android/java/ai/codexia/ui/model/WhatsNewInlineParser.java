@@ -8,13 +8,14 @@ import java.util.List;
  * 采用外层优先槽位占位策略，确保外层 bold/link 跨度位于内层 code 跨度之前，精确匹配 RichTextFormatter 顺序。
  */
 final class WhatsNewInlineParser {
+    private static final int MAX_DEPTH = 16;
     private WhatsNewInlineParser() {}
 
     static WhatsNewDoc.ParsedInline parseInline(String src) {
         if (src == null || src.isEmpty()) return new WhatsNewDoc.ParsedInline("", List.of());
         StringBuilder out = new StringBuilder(src.length());
         List<InlineSpan> spans = new ArrayList<>();
-        scanInline(src, 0, src.length(), out, spans);
+        scanInline(src, 0, src.length(), out, spans, 0);
         return new WhatsNewDoc.ParsedInline(out.toString(), spans);
     }
 
@@ -24,7 +25,11 @@ final class WhatsNewInlineParser {
         return n;
     }
 
-    private static void scanInline(String s, int from, int to, StringBuilder out, List<InlineSpan> spans) {
+    private static void scanInline(String s, int from, int to, StringBuilder out, List<InlineSpan> spans, int depth) {
+        if (depth >= MAX_DEPTH) {
+            out.append(s, from, to);
+            return;
+        }
         int i = from;
         while (i < to) {
             char c = s.charAt(i);
@@ -62,7 +67,7 @@ final class WhatsNewInlineParser {
                             slot = spans.size();
                             spans.add(null);
                         }
-                        scanInline(s, lb + 1, rb, out, spans);
+                        scanInline(s, lb + 1, rb, out, spans, depth + 1);
                         int en = out.length();
                         if (slot >= 0) {
                             if (en > st) spans.set(slot, new InlineSpan(st, en, "link", url));
@@ -76,7 +81,7 @@ final class WhatsNewInlineParser {
             if (c == '*' && i + 2 < to && s.charAt(i + 1) == '*' && s.charAt(i + 2) == '*') {
                 int close = findDelimSkippingCode(s, i + 3, to, "***");
                 if (close > i + 3) {
-                    emitWrapped(s, i + 3, close, "bold_italic", out, spans);
+                    emitWrapped(s, i + 3, close, "bold_italic", out, spans, depth + 1);
                     i = close + 3;
                     continue;
                 }
@@ -84,7 +89,7 @@ final class WhatsNewInlineParser {
             if (c == '*' && i + 1 < to && s.charAt(i + 1) == '*') {
                 int close = findDelimSkippingCode(s, i + 2, to, "**");
                 if (close > i + 2) {
-                    emitWrapped(s, i + 2, close, "bold", out, spans);
+                    emitWrapped(s, i + 2, close, "bold", out, spans, depth + 1);
                     i = close + 2;
                     continue;
                 }
@@ -92,7 +97,7 @@ final class WhatsNewInlineParser {
             if (c == '~' && i + 1 < to && s.charAt(i + 1) == '~') {
                 int close = findDelimSkippingCode(s, i + 2, to, "~~");
                 if (close > i + 2) {
-                    emitWrapped(s, i + 2, close, "strike", out, spans);
+                    emitWrapped(s, i + 2, close, "strike", out, spans, depth + 1);
                     i = close + 2;
                     continue;
                 }
@@ -100,7 +105,7 @@ final class WhatsNewInlineParser {
             if (c == '*' && i + 1 < to && s.charAt(i + 1) != '*' && !Character.isWhitespace(s.charAt(i + 1))) {
                 int close = findSingleStarClose(s, i + 1, to);
                 if (close > i + 1) {
-                    emitWrapped(s, i + 1, close, "italic", out, spans);
+                    emitWrapped(s, i + 1, close, "italic", out, spans, depth + 1);
                     i = close + 1;
                     continue;
                 }
@@ -111,12 +116,12 @@ final class WhatsNewInlineParser {
     }
 
     private static void emitWrapped(
-        String s, int from, int to, String kind, StringBuilder out, List<InlineSpan> spans
+        String s, int from, int to, String kind, StringBuilder out, List<InlineSpan> spans, int depth
     ) {
         int slot = spans.size();
         spans.add(null);
         int st = out.length();
-        scanInline(s, from, to, out, spans);
+        scanInline(s, from, to, out, spans, depth);
         int en = out.length();
         if (en > st) spans.set(slot, new InlineSpan(st, en, kind, ""));
         else spans.remove(slot);

@@ -66,10 +66,14 @@ t "tempfile" "python3 -c 'import tempfile;print(tempfile.gettempdir())'"
 echo "== Node"
 t "node" "node -e 'console.log(process.version, require(\"os\").tmpdir())'"
 t "npm" "npm --version"
+mkdir -p np/node_modules/.bin
+printf '{"name":"selftest-np","version":"1.0.0"}\n' > np/package.json
+printf '#!/usr/bin/env node\nconsole.log(process.argv[2] || "0.0.0");\n' > np/node_modules/.bin/semver
+chmod +x np/node_modules/.bin/semver
 t "npm bin (.bin 下的 env shebang)" "cd np && ./node_modules/.bin/semver 1.2.3"
 t "npx" "cd np && npx --no-install semver 2.0.0"
 t "npm exec shell" "cd np && npm pkg set scripts.t='echo script-ok' && npm run -s t"
-t "child_process.exec" "node -e 'require(\"child_process\").exec(\"echo cp\",(e,o)=>console.log(e?e.message:o.trim()))'"
+t "child_process.exec" "node -e 'require(\"child_process\").exec(\"echo cp\",(e,o)=>{if(e){console.error(e.message);process.exit(1);}console.log(o.trim());})'"
 echo "== Java/Android"
 if has android; then
 printf 'public class H{public static void main(String[] a){System.out.println("hi-java");}}\n' > H.java
@@ -99,7 +103,7 @@ t "magick" "magick -size 8x8 xc:red r.png && magick identify r.png"
 else skip "typst/duckdb/magick" "文档与数据"; fi
 t "grep -r" "grep -rc hi-c a.c"; t "find" "find . -maxdepth 1 -name 'a.c'"; t "sed/awk" "set -o pipefail; echo a | sed s/a/b/ | awk '{print \$1}'"
 t "tar/xz/zstd/zip" "set -o pipefail; tar cJf x.txz a.c && tar cf - a.c | zstd -q > x.zst && zip -q x.zip a.c && unzip -l x.zip | tail -1"
-t "less/file" "file a"
+if has build; then t "less/file" "file a"; else t "less/file" "file a.c"; fi
 t "pkg（应用自带）" "pkg verified | grep -q '^rust ' && pkg list >/dev/null && echo \"\$(command -v pkg)\""
 t "su/sudo 不应存在" "! command -v sudo"
 echo "== 音视频（ffmpeg）"
@@ -124,3 +128,5 @@ t "残留 com.termux 文本" "rg --version >/dev/null || exit 1; n=\$(rg -l --no
 t "/tmp 硬编码" "rg --version >/dev/null || exit 1; rg -l --no-messages -uu '\"/tmp' \$PREFIX/bin 2>/dev/null | head -5 | wc -l"
 fi
 cd /; rm -rf "$W"
+echo "== 汇总: PASS=$NP FAIL=$NF"
+[ "$NF" -eq 0 ]

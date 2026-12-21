@@ -166,8 +166,8 @@ public final class ChatBgmClient {
             if (in == null) throw new IOException("无法打开所选音频文件");
             byte[] buf = new byte[SPOOL_BUF_BYTES];
             long total = 0L;
-            int n;
-            while ((n = in.read(buf)) > 0) {
+            for (int n; (n = in.read(buf)) != -1; ) {
+                if (n == 0) continue;
                 total += n;
                 if (total > maxBytes) throw new IOException("音频文件过大（最大 30 MB）");
                 out.write(buf, 0, n);

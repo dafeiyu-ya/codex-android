@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
     int n = 0;
     p[n].fd = m; p[n].events = POLLIN | (txlen > 0 ? POLLOUT : 0); n++;
     int iin = -1, ictl = -1;
-    if (in_open && txlen < sizeof txbuf) { iin = n; p[n].fd = 0; p[n].events = POLLIN; n++; }
+    if (in_open) { iin = n; p[n].fd = 0; p[n].events = txlen < sizeof txbuf ? POLLIN : 0; n++; }
     if (ctl >= 0) { ictl = n; p[n].fd = ctl; p[n].events = POLLIN; n++; }
     if (poll(p, n, -1) < 0) { if (errno == EINTR) continue; break; }
 
@@ -173,8 +173,11 @@ int main(int argc, char **argv) {
         space = sizeof txbuf - txlen;
       }
       size_t want = space < sizeof buf ? space : sizeof buf;
-      ssize_t r = want > 0 ? read(0, txbuf + txoff + txlen, want) : 0;
-      if (r > 0) {
+      int hup_only = (p[iin].revents & (POLLHUP | POLLERR | POLLNVAL)) && !(p[iin].revents & POLLIN);
+      ssize_t r = hup_only ? 0 : (want > 0 ? read(0, txbuf + txoff + txlen, want) : -2);
+      if (r == -2) {
+        /* txbuf 仍满且仅收到其他事件，不误判 EOF */
+      } else if (r > 0) {
         txlen += (size_t)r;
         while (txlen > 0) {
           ssize_t w = write(m, txbuf + txoff, txlen);
@@ -230,10 +233,15 @@ int main(int argc, char **argv) {
     }
   }
   int st = 0;
-  if (wait_pid(pid, &st, WNOHANG) == 0) {
+  pid_t w = wait_pid(pid, &st, WNOHANG);
+  /* 多核下子进程退出先关从端(EIO)再进入僵尸态：短暂等待 100ms，避免误发 SIGHUP 篡改正常退出码 */
+  for (int i = 0; i < 20 && w == 0; i++) {
+    usleep(5000);
+    w = wait_pid(pid, &st, WNOHANG);
+  }
+  if (w == 0) {
     /* 和上面网关关终端那条一致：SIGHUP 后最多等 1 秒，不走就整组 SIGKILL，别在阻塞 waitpid 上永远挂着（审查 10-29 第六份 低6） */
     kill(-pid, SIGHUP); kill(pid, SIGHUP);
-    pid_t w = 0;
     for (int i = 0; i < 10 && (w = wait_pid(pid, &st, WNOHANG)) == 0; i++) usleep(100000);
     if (w == 0) { kill(-pid, SIGKILL); kill(pid, SIGKILL); wait_pid(pid, &st, 0); }
   }

@@ -68,7 +68,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private final GradientDrawable a11yIdleBg = new GradientDrawable();
     private final List<View> dividers = new ArrayList<>();
     private final Map<String, ToolRow> toolRows = new LinkedHashMap<>();
-    private final AtomicInteger notifySeq = new AtomicInteger(0), notifyPollGen = new AtomicInteger(0), devSeq = new AtomicInteger(0), devSetSeq = new AtomicInteger(0), devPollGen = new AtomicInteger(0);
+    private final AtomicInteger notifySeq = new AtomicInteger(0), notifyPollGen = new AtomicInteger(0), devSeq = new AtomicInteger(0), devSetSeq = new AtomicInteger(0), devPollGen = new AtomicInteger(0), sourcePollGen = new AtomicInteger(0);
     private NativeTheme theme;
     private NotifyStatus notifyStatus;
     private DeviceToolsStatus lastDev;
@@ -77,7 +77,7 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
     private int activeVisit, leaveGen, grantLeaveGen = -1;
     private long grantDeadlineMs;
     private String grantWasMode = "";
-    private Runnable pendingNotifyPoll, pendingDevPoll;
+    private Runnable pendingNotifyPoll, pendingDevPoll, pendingSourcePoll;
     private SettingsPage confirmPage;
 
     public DeviceSettingsPane(Context ctx, NativeTheme theme, SettingsHost host) {
@@ -267,18 +267,26 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
 
     private void loadSource(int visit){
         if(!isPaneVisible(visit))return;
-        int generation=devPollGen.get();
+        int generation=sourcePollGen.get();
         submit(statusIo,()->{
             org.json.JSONObject s=ai.codexia.DeviceAccess.info(appCtx);
             String msg=s.optString("message")+"\nShizuku · "+(s.optBoolean("granted")?"已授权":s.optBoolean("running")?"运行中，未授权":s.optBoolean("installed")?"未启动":"未安装");
-            mainHandler.post(()->{if(isPaneVisible(visit)&&windowVisible&&generation==devPollGen.get()){identityRow.setDescription(msg);pendingDevPoll=()->loadSource(visit);mainHandler.postDelayed(pendingDevPoll,4000);}});
+            mainHandler.post(()->{
+                if(isPaneVisible(visit)&&windowVisible&&generation==sourcePollGen.get()){
+                    identityRow.setDescription(msg);
+                    if(pendingSourcePoll!=null)mainHandler.removeCallbacks(pendingSourcePoll);
+                    pendingSourcePoll=()->loadSource(visit);
+                    mainHandler.postDelayed(pendingSourcePoll,4000);
+                }
+            });
         });
     }
     private void loadAll(int visit) { loadNotify(visit); islandCard.loadStatus(visit);loadSource(visit);loadDev(visit); }
     private void stopAllPolling() {
-        shizukuCard.stopPolling(); islandCard.stopPolling(); notifyPollGen.incrementAndGet(); devPollGen.incrementAndGet();
+        shizukuCard.stopPolling(); islandCard.stopPolling(); notifyPollGen.incrementAndGet(); devPollGen.incrementAndGet(); sourcePollGen.incrementAndGet();
         if (pendingNotifyPoll != null) { mainHandler.removeCallbacks(pendingNotifyPoll); pendingNotifyPoll = null; }
         if (pendingDevPoll != null) { mainHandler.removeCallbacks(pendingDevPoll); pendingDevPoll = null; }
+        if (pendingSourcePoll != null) { mainHandler.removeCallbacks(pendingSourcePoll); pendingSourcePoll = null; }
     }
 
     private void loadNotify(int visit) {

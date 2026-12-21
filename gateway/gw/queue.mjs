@@ -62,9 +62,17 @@ export function snapshot() {
     interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:identity.provider||'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
+const MAX_RUN_LOG = 1200;
 function emit(r,event){
   const msg={runId:r.id,sessionId:r.sessionId,at:Date.now(),...event};
-  r.log.push(msg);publish(msg);
+  const last=r.log.length?r.log[r.log.length-1]:null;
+  if(msg.type==='delta'&&last&&last.type==='delta'&&typeof last.text==='string'&&typeof msg.text==='string'){
+    last.text+=msg.text;last.at=msg.at;
+  }else{
+    r.log.push(msg);
+    if(r.log.length>MAX_RUN_LOG)r.log.splice(2,r.log.length-MAX_RUN_LOG);
+  }
+  publish(msg);
 }
 export function pump(){state();begin();}
 function begin(){

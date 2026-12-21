@@ -23,7 +23,7 @@ import java.util.concurrent.Executors;
 
 /** 从网关 /api/fonts/file/<id> 拉取并持久缓存用户导入字体到 filesDir/user-fonts/。 */
 final class UserFontSync {
-    private static final long MAX_FONT_BYTES = 32L * 1024L * 1024L;
+    private static final long MAX_FONT_BYTES = 40L * 1024L * 1024L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "native-user-fonts");

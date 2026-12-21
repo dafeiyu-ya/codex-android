@@ -160,6 +160,25 @@ public final class ParagraphGeometry {
     }
 
     /** 纯 JVM 可测 Zalgo 极端组合音标 DoS 防护：单基字符最多保留 6 枚连续组合音标，正常文本零拷贝直通。 */
+    /** 计算 sanitizeCombiningFlood 缩短文本后的原始字符下标 → 新文本下标映射表（仅在发生截断时调用）。 */
+    public static int[] combiningFloodIndexMap(String s) {
+        int n = s == null ? 0 : s.length();
+        int[] map = new int[n + 1];
+        int run = 0, out = 0;
+        for (int i = 0; i < n; i++) {
+            map[i] = out;
+            char ch = s.charAt(i);
+            if (ch >= 0x0300 && isCombiningMark(ch)) {
+                if (++run <= 6) out++;
+            } else {
+                run = 0;
+                out++;
+            }
+        }
+        map[n] = out;
+        return map;
+    }
+
     public static String sanitizeCombiningFlood(String s) {
         if (s == null || s.length() < 8) return s;
         int n = s.length();

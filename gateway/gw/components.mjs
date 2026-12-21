@@ -1621,17 +1621,23 @@ export async function compRemove(id) {
   if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id)) return { ok: false, message: "bad id" };
   const job = COMP_JOBS.get(id);
   if (job && !job.finished) return { ok: false, message: "busy" };
-  const users = compUsers(id);
-  if (users.length) {
-    const comps = (compIndexCache.data && compIndexCache.data.components) || {};
-    return { ok: false, message: tz("{names} 要用它，先卸载那些组件", { names: users.map((rid) => compName(rid, comps).zh || rid).join("、") }) };
-  }
   // 停用前占住组件槽，避免重装和第二次卸载交错。
   const removal = { phase: "removing", finished: false };
   COMP_JOBS.set(id, removal);
   try {
     let mcpName = "";
     const out = await compFsExclusive(async () => {
+      // 在互斥锁内复核已装依赖者与在途安装依赖者，避免并发安装 B 时误卸其依赖 A
+      const comps = (compIndexCache.data && compIndexCache.data.components) || {};
+      const activeUsers = new Set(compUsers(id));
+      for (const [jid, j] of COMP_JOBS) {
+        if (jid === id || !j || j.finished || j.phase === "removing") continue;
+        const reqs = comps[jid]?.requires;
+        if (Array.isArray(reqs) && reqs.includes(id)) activeUsers.add(jid);
+      }
+      if (activeUsers.size) {
+        return { ok: false, message: tz("{names} 要用它，先卸载那些组件", { names: [...activeUsers].map((rid) => compName(rid, comps).zh || rid).join("、") }) };
+      }
       const { exists, rec } = compRemovalRecord(id);
       mcpName = rec && typeof rec.mcp === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(rec.mcp) ? rec.mcp : "";
       if (!exists) return { ok: false, message: "not installed" };

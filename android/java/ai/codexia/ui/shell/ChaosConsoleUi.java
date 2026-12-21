@@ -270,10 +270,13 @@ final class ChaosConsoleUi {
 
     static void toggleLiveHud(Activity act, NativeTheme t) {
         if (activeHud != null) {
+            boolean sameAct = activeHud.isFor(act);
             activeHud.detach();
             activeHud = null;
-            Toast.makeText(act, "已关闭实时 FPS 监视条", Toast.LENGTH_SHORT).show();
-            return;
+            if (sameAct) {
+                Toast.makeText(act, "已关闭实时 FPS 监视条", Toast.LENGTH_SHORT).show();
+                return;
+            }
         }
         activeHud = new LiveHud(act, t);
         activeHud.attach();
@@ -282,7 +285,7 @@ final class ChaosConsoleUi {
 
     /** 零空转实时 FPS / 帧耗时 / 掉帧 / Views 悬浮条（仅真实帧到达时 450ms 节流刷新，静置不自触发重绘）。 */
     private static final class LiveHud {
-        private final Activity act;
+        private final java.lang.ref.WeakReference<Activity> actRef;
         private final Handler ui = new Handler(Looper.getMainLooper());
         private final TextView pill;
         private Window.OnFrameMetricsAvailableListener listener;
@@ -292,7 +295,7 @@ final class ChaosConsoleUi {
         private boolean selfFrameGuard;
 
         LiveHud(Activity act, NativeTheme t) {
-            this.act = act;
+            this.actRef = new java.lang.ref.WeakReference<>(act);
             pill = new TextView(act);
             pill.setClickable(false);
             pill.setFocusable(false);
@@ -306,10 +309,23 @@ final class ChaosConsoleUi {
             bg.setCornerRadius(t.dpF(10));
             pill.setBackground(bg);
             pill.setText("HUD · ready");
+            pill.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {}
+                @Override public void onViewDetachedFromWindow(View v) {
+                    detach();
+                    if (activeHud == LiveHud.this) activeHud = null;
+                }
+            });
+        }
+
+        boolean isFor(Activity a) {
+            Activity cur = actRef.get();
+            return cur != null && cur == a && !cur.isDestroyed();
         }
 
         void attach() {
-            Window w = act.getWindow();
+            Activity act = actRef.get();
+            Window w = act == null || act.isDestroyed() ? null : act.getWindow();
             if (w == null || !(w.getDecorView() instanceof ViewGroup decor)) return;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
@@ -341,13 +357,13 @@ final class ChaosConsoleUi {
         }
 
         void detach() {
-            Window w = act.getWindow();
-            if (w != null) {
-                if (listener != null && Build.VERSION.SDK_INT >= 24) {
-                    try { w.removeOnFrameMetricsAvailableListener(listener); } catch (Throwable ignored) { /* 忽略窗口已销毁 */ }
-                }
-                if (pill.getParent() instanceof ViewGroup vg) vg.removeView(pill);
+            Activity act = actRef.get();
+            Window w = act == null ? null : act.getWindow();
+            if (w != null && listener != null && Build.VERSION.SDK_INT >= 24) {
+                try { w.removeOnFrameMetricsAvailableListener(listener); } catch (Throwable ignored) { /* 忽略窗口已销毁 */ }
             }
+            listener = null;
+            if (pill.getParent() instanceof ViewGroup vg) vg.removeView(pill);
         }
     }
 

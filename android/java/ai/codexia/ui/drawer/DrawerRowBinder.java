@@ -159,7 +159,7 @@ final class DrawerRowBinder {
             h.snippet.setVisibility(View.VISIBLE);
             h.snippet.setText(DrawerRowStyleHelper.formatSnippet(r));
             h.snippet.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.uiSp(12f));
-            if (themeChanged) DrawerRowStyleHelper.styleTv(h.snippet, theme.fgSub, theme.uiTypeface);
+            DrawerRowStyleHelper.styleTv(h.snippet, theme.fgSub, theme.uiTypeface);
         } else {
             h.snippet.setVisibility(View.GONE);
         }

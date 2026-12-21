@@ -315,9 +315,12 @@ static int supervise(pid_t leader) {
         int deliver = sig;
 
         if (!is_known(pid)) {
-            /* 新线程第一次报到：若是初始 SIGSTOP 则放行不投递；若先到的是其它信号，记录后按原信号继续处理/转发 */
-            add_known(pid);
-            if (sig == SIGSTOP) deliver = 0;
+            /* 新线程只有真正消费到内核初始 SIGSTOP 时才加入 known；若先到达编号更小的信号，
+               原样转发且暂不登记，避免随后到达的初始 SIGSTOP 被当真信号投递导致整个进程组冻结 */
+            if (sig == SIGSTOP) {
+                add_known(pid);
+                deliver = 0;
+            }
         }
         if (deliver != 0 && sig == SIGTRAP && (status >> 16) != 0) {
             /* ptrace 事件停（clone / fork / vfork / exec）：不是信号，别投进目标程序。
@@ -428,8 +431,8 @@ int main(int argc, char **argv) {
        终端里用户自己套的监督器不设：nohup / 后台跑的程序不该因为启动它的 shell 退出而被杀 */
     if (pidfd >= 0) {
         pid_t pp = getppid();
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
-        if (getppid() != pp) return 127;     /* 设之前网关已经没了 */
+        if (pp <= 1) return 127;              /* 设之前已被过继给 PID 1（父进程已退出） */
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != pp) return 127;
     }
 
     pid_t pid = fork();
