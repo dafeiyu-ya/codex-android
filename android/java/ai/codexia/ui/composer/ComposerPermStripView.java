@@ -195,7 +195,8 @@ public final class ComposerPermStripView {
     }
 
     public static String interruptedActionLabel(LiveStatusModels.InterruptedRun run) {
-        return shouldContinueInterrupted(run) ? NativeTheme.t("继续") : NativeTheme.t("重发");
+        if(run!=null&&run.attached()&&run.text().isEmpty())return NativeTheme.t("重新选择附件");
+        return shouldContinueInterrupted(run) ? NativeTheme.t("继续") : NativeTheme.t("恢复草稿");
     }
 
     static boolean tryClaimContinueClick(Set<String> claimedIds, String runId) {
@@ -223,8 +224,11 @@ public final class ComposerPermStripView {
         intrCard.setVisibility(View.VISIBLE);
         styleCard(intrCard, theme, theme.tokens.warnColor, 7);
 
-        String why = lastIntr.card() ? NativeTheme.t("上次确认超时，本轮未启动")
-            : lastIntr.unstarted() ? NativeTheme.t("上次消息尚未开始执行就被中断")
+        String why = lastIntr.attached() ? NativeTheme.t("任务中断，附件需重新选择")
+            : lastIntr.card() ? NativeTheme.t("上次确认超时，本轮未启动")
+            : lastIntr.unstarted() ? NativeTheme.t("未确认执行，请核对后再发送")
+            : "engine".equals(lastIntr.cause()) ? NativeTheme.t("Codex 进程中断，未自动重发")
+            : "gateway".equals(lastIntr.cause()) ? NativeTheme.t("本地工作台中断，未自动重发")
             : "update".equals(lastIntr.cause()) ? NativeTheme.t("上次对话因应用更新被中断")
             : "stop".equals(lastIntr.cause()) ? NativeTheme.t("上次对话因网关重启被中断")
             : NativeTheme.t("上次对话在后台被系统中断");

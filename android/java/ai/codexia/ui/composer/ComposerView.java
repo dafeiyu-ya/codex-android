@@ -438,7 +438,11 @@ public final class ComposerView extends LinearLayout {
     }
 
     private void syncSendButtons() { pillBar.syncSendButtons(busy, hasDraft()); }
-    private boolean hasDraft() { return pillBar.hasDraft(!attachmentBar.isEmpty()); }
+    public void hostVisible(boolean on){
+        metaBar.hostVisible(on);stripsView.hostVisible(on);
+        if(!on){ui.removeCallbacks(debouncedSave);persistDraftNow();}
+    }
+    public boolean hasDraft() { return pillBar.hasDraft(!attachmentBar.isEmpty()); }
 
     private void scheduleDraftSave() { ui.removeCallbacks(debouncedSave); ui.postDelayed(debouncedSave, 400L); }
 

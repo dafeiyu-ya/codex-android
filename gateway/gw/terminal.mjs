@@ -17,6 +17,9 @@ import { NEXT, readBodyBuf, readJsonObj, sendJson } from "./http.mjs";
 const TERM_MAX = 8;
 const TERM_RING = 256 * 1024;
 export const TERMS = new Map();
+let onCountChange=()=>{};
+export function watchTerminals(listener){onCountChange=listener;}
+export function activeTerminals(){let n=0;for(const t of TERMS.values())if(t.alive)n++;return n;}
 let termSeq = 0;
 const nextTermSeq = () => ++termSeq;
 const PY_PTY = `import os,sys,pty,select,signal,struct,fcntl,termios,errno,time
@@ -171,7 +174,7 @@ export function termEnv(){
   return env;
 }
 export function killTree(child) {
-  if (!(child?.pid > 0) || child.exitCode != null) return false;
+  if (!(child?.pid > 0) || child.exitCode != null || child.signalCode != null) return false;
   try { process.kill(-child.pid, "SIGTERM"); return true; }
   catch {
     try {
@@ -257,7 +260,7 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
     if (!t.alive) return;
     out(t.dec.end());
     out(t.decErr.end());
-    t.alive = false;
+    t.alive = false;onCountChange();
     t.code = code;
     for (const r of t.subs) { sseSend(r, "exit", { code: t.code }); try { r.end(); } catch {} }
     t.subs.clear();
@@ -267,7 +270,7 @@ function termNew({ cols, rows, login, cwd: want } = {}) {
   // exit 时管道里可能还有没读完的尾巴：等 close（stdio 都关了）再收尾，最后几行才送得到（#97 02-006）。
   // 管道万一被漏到别的进程里一直不关，1 秒后照样收尾
   child.on("exit", (code, sig) => { const c = exitCodeOf(code, sig); setTimeout(() => ended(c), 1000).unref?.(); child.once("close", () => ended(c)); });
-  TERMS.set(id, t);
+  TERMS.set(id, t);onCountChange();
   log(`[term] ${id} 打开 ${cols}x${rows} via ${path.basename(pc[0])}`);
   return { ok: true, term: termInfo(t) };
 }
@@ -301,7 +304,7 @@ function termKill(t) {
   if (!t || TERMS.get(t.id)!==t) return;
   closingTerms++;
   if (t.alive) { try { t.child.stdin.end(); } catch {} setTimeout(() => { if (t.alive) killTree(t.child); }, 1500); }
-  TERMS.delete(t.id);
+  TERMS.delete(t.id);onCountChange();
   for (const r of t.subs) { try { r.end(); } catch {} }
   t.subs.clear();
   // ptyhost 退出后，躲在 setsid 里的子孙还在：等它收完再扫一遍（关闭是用户明确要结束这个终端）

@@ -92,7 +92,7 @@ final class CodexTurn {
     }
     void disconnected(){
         if(ended)return;ended=true;media.close();
-        out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true));
+        out.accept(obj("op","end","id",id,"error","Codex 已断开","aborted",true,"disconnected",true,"cancelled",cancelled));
     }
     void complete(String error,String note,boolean aborted) {
         if(ended)return;
@@ -100,7 +100,12 @@ final class CodexTurn {
         out.accept(obj("op","end","id",id,"error",error,"note",note,"aborted",aborted,"attachmentRejected",attachmentRejected));
     }
     private void delta(String text) { if(!text.isEmpty())out.accept(obj("op","delta","id",id,"text",text)); }
-    void activity(String stage){if(!ended)out.accept(obj("op","activity","id",id,"stage",stage));}
+    private String activeStage="";
+    private boolean retrying;
+    void activity(String stage){
+        retrying=false;activeStage=stage;
+        if(!ended)out.accept(obj("op","activity","id",id,"stage",stage));
+    }
     void notice(String message){if(!ended)out.accept(obj("op","note","id",id,"text",message));}
     private final Map<String,String> docs=new HashMap<>();
     void documentStart(String key,String name,JSONObject args){
@@ -245,6 +250,11 @@ final class CodexTurn {
     }
     void event(String method, JSONObject params) {
         if(ended)return;
+        if(method.equals("error")&&params.optBoolean("willRetry")){
+            if(!retrying)out.accept(obj("op","activity","id",id,"stage","retrying"));
+            retrying=true;return;
+        }
+        if(retrying&&(method.startsWith("item/")||method.equals("turn/plan/updated")))activity(activeStage);
         if(method.equals("turn/diff/updated")&&fullAccess()){
             String patch=sanitizeDiff(params.optString("diff"));
             out.accept(obj("op","diff","id",id,"text",Wire.clip(patch,48000),"limited",patch.length()>48000));return;
@@ -276,7 +286,6 @@ final class CodexTurn {
             }
             return;
         }
-        if(method.equals("error")&&params.optBoolean("willRetry")){notice("Codex 正在重试连接…");return;}
         if(method.equals("thread/tokenUsage/updated")) {
             JSONObject usage=params.optJSONObject("tokenUsage");
             if(usage!=null) out.accept(obj("op","tokens","id",id,"last",counts(usage.optJSONObject("last")),

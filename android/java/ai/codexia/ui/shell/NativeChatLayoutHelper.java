@@ -153,6 +153,7 @@ final class NativeChatLayoutHelper {
 
     void prepareAnchoredOpen() { pagination.setAnchoredInitialMode(true); }
 
+    void pausePresentation(boolean value){liveSync.pause(value);}
     void renderChrome(ChatState s) {
         if (destroyed || s == null || s.viewGen() < lastChromeViewGen) return;
         lastChromeViewGen = s.viewGen();

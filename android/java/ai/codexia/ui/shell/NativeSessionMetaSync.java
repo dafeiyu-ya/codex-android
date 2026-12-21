@@ -73,6 +73,11 @@ public final class NativeSessionMetaSync {
     private String activeSessionOverrideSid = "", activeSessionOverrideCwd = "";
     private List<NativeDrawerClient.ProjectItem> cachedProjects = List.of();
     private int quotaRetryAttempt;
+    private boolean hostVisible=true;
+    void hostVisible(boolean visible){
+        hostVisible=visible;
+        if(!visible){quotaRead++;ui.removeCallbacks(quotaRetryTask);ui.removeCallbacks(quotaDebounceTask);}
+    }
     private long lastQuotaFetchAtMs;
     private final Runnable quotaRetryTask;
     private final Runnable quotaDebounceTask;
@@ -282,11 +287,13 @@ public final class NativeSessionMetaSync {
     }
 
     void scheduleQuotaRefresh() {
+        if(!hostVisible)return;
         ui.removeCallbacks(quotaDebounceTask);
         ui.postDelayed(quotaDebounceTask, SSE_QUOTA_DEBOUNCE_MS);
     }
 
     private void fetchQuotaAsync(boolean forceRefresh, boolean quotaOnly) {
+        if(!hostVisible||host.isDestroyed()||io.isShutdown())return;
         final long ticket = ++quotaRead;
         final String provId = modelInfo.provider();
         final String curModel = !lastModel.isEmpty() ? lastModel : modelInfo.model();
@@ -334,7 +341,7 @@ public final class NativeSessionMetaSync {
                 composer.updateModelAndQuota(modelInfo, quotaBrief, applicableServerModel(modelInfo));
                 chatView.refreshContextBar();
                 evaluateQuotaWarnings();
-                if (!quotaBrief.hasData() && quotaRetryAttempt < QUOTA_RETRY_DELAYS_MS.length) {
+                if (hostVisible && !quotaBrief.hasData() && quotaRetryAttempt < QUOTA_RETRY_DELAYS_MS.length) {
                     long delayMs = QUOTA_RETRY_DELAYS_MS[quotaRetryAttempt++];
                     ui.removeCallbacks(quotaRetryTask);
                     ui.postDelayed(quotaRetryTask, delayMs);

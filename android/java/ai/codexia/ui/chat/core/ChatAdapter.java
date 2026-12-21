@@ -179,7 +179,14 @@ public final class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         activeCwd = state.cwd();
     }
 
-    private void onState(ChatState state) { applyState(state, false); }
+    private boolean presentationPaused;
+    public void pausePresentation(boolean paused,ChatState latest){
+        if(paused==presentationPaused)return;
+        presentationPaused=paused;
+        if(paused){cancelPendingClear();streamRevealer.snapCurrent(activeViewGen);}
+        else syncImmediate(latest);
+    }
+    private void onState(ChatState state) { if(!presentationPaused)applyState(state, false); }
 
     /** 切会话 / 清理 / 重载时在 UI 线程同步对齐 Adapter 与状态版本，消除 1 帧旧会话残影。 */
     public void syncImmediate(ChatState state) { applyState(state, true); }

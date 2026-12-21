@@ -34,6 +34,10 @@ final class WorkspaceGateway {
     private final WorkbenchActions actions;
     private final ReviewDialogs reviews=new ReviewDialogs();
     private static volatile boolean visible;
+    static void reviewCleared(ReviewDialogs owner){
+        WorkspaceGateway g=current;
+        if(g!=null&&g.reviews==owner&&!g.questionWaiting&&!owner.waiting())g.actions.clearQuestion();
+    }
     static void waitingReview(){
         WorkspaceGateway g=current;
         if(!visible&&g!=null&&!g.closing)g.actions.notifyTask(true);
@@ -43,9 +47,35 @@ final class WorkspaceGateway {
     }
     static void foreground(MainActivity a,boolean on){
         if(a!=screen.get())return;
-        visible=on;
+        boolean edge=visible!=on;visible=on;
+        if(on)GatewayService.returned();
         WorkspaceGateway g=current;
-        if(g!=null&&!g.closing){g.actions.foreground(on);if(on)g.reviews.show();}
+        if(g!=null&&!g.closing){
+            g.actions.foreground(on);
+            if(on)g.reviews.show();
+            else if(edge){
+                if(g.reviews.waiting()||g.questionWaiting)g.actions.notifyTask(true);
+                BOOT.execute(()->{if(current==g&&!g.closing)g.write(Wire.obj("op","background"));});
+            }
+        }
+    }
+    static void probeWork(long probe){
+        WorkspaceGateway g=current;
+        if(g==null||g.closing||g.node==null||!g.node.isAlive()){
+            GatewayService.update(BackgroundLease.Work.NONE,probe);return;
+        }
+        BOOT.execute(()->{if(current==g&&!g.closing)g.write(Wire.obj("op","workStatus","probe",probe));});
+    }
+    private boolean questionWaiting;
+    private void workStatus(JSONObject event){
+        long probe=event.optLong("probe");
+        MAIN.post(()->{
+            if(current!=this||closing)return;
+            questionWaiting=event.optBoolean("waiting");
+            actions.work(event.optInt("running"),questionWaiting||reviews.waiting());
+            GatewayService.update(new BackgroundLease.Work(event.optInt("running"),event.optInt("queued"),
+                event.optInt("terminals"),questionWaiting||reviews.waiting(),event.optBoolean("installing"),event.optBoolean("writing")),probe);
+        });
     }
     static void revokeDevices(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeDevices();}
     static void revokeAll(){WorkspaceGateway g=current;if(g!=null&&!g.closing)g.session.revokeReads("");}
@@ -63,12 +93,13 @@ final class WorkspaceGateway {
         screen=new WeakReference<>(a);
         Context app=a.getApplicationContext();
         BOOT.execute(()->{
+            WorkspaceGateway created=null;
             try {
                 WorkspaceGateway g=current;
                 if(g==null||g.closing||g.node==null||!g.node.isAlive()) {
                     if(g!=null)g.close();
                     a.prepareDevkit();
-                    g=new WorkspaceGateway(app,progress);current=g;
+                    g=new WorkspaceGateway(app,progress);created=g;current=g;
                     g.start(app);
                 }
                 if(!NativeHostBridge.proveGateway(true))throw new IOException("本地网关身份验证失败");
@@ -76,7 +107,7 @@ final class WorkspaceGateway {
                 MAIN.post(()->{if(screen.get()==a)ready.run();});
             } catch(Exception ex) {
                 failure=ex instanceof IOException ? Wire.clip(String.valueOf(ex.getMessage()),250) : ex.getClass().getSimpleName();
-                if(current!=null)current.close();
+                if(created!=null)created.close();
                 MAIN.post(()->{if(screen.get()==a)error.accept(failure);});
             }
         });
@@ -93,7 +124,7 @@ final class WorkspaceGateway {
         panel=entry[0];panel.show(g.view);
     }
     static void detach(MainActivity a){
-        if(screen.get()==a){visible=false;if(current!=null)current.reviews.detach();screen.clear();if(panel!=null)panel.close();}
+        if(screen.get()==a){foreground(a,false);if(current!=null)current.reviews.detach();screen.clear();if(panel!=null)panel.close();}
     }
     private WorkspaceGateway(Context app, Consumer<String> progress) {
         env=new Env(app);this.progress=progress;workspace=new File(env.home,"workspace");
@@ -206,12 +237,13 @@ final class WorkspaceGateway {
                         else actions.handle(m,this::write);
                         break;
                     case "workIsland": actions.frame(m.optJSONObject("frame"));break;
+                    case "workStatus":workStatus(m);break;
                     case "taskEnded": if(!visible)actions.notifyTask(false);break;
                     case "providerLock":
                         if(m.optString("ticket").equals(providerTicket)){
                             providerGranted=m.optBoolean("ok");providerReply.countDown();
                         }break;
-                    case "maintenance": canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;
+                    case "maintenance": activeTerminals=m.optInt("terminals");canStop=m.optBoolean("ok");if(reply!=null)reply.countDown();break;
                     case "ready": listening.countDown();break;
                     case "turn": session.workspaceTurn(m,workspace); break;
                     case "steer": session.workspaceSteer(m);break;
@@ -228,7 +260,11 @@ final class WorkspaceGateway {
             listening.countDown();connected.countDown();
             if(!closing&&current==this){
                 close();
-                MAIN.post(()->{MainActivity a=screen.get();if(current==this && a!=null && !a.isDestroyed())a.gatewayLost();});
+                MAIN.post(()->{
+                    if(current!=this)return;
+                    GatewayService.gatewayLost();
+                    MainActivity a=screen.get();if(a!=null&&!a.isDestroyed())a.gatewayLost();
+                });
             }
         }
     }
@@ -284,6 +320,7 @@ final class WorkspaceGateway {
             }catch(Exception ex){finish.accept("未能完成更改");}
         });
     }
+    private volatile int activeTerminals;
     private volatile boolean canStop;
     static void maintenance(MainActivity a,Runnable run,Consumer<String> error){
         BOOT.execute(()->{
@@ -293,7 +330,7 @@ final class WorkspaceGateway {
                     if(g.reviews.saving()||g.view==null||(g.view.phase!=Session.Phase.READY&&g.view.phase!=Session.Phase.FAILED))throw new IOException("请先结束当前任务或登录");
                     g.maintenanceReplyReset();
                     g.write(new JSONObject().put("op","maintenance"));
-                    if(!g.reply.await(6,TimeUnit.SECONDS)||!g.canStop)throw new IOException("请等待队列、模块或组件安装完成");
+                    if(!g.reply.await(6,TimeUnit.SECONDS)||!g.canStop)throw new IOException(Tr.t(g.activeTerminals>0?"请先关闭仍在运行的终端，再更换工具包":"请等待队列、模块或组件安装完成"));
                     g.close();
                     if(g.node!=null&&!g.node.waitFor(2,TimeUnit.SECONDS))throw new IOException("网关未停止，请重启应用");
                     current=null;
@@ -303,7 +340,7 @@ final class WorkspaceGateway {
         });
     }
     private volatile CountDownLatch reply;
-    private void maintenanceReplyReset(){canStop=false;reply=new CountDownLatch(1);}
+    private void maintenanceReplyReset(){activeTerminals=0;canStop=false;reply=new CountDownLatch(1);}
     private final Object closeLock=new Object();
     private void close(){
         Process p;
@@ -313,13 +350,21 @@ final class WorkspaceGateway {
             p=node;
             try{if(writer!=null)writer.close();}catch(IOException ignored){}
         }
-        actions.close();MAIN.post(reviews::shutdown);progress=null;session.close();
+        actions.close();MAIN.post(()->{
+            reviews.shutdown();
+            if(current==this||current==null)GatewayService.update(BackgroundLease.Work.NONE,0);
+        });progress=null;session.close();
         if(p!=null&&p.isAlive()){
-            p.destroy();
-            if(Looper.myLooper()!=Looper.getMainLooper()){
-                try{if(!p.waitFor(2500,TimeUnit.MILLISECONDS))p.destroyForcibly();}
-                catch(InterruptedException ex){p.destroyForcibly();Thread.currentThread().interrupt();}
-            }
+            // Closing the owner pipe asks Node to flush checkpoints, close PTYs and
+            // run shutdown hooks. Give it the full descendant cleanup interval first.
+            Runnable reap=()->{
+                try{
+                    if(p.waitFor(2600,TimeUnit.MILLISECONDS))return;
+                    p.destroy();
+                    if(!p.waitFor(600,TimeUnit.MILLISECONDS))p.destroyForcibly();
+                }catch(InterruptedException ex){p.destroyForcibly();Thread.currentThread().interrupt();}
+            };
+            if(Looper.myLooper()==Looper.getMainLooper())BOOT.execute(reap);else reap.run();
         }
     }
 }

@@ -65,6 +65,15 @@ public final class NativeChatStreamHelper {
     private final int pageBlockBudget, maxJumpPages;
     private volatile long subscription;
     private NativeSseClient sseClient;
+    private boolean foreground=true;
+    boolean foreground(boolean visible){
+        synchronized(streamOrderLock){
+            foreground=visible;
+            if(sseClient==null)return false;
+            sseClient.foreground(visible);return sseClient.recent();
+        }
+    }
+    boolean hasClient(){synchronized(streamOrderLock){return sseClient!=null;}}
     private volatile long lastReconnectRefreshMs;
 
     NativeChatStreamHelper(Context appCtx, Handler ui, ExecutorService io, Store<ChatState> store,
@@ -137,8 +146,8 @@ public final class NativeChatStreamHelper {
                     if (ticket != subscription || host.isDestroyed() || gen != host.viewGenCounter()) return;
                     store.dispatch(s -> ticket == subscription && s.viewGen() == gen ? s.withConnection(true) : s);
                     if (shouldRefreshOnHelloReconnect(resumed, sentSinceCursor)) {
-                        long now = System.currentTimeMillis();
-                        if (now - lastReconnectRefreshMs >= 1500L) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (lastReconnectRefreshMs==0||now - lastReconnectRefreshMs >= 1500L) {
                             lastReconnectRefreshMs = now;
                             String curSid = store.getState().sessionId();
                             if (!curSid.isEmpty()) host.refreshCurrentSilent(gen, curSid);
@@ -154,7 +163,7 @@ public final class NativeChatStreamHelper {
                 @Override public void onDisconnected(String reason) { store.dispatch(s -> ticket == subscription && s.viewGen() == gen ? s.withConnection(false) : s); }
                 @Override public void onEvent(NativeStreamEvent ev) { handleStreamEvent(ticket, gen, ev); }
             });
-            sseClient = client;
+            client.foreground(foreground);sseClient = client;
         }
         if (toClose != null) toClose.close();
         client.start();

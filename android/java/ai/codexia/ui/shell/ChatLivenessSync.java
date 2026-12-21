@@ -36,7 +36,8 @@ final class ChatLivenessSync {
 
     private boolean lastFooterVisible, bridgingTool;
     private boolean lastLive;
-    private boolean destroyed;
+    private boolean destroyed,paused;
+    void pause(boolean value){paused=value;if(value)ui.removeCallbacks(waitTick);}
 
     private final Runnable waitTick;
 
@@ -91,6 +92,7 @@ final class ChatLivenessSync {
         String text=switch(hint.activity()){
             case "image"->NativeTheme.t("正在生成图片…");
             case "imageRead"->NativeTheme.t("正在读取图片…");
+            case "retrying"->NativeTheme.t("Codex 正在重试连接…");
             case "finishing"->NativeTheme.t("正在整理结果…");
             default->"";
         };
@@ -107,7 +109,7 @@ final class ChatLivenessSync {
     }
 
     private void sync(ChatState s, boolean syncTopbar) {
-        if (destroyed || s == null) return;
+        if (destroyed || paused || s == null) return;
         ui.removeCallbacks(waitTick);
 
         boolean trackerLive = controller.liveness().isLive();

@@ -72,7 +72,8 @@ public final class LiveStatusCodec {
                 MiniJson.str(im, "cause", ""), MiniJson.numTimestampMs(im, "at", 0L),
                 unstarted, card, MiniJson.bool(im, "textCut", false),
                 decodeStrList(MiniJson.asArr(im.get("sideTools"))),
-                MiniJson.str(req, "projectId", ""), decodeStrMap(MiniJson.asObj(req.get("pin")))
+                MiniJson.str(req, "projectId", ""), decodeStrMap(MiniJson.asObj(req.get("pin"))),
+                MiniJson.bool(im,"attached",false),MiniJson.bool(im,"canContinue",false)&&MiniJson.bool(im,"accepted",false)&&MiniJson.bool(im,"bound",false)
             ));
         }
 

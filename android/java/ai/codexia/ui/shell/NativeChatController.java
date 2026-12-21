@@ -166,9 +166,14 @@ final class NativeChatController {
         switchedMixedViewGen = gen; pageCache.invalidate(fromSid); pageCache.invalidate(toSid); aux.clear(); fetchSessionAuxAsync(gen, toSid);
     }
 
+    void trimPageCache(){pageCache.clear();}
+    void onHostStop(){if(!destroyed){batcher.background(true);streamHelper.foreground(false);}}
     void onHostResume() {
         if (destroyed) return;
+        batcher.background(false);
         ChatState cur = store.getState();
+        boolean recent=streamHelper.foreground(true);
+        if(cur.error().isEmpty()&&(recent&&cur.sseConnected()||!cur.sseConnected()&&streamHelper.hasClient()))return;
         if (!cur.sessionId().isEmpty() && !cur.loadingInitial() && !cur.hasMoreNewer()) {
             fetchInitialPage(cur.viewGen(), cur.sessionId(), null, true);
         }
@@ -371,7 +376,7 @@ final class NativeChatController {
             if (destroyed || gen != viewGenCounter) return;
             if (!res.ok() || res.page() == null) {
                 if (!silentRefresh) store.dispatch(s -> s.viewGen() == gen ? s.withError(res.error()) : s);
-                streamHelper.startSse(gen, sid, "", "");
+                if(!silentRefresh||!streamHelper.hasClient())streamHelper.startSse(gen, sid, "", "");
                 return;
             }
             NativeSessionPage page = res.page();

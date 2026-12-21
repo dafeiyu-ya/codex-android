@@ -31,6 +31,15 @@ public final class ChatFrameBatcher {
         void onBatchApplied(long viewGen, ChatState nextState, String adoptedSessionId, boolean needsRefresh, boolean needsAgents);
     }
 
+    // A hidden window may not receive any vsync for a long time. Keep reducing
+    // public events at a lower rate without driving the RecyclerView or waiting
+    // for the display to wake. Resuming consumes the outstanding batch once.
+    public void background(boolean hidden){
+        if(scheduler instanceof DefaultFrameScheduler platform)platform.hidden=hidden;
+        if(!hidden){scheduler.cancel();flushFrame();}
+        else if(pendingCount()>0)scheduler.schedule(this::flushFrame);
+    }
+
     private record QueuedEvent(long viewGen, NativeStreamEvent event) {}
 
     private final Store<ChatState> store;
@@ -74,6 +83,9 @@ public final class ChatFrameBatcher {
             }
             queue.addLast(new QueuedEvent(viewGen, event));
             needSchedule = scheduled.compareAndSet(false, true);
+            if(!needSchedule&&queue.size()==128&&scheduler instanceof DefaultFrameScheduler platform&&platform.hidden){
+                platform.expedite(this::flushFrame);
+            }
         }
         if (needSchedule) scheduler.schedule(this::flushFrame);
     }
@@ -274,22 +286,33 @@ public final class ChatFrameBatcher {
 
         DefaultFrameScheduler(Handler ui) { this.ui = ui; }
 
+        private volatile boolean hidden;
+        private Runnable delayed;
+        private void removePending(){
+            if(delayed!=null){ui.removeCallbacks(delayed);delayed=null;}
+            if(choreographer!=null&&pendingCb!=null){choreographer.removeFrameCallback(pendingCb);pendingCb=null;}
+        }
+        void expedite(Runnable task){
+            long id=token.incrementAndGet();
+            ui.post(()->{if(id==token.get()){removePending();task.run();}});
+        }
         @Override public void schedule(Runnable frameTask) {
-            final long myToken = token.incrementAndGet();
-            ui.post(() -> {
-                if (myToken != token.get()) return;
-                if (choreographer == null) choreographer = Choreographer.getInstance();
-                if (pendingCb != null) choreographer.removeFrameCallback(pendingCb);
-                pendingCb = nanos -> { pendingCb = null; if (myToken == token.get()) frameTask.run(); };
+            final long myToken=token.incrementAndGet();
+            ui.post(()->{
+                if(myToken!=token.get())return;
+                removePending();
+                if(hidden){
+                    delayed=()->{delayed=null;if(myToken==token.get())frameTask.run();};
+                    ui.postDelayed(delayed,160L);return;
+                }
+                if(choreographer==null)choreographer=Choreographer.getInstance();
+                pendingCb=nanos->{pendingCb=null;if(myToken==token.get())frameTask.run();};
                 choreographer.postFrameCallback(pendingCb);
             });
         }
-
-        @Override public void cancel() {
-            token.incrementAndGet();
-            ui.post(() -> {
-                if (choreographer != null && pendingCb != null) { choreographer.removeFrameCallback(pendingCb); pendingCb = null; }
-            });
+        @Override public void cancel(){
+            long id=token.incrementAndGet();
+            ui.post(()->{if(id==token.get())removePending();});
         }
     }
 }

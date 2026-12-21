@@ -38,6 +38,25 @@ public final class NativeSseClient {
     private volatile String lastEventId = "";
     private volatile boolean lastAttemptSentSince;
     private Thread worker;
+    private volatile boolean foreground=true,forceSnapshot;
+    private volatile long lastFrame;
+    public boolean recent(){
+        long at=lastFrame;
+        return !stopped&&!forceSnapshot&&at>0&&android.os.SystemClock.elapsedRealtime()-at<25000L;
+    }
+    public void foreground(boolean on){
+        synchronized(connLock){foreground=on;if(on)connLock.notifyAll();}
+    }
+    private void resetCursor(){
+        lastEventId="";initialSince="";skipRunId="";forceSnapshot=true;
+    }
+    private void waitUntilVisible(){
+        synchronized(connLock){
+            while(!foreground&&!stopped){
+                try{connLock.wait();}catch(InterruptedException cancel){Thread.currentThread().interrupt();return;}
+            }
+        }
+    }
 
     public NativeSseClient(Context ctx, String focusSessionId, Listener listener) {
         this(ctx, focusSessionId, "", "", listener);
@@ -68,7 +87,7 @@ public final class NativeSseClient {
         HttpURLConnection conn;
         Thread t;
         synchronized (connLock) {
-            stopped = true;
+            stopped = true;connLock.notifyAll();
             conn = activeConn;
             activeConn = null;
             t = worker;
@@ -85,6 +104,9 @@ public final class NativeSseClient {
     private void runLoop() {
         long backoffMs = 500L;
         while (!stopped) {
+            // An established connection may deliver background approvals. A lost
+            // UI subscription, however, need not wake the phone in a retry loop.
+            waitUntilVisible();if(stopped)return;
             if (!NativeHostBridge.hasProvedGatewayCredentials()) {
                 String err = DevBridgeClient.refreshAndProve(appCtx);
                 if (err != null) {
@@ -132,7 +154,7 @@ public final class NativeSseClient {
                 if (stopped) return;
                 if (code == 401 || code == 403) {
                     notifyDisconnected("凭据失效，正在刷新…");
-                    DevBridgeClient.refreshAndProve(appCtx);
+                    if(foreground)DevBridgeClient.refreshAndProve(appCtx);
                     sleepQuietly(backoffMs);
                     backoffMs = Math.min(4000L, backoffMs * 2);
                     continue;
@@ -144,10 +166,10 @@ public final class NativeSseClient {
                     continue;
                 }
 
-                long openedAt = System.currentTimeMillis();
+                long openedAt = android.os.SystemClock.elapsedRealtime();
                 boolean[] gotHealthyFrame = { false };
                 readStream(conn, gotHealthyFrame);
-                if (gotHealthyFrame[0] && System.currentTimeMillis() - openedAt >= 5000L) {
+                if (gotHealthyFrame[0] && android.os.SystemClock.elapsedRealtime() - openedAt >= 5000L) {
                     backoffMs = 500L;
                 }
                 if (!stopped) {
@@ -158,9 +180,10 @@ public final class NativeSseClient {
                 }
             } catch (IOException e) {
                 if (!stopped) {
-                    Log.i(TAG, "SSE 断线重连: " + e.getMessage());
+                    if(e instanceof NativeSseFrameReader.InvalidFrame)resetCursor();
+                    Log.i(TAG, "SSE 断线重连: " + e.getClass().getSimpleName());
                     notifyDisconnected(e.getMessage() == null ? "连接中断" : e.getMessage());
-                    DevBridgeClient.refreshAndProve(appCtx);
+                    if(foreground)DevBridgeClient.refreshAndProve(appCtx);
                     sleepQuietly(backoffMs);
                     backoffMs = Math.min(4000L, backoffMs * 2);
                 }
@@ -191,16 +214,15 @@ public final class NativeSseClient {
             ev = BlockCodec.decodeStreamEvent(json);
         } catch (Exception e) {
             // 解码失败不推进游标，清游标中止本条流触发快照重同步（B3-07）
-            Log.w(TAG, "SSE 帧解码失败，重置游标并重连: " + e.getMessage());
-            lastEventId = "";
-            initialSince = "";
-            skipRunId = "";
-            return false;
+            Log.w(TAG, "SSE 帧解码失败，重置游标并重连: " + e.getClass().getSimpleName());
+            resetCursor();return false;
         }
         try {
             if (stopped) return false;
             if (ev instanceof NativeStreamEvent.Hello h) {
-                if (listener != null) listener.onConnected(h.resume(), lastAttemptSentSince);
+                if(!h.resume())lastEventId="";
+                if (listener != null) listener.onConnected(h.resume(), lastAttemptSentSince||forceSnapshot);
+                forceSnapshot=false;
                 // 非续传 hello 或已带替代游标时才清初始续传参数，防止无 ID hello 后断线丢失 initialSince（B3-07）
                 if (!h.resume() || (id != null && !id.isEmpty())) {
                     initialSince = "";
@@ -210,11 +232,8 @@ public final class NativeSseClient {
             if (stopped) return false;
             if (listener != null) listener.onEvent(ev);
         } catch (Exception e) {
-            Log.w(TAG, "SSE 帧投递异常，重置游标并重连: " + e.getMessage());
-            lastEventId = "";
-            initialSince = "";
-            skipRunId = "";
-            return false;
+            Log.w(TAG, "SSE 帧投递异常，重置游标并重连: " + e.getClass().getSimpleName());
+            resetCursor();return false;
         }
         if (stopped) return false;
         if (id != null && !id.isEmpty()) {
@@ -222,6 +241,7 @@ public final class NativeSseClient {
             initialSince = "";
             skipRunId = "";
         }
+        lastFrame=android.os.SystemClock.elapsedRealtime();
         if (gotHealthyFrame != null && gotHealthyFrame.length > 0) gotHealthyFrame[0] = true;
         return true;
     }
@@ -232,6 +252,7 @@ public final class NativeSseClient {
     }
 
     private void notifyDisconnected(String reason) {
+        lastFrame=0;
         if (listener != null && !stopped) listener.onDisconnected(reason);
     }
 

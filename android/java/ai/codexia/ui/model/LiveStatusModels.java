@@ -177,8 +177,14 @@ public final class LiveStatusModels {
         boolean textCut,
         List<String> sideTools,
         String projectId,
-        Map<String, String> pin
+        Map<String, String> pin,
+        boolean attached,
+        boolean acknowledged
     ) {
+        public InterruptedRun(String id,String sid,String text,String cause,long at,boolean unstarted,boolean card,
+                boolean cut,List<String> tools,String project,Map<String,String> pin){
+            this(id,sid,text,cause,at,unstarted,card,cut,tools,project,pin,false,false);
+        }
         public InterruptedRun(
             String id, String sessionId, String text, String cause, long at,
             boolean unstarted, boolean card, boolean textCut, List<String> sideTools
@@ -197,7 +203,7 @@ public final class LiveStatusModels {
         }
 
         public boolean canContinue() {
-            return !card && !unstarted && !sessionId.isEmpty();
+            return acknowledged && !attached && !card && !unstarted && !sessionId.isEmpty();
         }
     }
 

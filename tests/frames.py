@@ -102,6 +102,11 @@ for line in sys.stdin:
             continue
         assert p['threadId']==tid
         prompt=p['input'][0]['text']
+        if prompt=='transport-loss':
+            answer(turn={'id':'lost'})
+            note('turn/started',threadId=tid,turn={'id':'lost'})
+            note('item/agentMessage/delta',threadId=tid,turnId='lost',itemId='partial',delta='partial')
+            sys.exit(0)
         if prompt=='document-fixture':
             assert 'pocket_read' in names
             answer(turn={'id':'edit-turn'})

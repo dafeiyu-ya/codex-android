@@ -1,0 +1,66 @@
+// Isolated session projections and public gateway events. No login, model or shell.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-recovery-')),ws=path.join(home,'workspace');fs.mkdirSync(ws);
+for(const k of Object.keys(process.env))if(/^(CCAPP_|POCKET_)/.test(k))delete process.env[k];
+Object.assign(process.env,{CCAPP_TEST:'1',POCKET_FIXTURE:'1',HOME:home,CCAPP_HOME:home,CCAPP_RUNTIME:home,CCAPP_PREFIX:'/usr',CCAPP_WORKSPACE:ws});
+const write=process.stdout.write,commands=[];
+try{
+ const {routeQueue,onHost,snapshot,QUEUE}=await import('../gateway/gw/queue.mjs');
+ const {getSession,RUNS}=await import('../gateway/gw/runs.mjs');
+ const {onPublish}=await import('../gateway/gw/bus.mjs');
+ const activity=[];onPublish(e=>{if(e.type==='turn_activity')activity.push(e.activity)});
+ process.stdout.write=function(s,...args){if(typeof s==='string'&&s.startsWith('@pocket ')){commands.push(JSON.parse(s.slice(8)));return true}return write.call(this,s,...args)};
+ const set=ch=>onHost({op:'identity',ready:true,loggedIn:true,scope:ch.repeat(64),provider:'codex',models:[{id:'test'}],model:'test'});
+ async function call(reqBody,status=200,url='/api/chat'){
+   const req=Readable.from([Buffer.from(JSON.stringify(reqBody))]);req.method='POST';req.headers={};let code,result;
+   await routeQueue(req,{writeHead(n){code=n},end(s){result=JSON.parse(s)}},new URL(url,'http://localhost'),url);
+   assert.equal(code,status,result?.error);return result;
+ }
+ const dismiss=id=>call({id},200,'/api/interrupted/dismiss');
+ set('a');const checkpoint=path.join(home,'sessions','a'.repeat(64),'recovery.json');
+ const first=await call({message:'first',idem:'first'}),sid=first.sessionId;
+ assert.equal(commands.shift().id,first.id);
+ const start=run=>onHost({op:'thread',id:run.id,thread:'official-thread',model:'test'});
+ const accept=run=>onHost({op:'accepted',id:run.id,thread:'official-thread'});
+ const lose=run=>onHost({op:'end',id:run.id,aborted:true,disconnected:true});
+ start(first);accept(first);onHost({op:'end',id:first.id});
+ const pending=await call({sessionId:sid,message:'not accepted',idem:'pending'});commands.shift();start(pending);
+ const queued=await call({sessionId:sid,message:'not dispatched',idem:'not-dispatched'});
+ fs.renameSync(checkpoint,checkpoint+'.tmp');fs.mkdirSync(checkpoint);
+ await call({id:queued.id},507,'/api/queue/remove');assert.equal(QUEUE[0].id,queued.id);
+ fs.rmdirSync(checkpoint);fs.renameSync(checkpoint+'.tmp',checkpoint);
+ onHost({op:'accepted',id:pending.id,thread:'wrong-thread'});lose(pending);
+ assert.equal(QUEUE.length,0);assert.equal(RUNS.size,0);assert.equal(commands.length,0);
+ assert.equal(snapshot().interrupted.length,2);assert.ok(snapshot().interrupted.every(x=>!x.canContinue));
+ assert.ok(!JSON.stringify(snapshot().interrupted).includes('official-thread'));
+ set('b');assert.equal(snapshot().interrupted.length,0);set('a');assert.equal(commands.length,0);
+ assert.ok((await call({message:'first',idem:'first'})).duplicate);assert.equal(commands.length,0);
+ await call({sessionId:sid,message:'continue',idem:'intr_cont_'+pending.id},409);
+ await dismiss(pending.id);await dismiss(queued.id);
+ const job=await call({sessionId:sid,message:'running',idem:'running'});commands.shift();start(job);accept(job);
+ onHost({op:'delta',id:job.id,text:'initial'});assert.equal(JSON.parse(fs.readFileSync(checkpoint)).current[0].partial,'initial');
+ onHost({op:'activity',id:job.id,stage:'retrying'});onHost({op:'activity',id:job.id,stage:'retrying'});
+ onHost({op:'activity',id:job.id,stage:''});assert.deepEqual(activity,['retrying','']);
+ onHost({op:'delta',id:job.id,text:' draft'});onHost({op:'correct',id:job.id,text:'final',length:5});onHost({op:'background'});
+ assert.equal(JSON.parse(fs.readFileSync(checkpoint)).current[0].partial,'initial final');
+ lose(job);set('b');set('a');set('b');set('a');assert.equal(commands.length,0);
+ assert.equal(snapshot().interrupted.length,1);assert.ok(snapshot().interrupted[0].canContinue);
+ assert.equal(getSession(sid).turns.filter(t=>t.id===job.id).length,1);
+ const next=await call({sessionId:sid,message:'continue',idem:'intr_cont_'+job.id});assert.equal(commands.shift().thread,'official-thread');
+ await dismiss(job.id);onHost({op:'end',id:next.id});
+ const f=path.join(ws,'sample.txt');fs.writeFileSync(f,'synthetic body');
+ const media=await call({sessionId:sid,message:'',attachments:[f],idem:'media'});commands.shift();start(media);accept(media);lose(media);set('b');set('a');
+ const marker=snapshot().interrupted[0];assert.ok(marker.attached&&marker.accepted&&!marker.canContinue);
+ assert.ok(!JSON.stringify(marker).includes(f));assert.ok(!fs.readFileSync(checkpoint,'utf8').includes('synthetic body'));
+ await call({sessionId:sid,message:'continue',idem:'intr_cont_'+media.id},409);
+ fs.renameSync(checkpoint,checkpoint+'.old');fs.mkdirSync(checkpoint);
+ await call({id:media.id},507,'/api/interrupted/dismiss');assert.equal(snapshot().interrupted.length,1);
+ fs.rmdirSync(checkpoint);fs.renameSync(checkpoint+'.old',checkpoint);await dismiss(media.id);
+ const plan=await call({sessionId:sid,message:'/plan check'});commands.shift();start(plan);accept(plan);lose(plan);assert.ok(!snapshot().interrupted[0].canContinue);
+ assert.equal(commands.length,0);
+ console.log('PASS: distinct dispatch/acceptance, no auto replay, scoped receipts, repeated engine loss, correction checkpoint, safe attachment/plan recovery and failed dismissal');
+}finally{process.stdout.write=write;fs.rmSync(home,{recursive:true,force:true});}

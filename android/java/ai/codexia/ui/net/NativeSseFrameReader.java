@@ -15,6 +15,9 @@ import java.util.function.BooleanSupplier;
 public final class NativeSseFrameReader {
     public static final int DEFAULT_MAX_FRAME_CHARS = 8 * 1024 * 1024;
     public static final int MAX_ID_CHARS = 256;
+    public static final class InvalidFrame extends IOException {
+        InvalidFrame(int cap){super("SSE 帧超过大小上限（"+cap+" 字符）");}
+    }
 
     @FunctionalInterface
     public interface FrameReceiver {
@@ -71,7 +74,7 @@ public final class NativeSseFrameReader {
                         continue;
                     }
                     if (++frameSize > cap) {
-                        throw new IOException("SSE 帧超过大小上限（" + cap + " 字符）");
+                        throw new InvalidFrame(cap);
                     }
                     if (startsWith(line, "id:")) {
                         String trimmed = trimSlice(line, 3);
@@ -79,7 +82,7 @@ public final class NativeSseFrameReader {
                     } else if (startsWith(line, "data:")) {
                         if (hasData) {
                             if (++frameSize > cap) {
-                                throw new IOException("SSE 帧超过大小上限（" + cap + " 字符）");
+                                throw new InvalidFrame(cap);
                             }
                             data.append('\n');
                         }
@@ -89,7 +92,7 @@ public final class NativeSseFrameReader {
                     line.setLength(0);
                 } else {
                     if (++frameSize > cap) {
-                        throw new IOException("SSE 帧超过大小上限（" + cap + " 字符）");
+                        throw new InvalidFrame(cap);
                     }
                     line.append(ch);
                 }

@@ -1,5 +1,11 @@
 [
   {
+    "v": "0.34.0",
+    "date": "2026-12-21",
+    "title": "Background work and interruption recovery",
+    "md": "- The background switch reflects the actual service state. The notification shows task and terminal counts. Dismissing the UI keeps active work protected until an idle check succeeds. Toolkit replacement checks for running terminals.\n- Treat a lost UI stream, a Codex network retry and a local process exit separately. Reconnection does not resubmit tasks. Only confirmed, matching turns are eligible to continue. Reselect interrupted attachments.\n- Pause chat rendering and timers when hidden. Batch progress, reduce unnecessary retries and trim page and image caches under memory pressure."
+  },
+  {
     "v": "0.33.0",
     "date": "2026-12-21",
     "title": "Project instructions, Codex memory and attachments",

@@ -1,55 +1,43 @@
 package ai.codexia.ui.shell;
 
-import ai.codexia.ui.model.NativeSessionPage;
-
+import ai.codexia.ui.model.*;
 import java.util.LinkedHashMap;
-import java.util.Map;
 
-/**
- * 近期访问会话尾页内存 LRU 缓存（纯 JVM 零 Android 依赖）：
- * - 切回近期访问过的会话时 0 帧直出历史尾页，消除切会话白屏闪烁；
- * - 随后后台静默刷新并与当前状态原子对齐（保留已上滑历史页）。
- */
+/** Recent tail pages, bounded by both count and an estimate of retained content.
+ * A cache miss always falls back to the signed session endpoint. */
 public final class SessionPageCache {
-    public static final int DEFAULT_CAPACITY = 20;
-
-    private final int maxEntries;
-    private final LinkedHashMap<String, NativeSessionPage> map;
-
-    public SessionPageCache() {
-        this(DEFAULT_CAPACITY);
+    public static final int DEFAULT_CAPACITY=20;
+    private static final long DEFAULT_BYTES=8L<<20;
+    private final int limit;
+    private final long budget;
+    private long used;
+    private record Entry(NativeSessionPage page,long bytes){}
+    private final LinkedHashMap<String,Entry> map=new LinkedHashMap<>(DEFAULT_CAPACITY,.75f,true);
+    public SessionPageCache(){this(DEFAULT_CAPACITY);}
+    public SessionPageCache(int limit){this(limit,DEFAULT_BYTES);}
+    public SessionPageCache(int limit,long bytes){this.limit=Math.max(1,limit);budget=Math.max(1,bytes);}
+    private static long estimate(NativeSessionPage page){
+        long size=512L+2L*(page.title().length()+page.cwd().length());
+        for(UiBlock b:page.blocks()){
+            size+=256L;
+            if(b instanceof ToolGroupBlock g){
+                for(ToolEntry row:g.items())size+=256L+2L*(row.inputPreview().length()+row.outputPreview().length()+row.summary().length());
+            }else if(b instanceof MsgFooterBlock f)size+=2L*f.copyText().length();
+            else if(b instanceof CodeBlock c)size+=2L*c.code().length()+64L*c.tokens().size();
+            else if(b instanceof ParagraphBlock p)size+=2L*p.text().length()+64L*p.spans().size();
+            else size+=2L*b.fallbackPlainText().length();
+        }
+        for(ToolResultPatch r:page.toolResults().values())size+=128L+2L*r.text().length();
+        return size;
     }
-
-    public SessionPageCache(int maxEntries) {
-        this.maxEntries = Math.max(1, maxEntries);
-        this.map = new LinkedHashMap<>(this.maxEntries, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, NativeSessionPage> eldest) {
-                return size() > SessionPageCache.this.maxEntries;
-            }
-        };
+    public synchronized NativeSessionPage get(String id){Entry row=map.get(id);return row==null?null:row.page();}
+    public synchronized void put(String id,NativeSessionPage page){
+        if(id==null||id.isEmpty()||page==null)return;
+        invalidate(id);long bytes=estimate(page);if(bytes>budget)return;
+        map.put(id,new Entry(page,bytes));used+=bytes;
+        while(map.size()>limit||used>budget)invalidate(map.keySet().iterator().next());
     }
-
-    public synchronized NativeSessionPage get(String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) return null;
-        return map.get(sessionId);
-    }
-
-    public synchronized void put(String sessionId, NativeSessionPage page) {
-        if (sessionId == null || sessionId.isEmpty() || page == null) return;
-        map.put(sessionId, page);
-    }
-
-    public synchronized void invalidate(String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) return;
-        map.remove(sessionId);
-    }
-
-    public synchronized void clear() {
-        map.clear();
-    }
-
-    public synchronized int size() {
-        return map.size();
-    }
+    public synchronized void invalidate(String id){Entry old=map.remove(id);if(old!=null)used-=old.bytes();}
+    public synchronized void clear(){map.clear();used=0;}
+    public synchronized int size(){return map.size();}
 }

@@ -17,18 +17,18 @@ function isStdioPipeGone(e) {
   return false;
 }
 
-export function installCrashGuard() {
+export function installCrashGuard(stop=()=>process.exit(0)) {
   for (const s of [process.stdout, process.stderr]) {
-    s?.on?.("error", (e) => { if (e && PIPE_GONE.has(e.code)) process.exit(0); });
+    s?.on?.("error", (e) => { if (e && PIPE_GONE.has(e.code)) stop(); });
   }
   process.on("uncaughtException", (e) => {
-    if (isStdioPipeGone(e)) process.exit(0);
+    if (isStdioPipeGone(e)) { stop();return; }
     const now = Date.now();
     hits = hits.filter((t) => now - t < WINDOW); hits.push(now);
-    try { log(`⚠️ 未捕获的异常（已接住，网关继续运行）: ${(e && e.stack) || e}`); } catch {}
-    if (hits.length > BURST) { try { log("⚠️ 一分钟内接住的异常太多，退出等 App 重新拉起"); } catch {} process.exit(1); }
+    try { log(`⚠️ 未捕获的异常（已接住，网关继续运行）`); } catch {}
+    if (hits.length > BURST) { try { log("⚠️ 一分钟内接住的异常太多，网关已停止"); } catch {} stop(); }
   });
-  process.on("unhandledRejection", (e) => log(`未处理的 Promise 拒绝: ${(e && e.stack) || e}`));
+  process.on("unhandledRejection", (e) => log(`未处理的异步操作失败`));
 }
 
 /** 包一层：回调 / 定时器里抛的异常只记日志，不往外冒（label 写进日志，好查是谁） */

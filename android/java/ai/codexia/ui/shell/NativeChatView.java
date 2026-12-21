@@ -201,6 +201,19 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
         wallpaperView.setPlaybackAllowed(hostActive && !overlayCovered);
         bgmController.setOverlayCovered(covered);
     }
+    private boolean presentationPaused;
+    void pausePresentation(boolean paused){
+        if(destroyed||presentationPaused==paused)return;
+        presentationPaused=paused;
+        ChatState latest=controller.store().getState();
+        layoutHelper.pausePresentation(paused);adapter.pausePresentation(paused,latest);
+        if(!paused)renderChrome(latest);
+    }
+    void trimMemory(int level){
+        if(destroyed)return;
+        controller.trimPageCache();imageLoader.trim(level);
+        if(level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)recyclerView.getRecycledViewPool().clear();
+    }
     void setHostActive(boolean active) {
         hostActive = active;
         wallpaperView.setPlaybackAllowed(hostActive && !overlayCovered);
@@ -380,7 +393,7 @@ public final class NativeChatView extends FrameLayout implements BlockHostCallba
     private void onClearSelectionClicked() { layoutHelper.onClearSelectionClicked(); }
     boolean hasActiveSelection() { return layoutHelper.hasActiveSelection(); }
     private void renderChrome(ChatState s) {
-        if (destroyed) return;
+        if (destroyed||presentationPaused) return;
         layoutHelper.renderChrome(s);
         bgmController.onChatState(s);
         if (s != null) NativeDetailDialogs.updateOpenQuotaPopover(theme, s.contextUsage(), quotaBrief());

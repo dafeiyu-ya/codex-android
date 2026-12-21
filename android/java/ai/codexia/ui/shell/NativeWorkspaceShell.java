@@ -286,14 +286,19 @@ public final class NativeWorkspaceShell extends FrameLayout {
 
     public void onHostStop() {
         hostResumed = false;
-        if (!destroyed) { syncToolHostActive(); surfaces.notifyStop(); }
+        if (!destroyed) {
+            controller.onHostStop();chatView.pausePresentation(true);chatView.controller().onHostStop();
+            composerView.hostVisible(false);syncToolHostActive();surfaces.notifyStop();
+        }
     }
     public boolean hasDirtyViewer(){return tools.hasDirtyViewer();}
     public void refreshDocuments(){files.reloadTreeAfterSave();}
     public void onHostResume() {
-        hostResumed = true;
+        if(destroyed)return;
+        hostResumed = true;composerView.hostVisible(true);
         onHostConfigChanged();
         controller.onHostResume();
+        chatView.pausePresentation(false);
         surfaces.notifyResume();
         syncToolHostActive();
         uiSync.refreshAll();
@@ -316,7 +321,11 @@ public final class NativeWorkspaceShell extends FrameLayout {
 
     public void onSaveInstanceState(Bundle out) { surfaces.onSaveInstanceState(out); }
     public void onRestoreInstanceState(Bundle in) { surfaces.onRestoreInstanceState(in); }
-    public void onTrimMemory(int level) { if (!destroyed) surfaces.onTrimMemory(level); }
+    public void onTrimMemory(int level) {
+        if(destroyed)return;
+        surfaces.onTrimMemory(level);
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)chatView.trimMemory(level);
+    }
     public void showWhatsNew(String rawJson, Runnable onShown) { NativeWhatsNewDialog.show(act, theme, rawJson, null, null, onShown); }
     public boolean onActivityResult(int req, int res, Intent data) {
         return surfaces.onActivityResult(req, res, data) || tools.onActivityResult(req, res, data) || controller.onActivityResult(req, res, data);

@@ -114,7 +114,8 @@ public class MainActivity extends Activity {
     }
     void gatewayLost() {
         if(p0Shell==null)return;
-        teardownNativeShell();buildSetupUi(false);say("✗ 网关连接断开，请重新启动");retry.setVisibility(View.VISIBLE);
+        savedShellState=new Bundle();p0Shell.onSaveInstanceState(savedShellState);
+        teardownNativeShell();buildSetupUi(false);say(Tr.t("✗ 本地网关已停止，点按重试。未自动重发任务。"));retry.setVisibility(View.VISIBLE);
     }
     void showCodex() { if(p0Shell!=null)p0Shell.showAccountPage(); }
     void chooseProvider(String id){if(p0Shell!=null)p0Shell.showProviderPage(id);}
@@ -372,9 +373,8 @@ public class MainActivity extends Activity {
     private static String mb(long b) { return String.format(java.util.Locale.ROOT, b >= 100 << 20 ? "%.0f MB" : "%.1f MB", b / 1048576.0); }
     private boolean installService;
     private void keepInstallAlive(){
-        if(GatewayService.active||installService)return;
-        try { startForegroundService(new Intent(this,GatewayService.class));installService=true; }
-        catch(RuntimeException denied){say("系统未允许后台安装，请保持应用在前台");}
+        if(installService)return;
+        installService=true;GatewayService.installing(this,true);
     }
     private boolean installLocal(Installer ins, Uri uri, boolean replacing) throws Exception {
         if(!"content".equals(uri.getScheme())||getPackageName().concat(".share").equals(uri.getAuthority()))
@@ -433,7 +433,7 @@ public class MainActivity extends Activity {
             say(Tr.t("✓ 开发工具包就绪"));
             if(isDestroyed())throw new InterruptedException("界面已关闭");
         }finally {
-            if(installService){stopService(new Intent(this,GatewayService.class));installService=false;}
+            if(installService){GatewayService.installing(this,false);installService=false;}
         }
     }
     void requestPickDevkitFromUi(){
@@ -736,7 +736,7 @@ public class MainActivity extends Activity {
         root = null; splash = null; splashMark = null; splashStat = null;
         bridgeShare=new MainBridgeShareHelper(this,ui,i->false,this::guardShare);
         NativeHostBridge.notifyGatewayReady();
-        p0Shell.onHostResume();
+        if(resumed)p0Shell.onHostResume();else p0Shell.onHostStop();
         WorkspaceGateway.foreground(this,resumed);
         WorkspaceGateway.onShown(this);
         Intent share=incoming;incoming=null;

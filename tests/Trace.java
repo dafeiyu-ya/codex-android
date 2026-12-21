@@ -127,7 +127,13 @@ public final class Trace {
             s.workspaceStop("task-A");ready();
             if(!take(wire,"end","task-A").getBoolean("aborted")||!take(wire,"delta","task-B").getString("text").equals("B only")||wire.toString().contains("wrong lane"))throw new AssertionError("cross-run");
             System.out.println("PASS concurrent App Server routing, scoped answers, turn/steer and isolated stop");
-            s.logout();ready();
+            // An EOF after acknowledgement is not authorization to replay a turn.
+            s.workspaceTurn(Wire.obj("scope",scope,"id","lost","sid","lost","mode","plan","cwd",dir.getPath(),"message","transport-loss"),dir);
+            take(wire,"accepted","lost");
+            if(!take(wire,"end","lost").optBoolean("disconnected"))throw new AssertionError("missing transport loss");
+            until(v->v.phase==Session.Phase.STARTING);if(ready().loggedIn)throw new AssertionError("silent login");
+            if(wire.stream().filter(e->e.optString("id").equals("lost")&&e.optString("op").equals("accepted")).count()!=1)throw new AssertionError("duplicate start");
+            System.out.println("PASS local process EOF, one acknowledged start, interrupted result and reconnect with no implicit login or turn");
         }
     }
 }

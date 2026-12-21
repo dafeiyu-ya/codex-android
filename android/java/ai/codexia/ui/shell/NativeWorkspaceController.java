@@ -155,7 +155,9 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
 
     void onLoggedOutFromMenu() { if (!destroyed) { refreshAccountProviders(); metaSync.refreshSessionModel(true); metaSync.refreshQuota(true); } }
     void boot() { drawerCtrl.onRefreshSessions(); metaSync.refreshPermModeAndQuota(); metaSync.refreshSessionModel(); metaSync.refreshProjectsAsync(); refreshAccountProviders(); }
-    void onHostResume() { if (!destroyed) { drawerCtrl.onRefreshSessions(); chatView.controller().onHostResume(); metaSync.refreshQuotaOnResume(); metaSync.refreshProjectsAsync(); refreshAccountProviders(); } }
+    private boolean hostVisible=true;
+    void onHostStop(){hostVisible=false;metaSync.hostVisible(false);}
+    void onHostResume() { if (!destroyed) { hostVisible=true;metaSync.hostVisible(true);drawerCtrl.onRefreshSessions(); chatView.controller().onHostResume(); metaSync.refreshQuotaOnResume(); metaSync.refreshProjectsAsync(); refreshAccountProviders(); } }
     boolean onActivityResult(int req, int res, Intent data) { return actions.onActivityResult(req, res, data); }
 
     void onBlockActionFromShell(String action, String blockId, String payload) {
@@ -263,8 +265,8 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
         if (destroyed || ev == null) return;
         if (streamEventSink != null) streamEventSink.accept(ev);
         var refreshAction = drawerRefreshTracker.onEvent(ev);
-        if (refreshAction == ai.codexia.ui.model.DrawerRefreshTracker.Action.IMMEDIATE) drawerCtrl.onRefreshSessions();
-        else if (refreshAction == ai.codexia.ui.model.DrawerRefreshTracker.Action.DELAYED) drawerCtrl.scheduleRefreshSessions(500L);
+        if (hostVisible && refreshAction == ai.codexia.ui.model.DrawerRefreshTracker.Action.IMMEDIATE) drawerCtrl.onRefreshSessions();
+        else if (hostVisible && refreshAction == ai.codexia.ui.model.DrawerRefreshTracker.Action.DELAYED) drawerCtrl.scheduleRefreshSessions(500L);
         if (ev instanceof NativeStreamEvent.Hello h) {
             snapshot = h.snapshot(); permModeTracker.onSnapshotHello(!h.resume(), snapshot.permMode()); permModeTracker.syncFromRuns(snapshot.runs());
             metaSync.setServerModel(snapshot.model(), snapshot.provider());
@@ -355,9 +357,23 @@ public final class NativeWorkspaceController implements ComposerCallbacks, Nativ
     @Override public void onQueuePromote(String queueId) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queuePromote(act, queueId); if (!r.ok()) ui.post(() -> toast("立即发送失败：" + r.message())); }); }
     @Override public void onQueueRemove(String queueId) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queueRemove(act, queueId); if (!r.ok()) ui.post(() -> toast("撤销失败：" + r.message())); }); }
     @Override public void onQueueClear(List<String> queueIds) { io.execute(() -> { NativeActionClient.SimpleResult r = NativeActionClient.queueClear(act, queueIds); if (!r.ok()) ui.post(() -> toast("清空队列失败：" + r.message())); }); }
-    @Override public void onInterruptedContinue(LiveStatusModels.InterruptedRun run) { if (run != null) composerRouter.onSendMessage(ai.codexia.Prompts.conversationContinueInterrupted(), List.of(), InterruptedResendHelper.continueIdem(run.id()), "auto", () -> onInterruptedDismiss(run.id()), () -> composer.releaseInterruptedClick(run.id())); }
+    private boolean stillInterrupted(LiveStatusModels.InterruptedRun run){
+        if(destroyed||run==null)return false;
+        if(!run.equals(snapshot.interruptedForSession(currentSessionId()))){composer.releaseInterruptedClick(run.id());return false;}
+        return true;
+    }
+    @Override public void onInterruptedContinue(LiveStatusModels.InterruptedRun run) {
+        if(!stillInterrupted(run)||!run.canContinue())return;
+        composerRouter.onSendMessage(ai.codexia.Prompts.conversationContinueInterrupted(), List.of(), InterruptedResendHelper.continueIdem(run.id()), "auto", () -> onInterruptedDismiss(run.id()), () -> composer.releaseInterruptedClick(run.id()));
+    }
     @Override public void onInterruptedResend(LiveStatusModels.InterruptedRun run) {
-        if (run == null) return;
+        if(!stillInterrupted(run))return;
+        if(composer.hasDraft()){
+            toast(NativeTheme.t("输入框有草稿，请先处理"));composer.releaseInterruptedClick(run.id());return;
+        }
+        if(run.attached()&&run.text().isEmpty()){
+            actions.pickFiles(currentSessionId());composer.releaseInterruptedClick(run.id());return;
+        }
         if (!run.text().isEmpty()) composer.setInputText(run.text(), true);
         metaSync.applyInterruptedResend(run, dir -> { if (workingDirHandler != null) workingDirHandler.accept(dir); }); onInterruptedDismiss(run.id());
     }

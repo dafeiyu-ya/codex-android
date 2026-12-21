@@ -6,8 +6,8 @@ import {CFG, PREFIX, log, reqLang} from './gw/config.mjs';
 import {COOKIE,SESSION,UI_HOST,cookieHostOk,denyLog,denyReason,localAddr,proofFor,tokenOk} from './gw/access.mjs';
 import {NEXT,sendJson,serveStatic} from './gw/http.mjs';
 import {routeNative} from './gw/native.mjs';
-import {routeBus} from './gw/bus.mjs';
-import {routeQueue,onHost} from './gw/queue.mjs';
+import {routeBus,onPublish} from './gw/bus.mjs';
+import {routeQueue,onHost,QUEUE,flushRecovery} from './gw/queue.mjs';
 import {routeProjects,PROJECTS} from './gw/projects.mjs';
 import {syncGitProjects} from './gw/git-projects.mjs';
 import {routeSessionApi} from './gw/session-api.mjs';
@@ -16,7 +16,7 @@ import {routeFonts} from './gw/fonts.mjs';
 import {routeWallpapers} from './gw/wallpapers.mjs';
 import {routeBgm} from './gw/bgm.mjs';
 import {routeFiles,UPLOAD_DIR} from './gw/files.mjs';
-import {routeTerminal,stopTerms} from './gw/terminal.mjs';
+import {routeTerminal,stopTerms,activeTerminals,watchTerminals} from './gw/terminal.mjs';
 import {routeGit} from './gw/git.mjs';
 import {routeArc} from './gw/archiver.mjs';
 import {installCrashGuard,runShutdown} from './gw/crashguard.mjs';
@@ -29,10 +29,11 @@ import {routePreview} from './gw/preview.mjs';
 import {routeOffice} from './gw/office.mjs';
 import {routeStorage,startAutoClean} from './gw/storage.mjs';
 import {queueBusy} from './gw/queue.mjs';
+import {RUNS} from './gw/runs.mjs';
 import {routeReconcile} from './gw/reconcile.mjs';
 import {routeWorkIsland,startWorkIsland,stopWorkIslandSync} from './gw/work-island.mjs';
 import {routeWorkbench,hostReply,checking} from './gw/operations.mjs';
-let maintenance=false;
+let maintenance=false,stopping=false,writes=0;
 import {routeLibrary} from './gw/session-library.mjs';
 import {routePdfTools} from './gw/pdf-tools.mjs';
 import {routeToolInventory} from './gw/tool-inventory.mjs';
@@ -50,7 +51,7 @@ const server = http.createServer(async (req, res) => {
   }
   const p = u.pathname;
 
-  if(maintenance)return sendJson(res,503,{error:"正在更换工具包"});
+  if(maintenance||stopping)return sendJson(res,503,{error:"正在更换工具包"});
   const deny = denyReason(req, u) || (p.startsWith("/api/") && !req.ccBodySha ? 403 : 0);
   if (deny) {
     // 限流：别的应用能连上来狂刷，别让它把 gateway.log 撑爆
@@ -86,6 +87,8 @@ const server = http.createServer(async (req, res) => {
   // 防止未鉴权的本机请求借非 /api/ 路径篡改网关语言（Lean Access-CE3）。
   if (req.ccAuthed) reqLang(req);
 
+  const writing=!['GET','HEAD'].includes(req.method);
+  if(writing)writes++;
   try {
     for (const r of ROUTES) if ((await r(req, res, u, p)) !== NEXT) return;
 
@@ -98,11 +101,23 @@ const server = http.createServer(async (req, res) => {
     const status = Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
     if (!res.headersSent) sendJson(res, status, { error: String(e.message || e) });
     else res.end();
-  }
+  }finally{if(writing)writes--;}
 });
 
 
-installCrashGuard();
+// Aggregate signals only: no commands, paths, prompts or account data in service notifications.
+let lastStatus='';
+function reportWork(probe=0){
+  if(stopping||(!process.env.POCKET_NATIVE&&!probe))return;
+  const event={op:'workStatus',running:RUNS.size,queued:QUEUE.filter(q=>!q.held).length,terminals:activeTerminals(),
+    waiting:[...RUNS.values()].some(r=>r.perms?.length),installing:!!(moduleBusy()||componentBusy()||checking()),
+    writing:!!probe&&writes>0};
+  const key=JSON.stringify(event);
+  if(!probe&&key===lastStatus)return;
+  lastStatus=key;process.stdout.write('@pocket '+JSON.stringify({...event,probe})+'\n');
+}
+onPublish(e=>{if(e.type==='state')reportWork();});watchTerminals(()=>reportWork());
+installCrashGuard(stop);
 fs.mkdirSync(UPLOAD_DIR,{recursive:true,mode:0o700});
 syncGitProjects(PROJECTS);
 server.maxConnections=80;
@@ -127,19 +142,21 @@ function guardSlots(sock){
 server.on('connection',guardSlots);
 server.on('error',err=>{process.stderr.write('Gateway startup: '+err.code+'\n');process.exit(1);});
 const owner=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
-owner.on('line',line=>{try {const msg=JSON.parse(line);
+owner.on('line',line=>{if(stopping)return;try {const msg=JSON.parse(line);
+  if(msg.op==='workStatus'&&Number.isSafeInteger(msg.probe)&&msg.probe>0){reportWork(msg.probe);return;}
   if(msg.op==='nativeReply'){hostReply(msg);return;}
   if(msg.op==='maintenance'){
-    maintenance=!checking()&&!moduleBusy()&&!componentBusy()&&!queueBusy();
-    process.stdout.write('@pocket '+JSON.stringify({op:'maintenance',ok:maintenance})+'\n');
-  }else onHost(msg);}catch {process.exit(2);}});
-let stopping=false;
+    maintenance=!writes&&!activeTerminals()&&!checking()&&!moduleBusy()&&!componentBusy()&&!queueBusy();
+    process.stdout.write('@pocket '+JSON.stringify({op:'maintenance',ok:maintenance,terminals:activeTerminals()})+'\n');
+  }else onHost(msg);}catch {stop();}});
 function stop(){
   if(stopping)return;stopping=true;
-  stopWorkIslandSync();const closing=stopTerms();runShutdown();server.close();
+  try{flushRecovery();}catch{}
+  try{stopWorkIslandSync();}catch{}
+  const closing=stopTerms();runShutdown();server.close();
   // Keep the event loop alive long enough for the 1.6s terminal descendant cleanup.
   setTimeout(()=>process.exit(0),closing?2000:250);
 }
-owner.on('close',stop);process.once('SIGTERM',stop);
+owner.on('close',stop);process.once('SIGTERM',stop);process.once('SIGINT',stop);
 if(PREFIX){startWorkIsland();startAutoClean();compRecover().catch(e=>log('组件恢复失败：'+e.message));}
 server.listen(CFG.port,UI_HOST,()=>process.stdout.write('@pocket {"op":"ready"}\n'));

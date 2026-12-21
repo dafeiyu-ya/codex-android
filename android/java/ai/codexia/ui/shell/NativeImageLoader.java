@@ -56,7 +56,7 @@ public final class NativeImageLoader implements ImageFetcher {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = new ThreadPoolExecutor(
         2, 2, 0L, TimeUnit.MILLISECONDS,
-        new LinkedBlockingDeque<Runnable>() {
+        new LinkedBlockingDeque<Runnable>(96) {
             @Override public boolean offer(Runnable r) { return offerFirst(r); }
         },
         r -> {
@@ -304,6 +304,10 @@ public final class NativeImageLoader implements ImageFetcher {
         });
     }
 
+    void trim(int level){
+        if(level==android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)cache.trimToSize(cache.maxSize()/4);
+        else cache.evictAll(); // Never recycle a bitmap still held by a visible view.
+    }
     public void destroy() {
         closed = true;
         synchronized (inFlightLock) { inFlight.clear(); }

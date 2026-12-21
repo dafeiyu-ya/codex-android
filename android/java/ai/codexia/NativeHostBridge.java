@@ -202,8 +202,11 @@ public final class NativeHostBridge {
             c=w.getBaseContext();
         }
     }
-    public static boolean backgroundActive(){return GatewayService.active;}
-    public static void toggleBackground(Context c){GatewayService.toggle(c);}
+    public static boolean backgroundActive(){return GatewayService.active();}
+    public static boolean backgroundStarting(){return GatewayService.pending();}
+    public static boolean backgroundDenied(){return GatewayService.denied();}
+    public static void setBackground(Context c,boolean on){GatewayService.manual(c,on);}
+    public static void observeBackground(Runnable listener,boolean on){GatewayService.observe(listener,on);}
     public static void requestPickDevkit(Activity act) {
         if (act instanceof MainActivity ma) ma.requestPickDevkitFromUi();
     }

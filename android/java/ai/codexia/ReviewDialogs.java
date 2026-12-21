@@ -141,9 +141,10 @@ final class ReviewDialogs {
         }
     }
     boolean saving(){return busy;}
+    boolean waiting(){return !pending.isEmpty();}
     void detach(){dismiss();}
     private void removeExpiry(Request r){if(r.expire!=null){main.removeCallbacks(r.expire);r.expire=null;}}
-    void clear(){account="";epoch++;dismiss();for(Request r:pending)removeExpiry(r);pending.clear();undo.clear();}
+    void clear(){account="";epoch++;dismiss();for(Request r:pending)removeExpiry(r);pending.clear();undo.clear();WorkspaceGateway.reviewCleared(this);}
     void shutdown(){clear();disk.shutdown();}
     private void dismiss(){if(active!=null){active.dismiss();active=null;}}
     private void resolve(Request r,String status){
@@ -153,6 +154,7 @@ final class ReviewDialogs {
         show();
     }
     void show(){
+        if(pending.isEmpty())WorkspaceGateway.reviewCleared(this);
         MainActivity a=WorkspaceGateway.visibleActivity();Request r=pending.peek();
         if(a==null||busy||active!=null||r==null||r.owner.cancelled)return;
         if(r.recovery!=null&&r.batch==null){recoveryDialog(a,r);return;}

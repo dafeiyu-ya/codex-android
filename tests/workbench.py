@@ -105,6 +105,11 @@ with tempfile.TemporaryDirectory() as folder:
         assert api('/api/term/'+term+'/in',b'echo WORKBENCH_PTY_TEST\n')['ok']
         time.sleep(.6)
         assert api('/api/term/list')['terms'][0]['alive']
+        write(dict(op='workStatus',probe=8));status=recv()
+        assert status['op']=='workStatus' and status['terminals']==1 and status['probe']==8
+        assert not set(status).difference({'op','running','queued','terminals','waiting','installing','writing','probe'})
+        write(dict(op='maintenance'));status=recv();assert not status['ok'] and status['terminals']==1
+        print('PASS live PTY blocks maintenance and service snapshot contains only counts and status')
         tc,stream=api('/api/term/'+term+'/stream');content=frame()['data']
         while 'WORKBENCH_PTY_TEST' not in content:content+=str(frame())
         stream.close();tc.close()
@@ -270,9 +275,14 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='end',id=resumed['id']))
         print('PASS signed ZIP, interjection history, removal, restore, purge, session move and same-thread dispatch')
         interrupted=api('/api/chat',dict(message='lost-request',sessionId=sid))['id'];assert recv()['id']==interrupted
+        write(dict(op='thread',id=interrupted,thread='t'*32,model='other'))
+        write(dict(op='accepted',id=interrupted,thread='t'*32))
         write(dict(op='delta',id=interrupted,text='partial text'))
         queued=api('/api/chat',dict(message='not-started',sessionId=sid))['id']
-        time.sleep(.1);p.kill();p.wait();p.stdin.close()
+        write(dict(op='delta',id=interrupted,text=' on background'))
+        write(dict(op='background'));write(dict(op='workStatus',probe=9));status=recv()
+        assert status['probe']==9 and status['running']==status['queued']==1 and status['terminals']==0
+        p.kill();p.wait();p.stdin.close()
         p=subprocess.Popen(['node','--input-type=module','-e',(app/'boot.mjs').read_text(),str(app),str(port)],cwd=app,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         key=secrets.token_hex(32);write(key);assert recv()['op']=='ready'
         token=(home/'.gateway-token').read_text().strip();n=secrets.token_hex(16)
@@ -280,11 +290,21 @@ with tempfile.TemporaryDirectory() as folder:
         write(dict(op='identity',scope='a'*64,ready=True,loggedIn=True,model='test'));time.sleep(.1)
         c,stream=api('/api/native/events');hello=frame();stream.close();c.close()
         assert interrupted in str(hello) and queued in str(hello),str(hello)[:240]
-        assert 'partial text' in str(api('/api/native/session/'+sid)['blocks'])
+        assert 'partial text on background' in str(api('/api/native/session/'+sid)['blocks'])
+        restored={x['id']:x for x in hello['interrupted']}
+        assert restored[interrupted]['canContinue'] and not restored[queued]['canContinue']
+        assert api('/api/chat',body)['duplicate'] and not hello.get('runs') and not hello.get('queue')
+        print('PASS background checkpoint survives abrupt process death; no duplicate run, only accepted turn can continue')
         assert api('/api/interrupted/dismiss',dict(id=interrupted))['ok']
         assert api('/api/interrupted/dismiss',dict(id=queued))['ok']
         step=api('/api/chat',dict(message='new user action',sessionId=sid))['id'];assert recv()['id']==step
-        write(dict(op='end',id=step));print('PASS gateway kill + restart: interrupted and unsent markers, explicit dismiss, no auto-replay')
+        write(dict(op='delta',id=step,text='before termination'))
+        write(dict(op='delta',id=step,text=' final tail'))
+        write(dict(op='workStatus',probe=10));assert recv()['probe']==10
+        p.terminate();p.wait(timeout=6)
+        saved=json.loads((home/'sessions'/('a'*64)/'recovery.json').read_text())
+        assert saved['current'][0]['partial']=='before termination final tail'
+        print('PASS gateway restart, explicit dismiss, no automatic replay and SIGTERM tail flush')
     finally:
         p.stdin.close()
         try:p.wait(timeout=5)

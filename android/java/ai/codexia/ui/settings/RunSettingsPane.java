@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 /** Only the actual Android service, queue limit and read-only runtime information are presented. */
 public final class RunSettingsPane extends FrameLayout implements SettingsCatPane {
     private static final Map<String, String> BG_GUIDE_KEYS = Map.of(
-        "nubia", "红魔 / 努比亚：应用信息 → 应用的电池用量 → 电池优化 → <b>后台运行：允许</b>（<b>自启动</b>也选允许，开机激活 Shizuku、更新后自动恢复都靠它）",
+        "nubia", "红魔 / 努比亚：应用信息 → 应用的电池用量 → 电池优化 → <b>后台运行：允许</b>",
         "zte", "中兴：应用信息 → 应用的电池用量 → 电池优化 → <b>后台运行：允许</b>，<b>自启动：允许</b>",
         "xiaomi", "小米 / 红米：应用信息 → <b>省电策略：无限制</b>，<b>自启动</b>打开（常见路径，可能因系统版本不同）",
         "oppo", "OPPO / 一加 / 真我：应用信息 → 耗电管理 → <b>允许后台行为</b>、<b>允许自启动</b>（常见路径）",
@@ -42,6 +42,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     private NativeTheme theme;
     private int visit,revision,confirmed=1;
     private boolean destroyed,visible;
+    private final Runnable serviceChanged=this::syncService;
     public RunSettingsPane(Context c,NativeTheme t,SettingsHost host){
         super(c);this.host=host;theme=t;app=c.getApplicationContext();
         scroll=new ScrollView(c);scroll.setOverScrollMode(OVER_SCROLL_NEVER);wrap=new PageShellKit.PageWrap(c,t);
@@ -49,9 +50,8 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         background=card();queue=card();runtime=card();
         toggle=new FormControlsKit.ToggleSwitch(c,t);
         toggle.setOnCheckedChange(on->{
-            try{if(on!=NativeHostBridge.backgroundActive())NativeHostBridge.toggleBackground(getContext());}
-            catch(RuntimeException ex){host.toast(NativeTheme.t("后台服务启动失败"));}
-            syncService();postDelayed(this::syncService,600);
+            if(!visible||destroyed)return;
+            NativeHostBridge.setBackground(getContext(),on);syncService();
         });
         service=row(background,toggle,true);
         system=button(this::openSystem);battery=row(background,system,true);
@@ -78,10 +78,17 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
         execution.setTitle(NativeTheme.t("执行方式"));execution.setDescription(NativeTheme.t("Codex 原生运行 · 开发工具使用加载器"));
         memory.setTitle(NativeTheme.t("系统内存"));read.setText(NativeTheme.t("查看"));
     }
-    private void syncService(){if(!destroyed)toggle.setChecked(NativeHostBridge.backgroundActive(),false);}
+    private void syncService(){
+        if(destroyed)return;
+        boolean starting=NativeHostBridge.backgroundStarting();
+        toggle.setChecked(starting||NativeHostBridge.backgroundActive(),false);toggle.setEnabled(!starting);
+        service.setDescription(NativeTheme.t(starting?"正在启动…":NativeHostBridge.backgroundDenied()?"后台服务启动失败":
+            "保留工作台和终端，系统休眠仍可能暂停任务。"));
+    }
+    private void stopObserving(){visible=false;NativeHostBridge.observeBackground(serviceChanged,false);}
     private boolean current(int token){return !destroyed&&visible&&token==visit&&host.isCatVisible("run",token);}
     private void refresh(int token){
-        if(destroyed)return;visible=true;visit=token;syncService();int rev=revision;
+        if(destroyed)return;visible=true;visit=token;NativeHostBridge.observeBackground(serviceChanged,true);syncService();int rev=revision;
         read.setEnabled(true);system.setEnabled(true);ack.setEnabled(true);
         io.execute(()->{
             var bundle=SettingsCoreClient.fetchRunPaneBundle(app);
@@ -96,7 +103,7 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
                 if(pr.ok()&&pr.status()!=null){
                     var f=pr.status().frozen();boolean show=f!=null&&f.isFrozen();
                     guide.setVisibility(show?VISIBLE:GONE);ack.setVisibility(show?VISIBLE:GONE);
-                    if(show)guide.setText(FormControlsKit.RichInlineText.parse(theme,NativeTheme.f("最近一次后台冻结约 {0} 秒。",f.durationSec())+vendorGuideMarkup(resolveVendorKey(f))));
+                    if(show)guide.setText(FormControlsKit.RichInlineText.parse(theme,NativeTheme.f("上次后台调度延迟约 {0} 秒。",f.durationSec())+vendorGuideMarkup(resolveVendorKey(f))));
                 }
             });
         });
@@ -139,12 +146,12 @@ public final class RunSettingsPane extends FrameLayout implements SettingsCatPan
     public String catId(){return "run";}
     public View asView(){return this;}
     public void onEnter(int v,boolean trigger,boolean focus){scroll.scrollTo(0,0);refresh(v);}
-    public void onPause(){visible=false;}
-    public void onLeave(){visible=false;}
+    public void onPause(){stopObserving();}
+    public void onLeave(){stopObserving();}
     public void onResume(int token){refresh(token);}
-    public void onLanguageChanged(){syncText();}
+    public void onLanguageChanged(){syncText();syncService();}
     public boolean onBackPressed(){return false;}
-    public void destroy(){destroyed=true;io.shutdownNow();}
+    public void destroy(){stopObserving();destroyed=true;io.shutdownNow();}
     public void applyTheme(NativeTheme t){
         theme=t;wrap.applyTheme(t);toggle.applyTheme(t);limit.applyTheme(t);guide.setTextColor(t.warnColor);
         for(var c:new PageShellKit.CardList[]{background,queue,runtime})c.applyTheme(t);

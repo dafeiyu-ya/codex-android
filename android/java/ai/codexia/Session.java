@@ -50,6 +50,8 @@ final class Session implements Closeable {
     private ScheduledFuture<?> authTimer;
     private boolean loggedIn,hostReady;
     private int nextId, generation;
+    private long lastEngineRetry;
+    private String retryProvider,retryScope;
     interface ReviewFactory { ProjectReview.Ui create(String sid,String id,String cwd); }
     private ReviewFactory reviewFactory;
     void reviewWith(ProjectReview.Ui ui){reviewFactory=ui::scope;}
@@ -137,6 +139,11 @@ final class Session implements Closeable {
             if(android)files.androidRoots();
             ProcessBuilder pb = files.command("app-server", "--stdio");
             try{configure(pb);}catch(Exception unavailable){fail("提供商配置或密钥不可用，未自动切换。请检查接口设置");return;}
+            if(retryProvider!=null){
+                boolean same=retryProvider.equals(provider)&&(!api()||apiScope.equals(retryScope));
+                retryProvider=retryScope=null;
+                if(!same){fail("提供商配置已变化，请手动重新连接");return;}
+            }
             engineHome=new java.io.File(pb.environment().get("CODEX_HOME"));rootsActive=catalogWriting=false;
             Process p = pb.start(); proc = p;
             int current = ++generation;
@@ -184,10 +191,32 @@ final class Session implements Closeable {
                 }
             }
             String exit = p.waitFor(800, TimeUnit.MILLISECONDS) ? " · rc=" + p.exitValue() : "";
-            action(() -> { if (gen == generation) fail("CLI 已断开" + exit); });
+            action(() -> { if (gen == generation) lostTransport("CLI 已断开" + exit); });
         } catch (Exception bad) {
-            action(() -> { if (gen == generation) fail("协议中断 · " + bad.getClass().getSimpleName()); });
+            action(() -> {
+                if(gen!=generation)return;
+                if(bad instanceof IOException&&!p.isAlive())lostTransport("CLI 已断开");
+                else fail("协议中断 · " + bad.getClass().getSimpleName());
+            });
         }
+    }
+    // Only an unexpected exit of an authenticated local process can schedule a
+    // single reconnect. No task is replayed, and protocol or policy failures stay failed.
+    private void lostTransport(String reason){
+        long now=System.nanoTime();
+        if(closed||!loggedIn||accountScope.isEmpty()||catalogWriting||phase==Phase.AUTH||phase==Phase.STARTING
+                ||lastEngineRetry!=0&&now-lastEngineRetry<TimeUnit.MINUTES.toNanos(1)){
+            fail(reason);return;
+        }
+        lastEngineRetry=now;
+        String selected=provider,scope=accountScope;
+        shutdown();loggedIn=false;
+        int ticket=generation;
+        step(Phase.STARTING,"Codex 已断开，正在恢复本地连接…");
+        loop.schedule(()->{
+            if(closed||generation!=ticket||proc!=null||phase!=Phase.STARTING)return;
+            retryProvider=selected;retryScope=scope;start();
+        },1200,TimeUnit.MILLISECONDS);
     }
     private void send(JSONObject frame) throws IOException {
         input.write(frame.toString()); input.write('\n'); input.flush();
@@ -844,6 +873,7 @@ final class Session implements Closeable {
         void adoptTurn(String id)throws Exception{
             if(!live()||!turnId.isEmpty()||id.isEmpty()||finished.contains(tid+":"+id))return;
             turnId=id;
+            if(relay!=null)relay.accept(obj("op","accepted","id",run.id,"thread",tid));
             if(run.cancelled)interruptTurn();else step(Phase.RUNNING,"正在生成 · "+running.size()+" 个会话");
         }
         boolean accepts(JSONObject p){
@@ -1328,6 +1358,7 @@ final class Session implements Closeable {
         shutdown(); loggedIn = false; step(Phase.FAILED, reason);
     }
     private void shutdown() {
+        retryProvider=retryScope=null;
         memoryThreads.clear();if(memoryWriter!=null)finishMemory(false);
         for(Lane lane:running.values())lane.shutdownLane();
         running.clear();subscribed.clear();releaseUncertain.clear();projectGrants.clear();nativeGrants.clear();

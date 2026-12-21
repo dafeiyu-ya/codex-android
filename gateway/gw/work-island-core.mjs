@@ -500,6 +500,8 @@ export function createWorkIsland(opts = {}) {
         const stg = ev.activity || ev.stage || "";
         if (stg === "image" || stg === "imageRead") {
           update(L().tool(L().toolName("image_generation")), L().toolTitle("image_generation"), "working");
+        } else if (stg === "retrying") {
+          update(L().wait, L().titleRetry, "thinking");
         } else if (stg === "finishing") {
           update(L().resume, L().working, "working");
         }

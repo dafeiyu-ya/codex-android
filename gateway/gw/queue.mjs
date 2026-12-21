@@ -14,7 +14,7 @@ import { SETTINGS } from './settings-store.mjs';
 import { expandCustomCommand } from './commands.mjs';
 import { parseSkill,skillPlan,clearSkillDiscovery,noteSkillDiscovery } from './extensions.mjs';
 // The Java owner multiplexes workspace threads over one official stdio connection.
-import {checkpoint,restoreQueue,interrupted} from './checkpoint.mjs';
+import {checkpoint,restoreQueue,interrupted,markDisconnected,rememberReceipt,recoveryView} from './checkpoint.mjs';
 export const parallelLimit=()=>Number.isInteger(SETTINGS.maxParallel)?Math.max(1,Math.min(4,SETTINGS.maxParallel)):1;
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -41,7 +41,10 @@ function steer(r,text,key){
       clearTimeout(timer);
       if(accepted&&RUNS.get(r.id)===r){
         flushPend(r);timeline(r,{kind:'inject',key:ticket,text});emit(r,{type:'inject',text});
-        if(key)idem.set(key,{id:r.id,sessionId:r.sessionId,started:true,injected:true});
+        if(key){
+          idem.set(key,{id:r.id,sessionId:r.sessionId,started:true,injected:true});
+          rememberReceipt(key,r.id,r.sessionId);if(idem.size>400)idem.delete(idem.keys().next().value);
+        }
         checkpoint(pending);
       }
       resolve(accepted);
@@ -61,13 +64,17 @@ export const replayableRuns=()=>[...RUNS.values()];
 export function snapshot() {
   const runs=replayableRuns().map(({id,cid,sessionId,startedAt,cwd,text,perms,permMode,bgList})=>({id,cid,sessionId,startedAt,cwd,text,perms:perms||[],permMode,bgList:bgList||[]}));
   return {run:runs[0]||null,runs,maxParallel:parallelLimit(),queue:pending.map(({id,cid,sessionId,text,at,held})=>({id,cid,sessionId,text,at,held})),
-    interrupted:interrupted.filter(x=>!getSession(x.sessionId)?.deleted),provider:identity.provider||'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
+    interrupted:recoveryView(),provider:identity.provider||'codex',model:identity.model,permMode:currentMode(),lastSessionId:listSessions(1)[0]?.id||null};
 }
 function state(){publish({type:'state',...snapshot()});}
 function emit(r,event){
   const msg={runId:r.id,sessionId:r.sessionId,at:Date.now(),...event};
   if(['tool_use','note','inject','perm_request'].includes(msg.type))r.segmentAt=r.answer.length;
   rememberEvent(r,msg);publish(msg);
+}
+export function flushRecovery(){
+  if(RUNS.size||pending.length)return checkpoint(pending);
+  return true;
 }
 export function pump(){state();begin();}
 function usableDirectory(dir){
@@ -82,7 +89,7 @@ function begin(){
     const idx=pending.findIndex(q=>!q.held&&(!active.length||(!exclusive(queuedMode(q))))&&!active.some(r=>r.sessionId===q.sessionId));
     if(idx===-1)return;
     const [r]=pending.splice(idx,1),s=getSession(r.sessionId);
-    if(!s||s.deleted){state();continue;}
+    if(!s||s.deleted){checkpoint(pending);state();continue;}
     if(r.permissionKey!==permissionKey(s)||!usableDirectory(s.cwd)){
       r.held=true;pending.splice(idx,0,r);checkpoint(pending);state();continue;
     }
@@ -166,11 +173,18 @@ function end(r,m){
   emit(r,{type:'run_end',...(r.attachments?.length?{attachmentCid:r.cid,attachmentRejected:m.attachmentRejected===true}:{}),outputTokens:r.usage?.outputTokens,contextTokens:r.context,contextWindow:r.window,aborted:!!m.aborted,failed:!!m.error,durationMs});
   if(process.env.POCKET_NATIVE&&!m.aborted)command({op:'taskEnded'});
   if(m.aborted||m.error)for(const q of pending)if(q.sessionId===r.sessionId)q.held=true;
-  if(m.disconnected)interrupted.push({id:r.id,sessionId:r.sessionId,at:r.startedAt,text:r.text,cause:'Codex 已断开',unstarted:!s?.threadId});
+  rememberReceipt(r.idem,r.id,r.sessionId);
+  if(m.disconnected){
+    if(!m.cancelled)markDisconnected(r,s);
+    // No automatic restart of work queued against a dead engine, even when the
+    // same account reconnects before a sign-out event can reach the gateway.
+    for(const q of pending.splice(0)){rememberReceipt(q.idem,q.id,q.sessionId);markDisconnected(q,getSession(q.sessionId));}
+  }
   checkpoint(pending);
   state();publish({type:'sessions_changed',op:'update',ids:[r.sessionId]});begin();
 }
 export function onHost(m){
+  if(m.op==='background'){flushRecovery();return;}
   if(m.op==='providerLock'){
     const granted=!!m.ticket&&!providerLock&&!queueBusy();
     if(granted)providerLock=m.ticket;
@@ -198,6 +212,10 @@ export function onHost(m){
   if(m.op==='limits'&&identity.loggedIn){identity.limits=m.limits;publish({type:'quota'});return;}
   const r=RUNS.get(m.id);if(!r)return;
   const s=getSession(r.sessionId);
+  if(m.op==='accepted'){
+    if(!r.accepted&&s?.threadId&&s.threadId===m.thread){r.accepted=true;checkpoint(pending);}
+    return;
+  }
   if(m.op==='skillDiscovery'){noteSkillDiscovery(r.skillRoots,m.found);return;}
   if(m.op==='mcpStatus'){
     if(m.state&&noteMcp(r,{...m.state,name:m.name})){
@@ -227,7 +245,7 @@ export function onHost(m){
   if(m.op==='activity'){
     if(m.stage==='finishing'){
       if(!r.finishTimer)r.finishTimer=setTimeout(()=>{if(RUNS.get(r.id)===r)activity(r,'finishing');},250);
-    }else if(['image','imageRead',''].includes(m.stage))activity(r,m.stage);
+    }else if(['image','imageRead','retrying',''].includes(m.stage))activity(r,m.stage);
     return;
   }
   if(m.op==='generatedImage'){
@@ -239,7 +257,7 @@ export function onHost(m){
   }
   if(m.op==='delta'){
     const text=String(m.text||'');if(!text)return;
-    checkpoint(pending,true);r.answer+=text;textFlow.push(r,text);return;
+    const first=!r.answer;r.answer+=text;textFlow.push(r,text);checkpoint(pending,!first);return;
   }
   if(m.op==='correct') {
     flushPend(r);
@@ -248,7 +266,7 @@ export function onHost(m){
     const start=r.answer.length-length;
     if(start<(r.segmentAt||0)||r.timeline.some(t=>t.at>start))return; // never replace text across a closed tool segment
     r.answer=r.answer.slice(0,start)+part;
-    emit(r,{type:'assistant_text',text:part,replaceChars:length});return;
+    emit(r,{type:'assistant_text',text:part,replaceChars:length});checkpoint(pending,true);return;
   }
   if(m.op==='tokens'){
     accumulate(r,s,m);
@@ -347,8 +365,12 @@ export async function routeQueue(req,res,u,p){
   if(providerLock)return sendJson(res,409,{error:'正在切换模型提供商'});
   if(scope!==identity.scope)return sendJson(res,409,{error:'账号已变化'});
   if(p==='/api/interrupted/dismiss'){
-    const i=interrupted.findIndex(e=>e.id===b.id);if(i>=0)interrupted.splice(i,1);
-    checkpoint(pending);state();return sendJson(res,200,{ok:true});
+    const i=interrupted.findIndex(e=>e.id===b.id);
+    if(i>=0){
+      const [entry]=interrupted.splice(i,1);
+      if(!checkpoint(pending)){interrupted.splice(i,0,entry);return sendJson(res,507,{error:'中断记录未能保存'});}
+    }
+    state();return sendJson(res,200,{ok:true});
   }
   if(p==='/api/perm/answer'){
     const r=RUNS.get(b.runId),q=r?.perms.find(v=>v.id===b.id);
@@ -378,23 +400,34 @@ export async function routeQueue(req,res,u,p){
     command({op:'stop',id:r.id});state();return sendJson(res,200,{ok:true});
   }
   if(p.startsWith('/api/queue/')){
+    const before=pending.slice();
     const i=pending.findIndex(q=>q.id===b.id);
     if(p.endsWith('/clear')){for(let k=pending.length-1;k>=0;k--)if(Array.isArray(b.ids)&&b.ids.includes(pending[k].id))pending.splice(k,1);}
     else if(i>=0){
       if(p.endsWith('/promote')&&pending[i].permissionKey!==permissionKey(getSession(pending[i].sessionId)))return sendJson(res,409,{error:'权限已变更，请移除旧消息后重新发送'});
-      const [q]=pending.splice(i,1);if(p.endsWith('/promote')){q.held=false;pending.unshift(q);}}
-    checkpoint(pending);state();begin();return sendJson(res,200,{ok:true});
+      const [q]=pending.splice(i,1);if(p.endsWith('/promote'))pending.unshift({...q,held:false});}
+    if(!checkpoint(pending)){
+      pending.splice(0,pending.length,...before);
+      return sendJson(res,507,{error:'队列变更未能保存'});
+    }
+    state();begin();return sendJson(res,200,{ok:true});
   }
   let text=String(b.message||'').trim();
+  const originalText=text;
   if((!text&&!b.attachments?.length)||text.length>12000)return sendJson(res,400,{error:'消息不能为空，且不超过 12000 个字符'});
   if(!identity.loggedIn){command({op:'account'});return sendJson(res,409,{error:apiId(identity.provider)?'接口未就绪，请检查提供商配置':'请先登录 ChatGPT 或配置接口'});}
   if(!identity.ready && !RUNS.size)return sendJson(res,409,{error:'Codex 尚未就绪'});
+  if(b.idem!=null&&(typeof b.idem!=='string'||b.idem.length>200))return sendJson(res,400,{error:'消息标识无效'});
   if(b.idem && idem.has(b.idem))return sendJson(res,200,{...idem.get(b.idem),duplicate:true});
   if(pending.length>=30)return sendJson(res,429,{error:'队列已满'});
   let sid=b.sessionId || (b.follow && follows.get(b.follow));
   if(b.follow&&!sid)return sendJson(res,409,{error:'无法确认跟随会话，请重试'});
   let s=sid&&getSession(sid);
   if(sid&&(!s||s.deleted))return sendJson(res,404,{error:'会话不存在'});
+  if(b.idem?.startsWith('intr_cont_')){
+    const source=recoveryView().find(it=>it.id===b.idem.slice(10));
+    if(!source?.canContinue||source.sessionId!==sid||busy(sid))return sendJson(res,409,{error:'中断记录已变化，请刷新会话'});
+  }
   if(text==='/compact'&&(!s?.threadId||s.devThread||b.attachments?.length||b.mode==='inject'||b.mode==='interrupt'))return sendJson(res,409,{error:'请在已有会话中单独发送 /compact'});
   const planOnly=/^\/plan\s+\S/.test(text);
   const reviewOnly=/^\/review(?:\s|$)/.test(text);
@@ -443,7 +476,7 @@ export async function routeQueue(req,res,u,p){
     if(!persist(s))return sendJson(res,500,{error:'无法保存会话'});
   }
   const id=crypto.randomUUID();
-  pending.push({id,sessionId:sid,model,effort,skill,attachments,attachmentRecords:intake.records||[],planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
+  pending.push({id,sessionId:sid,originalText,model,effort,skill,attachments,attachmentRecords:intake.records||[],planOnly,reviewOnly,permissionKey:permissionKey(s),idem:typeof b.idem==='string'?b.idem.slice(0,200):'',projectId:project?.id||'',cid:String(b.cid||'').slice(0,100),text,follow:b.follow,at:Date.now(),held:false});
   if(!checkpoint(pending)){pending.pop();return sendJson(res,507,{error:'存储空间不足，未发送'});}
   follows.set(id,sid);if(follows.size>400)follows.delete(follows.keys().next().value);
   const result={id,sessionId:sid,started:identity.ready&&RUNS.size<parallelLimit()&&(!RUNS.size||(planOnly||reviewOnly||SETTINGS.safeMode))&&![...RUNS.values()].some(r=>r.sessionId===sid||exclusive(r.permMode)),injected:false};

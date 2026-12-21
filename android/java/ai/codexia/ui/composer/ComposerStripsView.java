@@ -47,6 +47,7 @@ final class ComposerStripsView extends LinearLayout {
         runStrip.refreshStatusOpacity();
     }
 
+    void hostVisible(boolean on){runStrip.hostVisible(on);}
     void resetForSession() {
         runStrip.resetForSession();
         permStrip.clearInterruptedClicks();

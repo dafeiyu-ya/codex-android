@@ -37,5 +37,5 @@ export const stepOutcome=m=>m.outcome==='no_match'&&!m.failed?'no_match':
 
 // Only the old application notice is ephemeral, never user/assistant prose or actual errors.
 export function temporaryNote(e){
-  return e.kind==='note'&&(e.text==='完全访问 · 本机执行，直接修改真实文件'||/^正在生成图片(?:…|\.\.\.)?$/.test(e.text));
+  return e.kind==='note'&&(e.text==='完全访问 · 本机执行，直接修改真实文件'||e.text==='Codex 正在重试连接…'||/^正在生成图片(?:…|\.\.\.)?$/.test(e.text));
 }

@@ -65,6 +65,7 @@ ensure_prompts_js
 node tests/turn-input-contract.mjs
 node tests/session-projects.mjs
 node tests/project-inputs.mjs
+node tests/background-recovery.mjs
 node tests/mcp-contract.mjs
 if [[ ! -r out/work/Pins.java || scripts/runtime.py -nt out/work/Pins.java || android/AndroidManifest.xml -nt out/work/Pins.java ]]; then
     python3 scripts/runtime.py prepare out/work
@@ -72,7 +73,8 @@ fi
 # Session uses the compiled Android workspace and provider classes. Fixtures stay outside the APK.
 [[ -f out/work/classes/ai/codexia/Session.class ]] || { echo 'Build the APK before running JVM contracts.' >&2; exit 1; }
 json="$json:out/work/classes${ANDROID_JAR:+:$ANDROID_JAR}"
-javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" "$d/TestPrompts.java" tests/{Checks,DocumentChecks,ProjectMediaContract,ProjectProtocol,AndroidCommandContract,UpdateContract,McpContract,ProviderContract,ProviderDiscoveryContract}.java
+javac --release 17 -encoding UTF-8 -d "$d" -cp "$json" "$d/TestPrompts.java" tests/{Checks,BackgroundContract,DocumentChecks,ProjectMediaContract,ProjectProtocol,AndroidCommandContract,UpdateContract,McpContract,ProviderContract,ProviderDiscoveryContract}.java
+java -cp "$d:$json" ai.codexia.BackgroundContract
 java -cp "$d:$json" ai.codexia.DocumentChecks "$d"
 java -cp "$d:$json" ai.codexia.ProjectMediaContract "$d"
 java -cp "$d:$json" ai.codexia.AndroidCommandContract

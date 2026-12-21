@@ -38,7 +38,11 @@ final class ComposerRunStripView {
             ui.postDelayed(this, 1000L);
         }
     };
-    private boolean bgTickActive;
+    private boolean bgTickActive,visibleHost=true;
+    void hostVisible(boolean on){
+        visibleHost=on;
+        if(on){refreshBgMetaTexts(System.currentTimeMillis());startBgTimerIfNeeded();}else stopBgTimer();
+    }
 
     private boolean tasksExpanded;
     private boolean bgExpanded;
@@ -295,7 +299,7 @@ final class ComposerRunStripView {
     }
 
     private void startBgTimerIfNeeded() {
-        if (bgMetaRefs.isEmpty()) { stopBgTimer(); return; }
+        if (!visibleHost||!runStrip.isAttachedToWindow()||bgMetaRefs.isEmpty()) { stopBgTimer(); return; }
         if (!bgTickActive) { bgTickActive = true; ui.postDelayed(bgTick, 1000L); }
     }
 

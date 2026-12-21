@@ -22,10 +22,11 @@ final class WorkbenchActions {
     private final NotificationManager manager;
     private final PendingIntent open;
     private final WorkIsland island;
+    private final BackgroundGaps gaps;
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private static final String CHANNEL="workspace-tasks";
-    private static final int NOTICE=83;
+    private static final int NOTICE=83,ASK_NOTICE=84;
     WorkbenchActions(Context c,Env env){
         this.env=env;this.app=c.getApplicationContext();
         manager=app.getSystemService(NotificationManager.class);
@@ -33,18 +34,26 @@ final class WorkbenchActions {
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,"任务通知",NotificationManager.IMPORTANCE_DEFAULT));
         open=PendingIntent.getActivity(app,NOTICE,new Intent(app,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         island=new WorkIsland(app,manager,prefs);
-        Battery.watch(app);
+        gaps=new BackgroundGaps(app);Battery.watch(app);
     }
-    private boolean inForeground;
-    void close(){if(inForeground){inForeground=false;Battery.foreground(false);}worker.shutdownNow();island.cancel();manager.cancel(NOTICE);}
-    void foreground(boolean on){if(inForeground!=on){inForeground=on;Battery.foreground(on);}if(on)manager.cancel(NOTICE);}
+    private boolean inForeground,closed,running,asking;
+    synchronized void work(int count,boolean waiting){
+        if(closed)return;
+        running=count>0;gaps.watch(running&&!inForeground);
+        if(!waiting)clearQuestion();
+    }
+    synchronized void clearQuestion(){if(asking){manager.cancel(ASK_NOTICE);asking=false;}}
+    synchronized void close(){closed=true;gaps.watch(false);if(inForeground){inForeground=false;Battery.foreground(false);}worker.shutdownNow();island.cancel();manager.cancel(NOTICE);manager.cancel(ASK_NOTICE);}
+    synchronized void foreground(boolean on){if(closed)return;if(inForeground!=on){inForeground=on;Battery.foreground(on);gaps.watch(running&&!on);}if(on){manager.cancel(NOTICE);clearQuestion();}}
     void frame(JSONObject f){if(f!=null)island.render(f,open);}
-    void notifyTask(boolean ask){
-        if(!prefs.getBoolean(ask?"ask":"done",false)||!manager.areNotificationsEnabled())return;
+    synchronized void notifyTask(boolean ask){
+        if(closed||inForeground||!prefs.getBoolean(ask?"ask":"done",false)||!manager.areNotificationsEnabled())return;
         try{
-            manager.notify(NOTICE,new Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.ic_bolt)
-                .setContentTitle(ask?"Codex · 等待确认":"Codex · 本轮已结束").setContentText("点按返回工作台")
+            if(ask&&asking)return;
+            manager.notify(ask?ASK_NOTICE:NOTICE,new Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.ic_bolt)
+                .setContentTitle(Tr.t(ask?"Codex · 等待确认":"Codex · 本轮已结束")).setContentText(Tr.t("点按返回工作台"))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build());
+            if(ask)asking=true;
         }catch(RuntimeException ignored){}
     }
     void handle(JSONObject message,Consumer<JSONObject> send){
@@ -59,7 +68,7 @@ final class WorkbenchActions {
         if(op.equals("open_app_settings")||op.equals("island_promo_settings")||op.equals("notify_settings")){
             new android.os.Handler(android.os.Looper.getMainLooper()).post(task);return;
         }
-        if(op.equals("share_logs")||op.equals("upd_verify")||op.equals("dev_set")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
+        if(op.equals("freeze_ack")||op.equals("share_logs")||op.equals("upd_verify")||op.equals("dev_set")||op.equals("priv_status")||op.equals("mem_status"))worker.execute(task);else task.run();
     }
     private void requestNotifications(){
         if(android.os.Build.VERSION.SDK_INT<33 || manager.areNotificationsEnabled())return;
@@ -91,7 +100,8 @@ final class WorkbenchActions {
             }
             case "dev_status":return DeviceTools.status(app);
             case "dev_set":return DeviceTools.set(app,args);
-            case "priv_status":return DeviceAccess.info(app);
+            case "priv_status":return DeviceAccess.info(app).put("frozen",gaps.snapshot());
+            case "freeze_ack":return obj("ok",gaps.clear(),"frozen",gaps.snapshot());
             case "priv_audit":return DeviceAccess.auditInfo();
             case "mem_status":{
                 android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();

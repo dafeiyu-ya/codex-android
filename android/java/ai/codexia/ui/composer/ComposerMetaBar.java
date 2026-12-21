@@ -194,6 +194,8 @@ final class ComposerMetaBar extends ViewGroup {
         syncRunStatsDisplay();
     }
 
+    private boolean visibleHost=true;
+    void hostVisible(boolean on){visibleHost=on;if(on)syncRunStatsDisplay();else stopTimer();}
     private boolean hasLiveTokensToTick() {
         return runActive && runStartedAtMs > 0L && turnOutputTokens > 0;
     }
@@ -211,7 +213,7 @@ final class ComposerMetaBar extends ViewGroup {
             ComposerMetaPillHelper.setVis(runTimerLabel, VISIBLE);
         }
         syncTailSeps();
-        if (liveTick) {
+        if (liveTick&&visibleHost&&isAttachedToWindow()) {
             if (!timerRunning) { timerRunning = true; ui.postDelayed(timerTick, 1000L); }
         } else {
             stopTimer();
