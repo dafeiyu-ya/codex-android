@@ -148,7 +148,10 @@ final class MainBridgeShareHelper {
                 if (p instanceof Uri u) uris.add(u);
             } catch (Throwable ignored) { /* 忽略恶意或畸形 Parcelable */ }
         }
-        CharSequence cs0 = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        CharSequence cs0 = null;
+        try {
+            cs0 = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        } catch (Throwable ignored) { /* 忽略恶意或畸形 Parcelable */ }
         String text0 = cs0 == null ? null : cs0.toString();
         final String text = text0 != null && text0.length() > (1 << 20) ? text0.substring(0, 1 << 20) : text0;
         if (uris.size() > 32) {

@@ -319,8 +319,16 @@ public final class ToolStepBatchHelper {
         if (rv.bodyBox != null && rv.bodyBox.getVisibility() != View.GONE) rv.bodyBox.setVisibility(View.GONE);
         rv.bodyBindState.onBind(false, batch.key());
         if (rv.richVisible || !rv.lastRichKey.isEmpty()) ToolStepRichBodyHelper.clearRichSection(rv);
+        if (rv.inpLabel != null && rv.inpLabel.getVisibility() != View.GONE) rv.inpLabel.setVisibility(View.GONE);
+        if (rv.inp != null) { if (rv.inp.getVisibility() != View.GONE) rv.inp.setVisibility(View.GONE); rv.inp.setText(""); }
+        if (rv.outTopDivider != null && rv.outTopDivider.getVisibility() != View.GONE) rv.outTopDivider.setVisibility(View.GONE);
+        if (rv.outLabel != null && rv.outLabel.getVisibility() != View.GONE) rv.outLabel.setVisibility(View.GONE);
+        if (rv.out != null) { if (rv.out.getVisibility() != View.GONE) rv.out.setVisibility(View.GONE); rv.out.setText(""); }
+        rv.lastInp = "";
+        rv.lastOut = "";
         rv.outVisible = false;
         rv.inpVisible = false;
+        rv.bodyTheme = null;
         rv.stepExpanded = expanded;
         rv.theme = theme;
 

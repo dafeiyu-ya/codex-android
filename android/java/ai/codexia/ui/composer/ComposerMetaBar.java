@@ -386,7 +386,7 @@ final class ComposerMetaBar extends ViewGroup {
         if (permStyleInit && permMode.equals(lastAppliedPerm)) return;
         permStyleInit = true;
         lastAppliedPerm = permMode;
-        boolean danger = "bypassPermissions".equals(permMode);
+        boolean danger = "insane".equals(permMode) || "bypassPermissions".equals(permMode);
         if (danger) {
             permWarnIcon.setVisibility(VISIBLE);
             ThemeIcons.applyTo(permWarnIcon, "ic_warn", theme.tokens.errColor);

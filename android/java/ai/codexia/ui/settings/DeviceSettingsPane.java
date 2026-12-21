@@ -197,7 +197,10 @@ public final class DeviceSettingsPane extends FrameLayout implements SettingsCat
             LinearLayout row = DeviceShizukuCard.hRow(ctx); row.setPadding(0, theme.dp(9), 0, theme.dp(9));
             TextView tv = DeviceShizukuCard.makeTv(ctx, theme, 13.5f, false, theme.fg);
             FormControlsKit.ToggleSwitch sw = new FormControlsKit.ToggleSwitch(ctx, theme);
-            sw.setOnCheckedChange(checked -> sendDevSet(Map.of("tool", key, "enabled", checked), false, false));
+            sw.setOnCheckedChange(checked -> {
+                if (checked) ai.codexia.DeviceTools.userApproved();
+                sendDevSet(Map.of("tool", key, "enabled", checked), false, false);
+            });
             row.addView(tv, new LinearLayout.LayoutParams(0, WC, 1f)); row.addView(sw, DeviceShizukuCard.lp(WC, WC, theme.dp(10), 0, 0, 0));
             devToolsBox.addView(row, new LinearLayout.LayoutParams(MP, WC));
             toolRows.put(key, new ToolRow(key, labelKey, row, tv, sw));

@@ -76,7 +76,7 @@ async function gitNeutral(cwd) {
 }
 // 仓库自己的配置（local / worktree，含它 include 进来的）里这些项会让提交、撤销、切分支、拉取推送执行命令。
 // git-lfs 装在仓库里时写的是固定的几行，放行
-const RISKY_KEY = /^(filter\..+\.(clean|smudge|process)|core\.(sshcommand|gitproxy|askpass|hookspath|alternaterefscommand)|credential\.(.+\.)?helper|gpg\.(.+\.)?program|remote\..+\.(uploadpack|receivepack)|protocol\.(.+\.)?allow|include\.path|includeif\..+\.path)$/;
+const RISKY_KEY = /^(filter\..+\.(clean|smudge|process)|core\.(sshcommand|gitproxy|askpass|hookspath|alternaterefscommand)|credential\.(.+\.)?helper|gpg\.(.+\.)?(program|defaultkeycommand)|merge\..+\.driver|submodule\.recurse|remote\..+\.(uploadpack|receivepack)|protocol\.(.+\.)?allow|include\.path|includeif\..+\.path)$/;
 const LFS_OK = new Set(["git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process"]);
 async function gitRisks(root) {
   const risks = [], fp = [], c = await gitConfigList(root);
@@ -85,6 +85,7 @@ async function gitRisks(root) {
   for (const e of c.list) {
     if (e.scope !== "local" && e.scope !== "worktree") continue;
     if (!RISKY_KEY.test(e.key) || LFS_OK.has(e.value.trim()) || (e.key==="credential.helper"&&!e.value)) continue;
+    if (e.key === "submodule.recurse" && /^(false|0|no|off|)$/i.test(e.value.trim())) continue;
     if (/^protocol\./.test(e.key) && /^(never|user)$/i.test(e.value.trim())) continue;
     // 指纹用完整值：界面上仍只展示前 200 字，但改 200 字之后的内容也必须重新确认（审查 11-05）
     const shown = e.value.length > 200

@@ -22,7 +22,8 @@ final class AndroidCommand {
     private static final Set<String> INDIRECT=Set.of("sh","mksh","bash","ash","dash","zsh","su","sudo","adb",
         "toybox","toolbox","busybox","env","xargs","run-as","exec","nohup","setsid","nice","timeout","chroot",
         "nsenter","linker","linker64","app_process","app_process32","app_process64","dalvikvm","dalvikvm32","dalvikvm64",
-        "runcon","setpriv","logwrapper","strace","gdb","gdbserver","lldb-server","nc","netcat","telnetd","sshd");
+        "runcon","setpriv","logwrapper","strace","gdb","gdbserver","lldb-server","nc","netcat","telnetd","sshd",
+        "time","taskset","flock","ionice","chrt","watch","unshare","prlimit","stdbuf","script","awk","gawk","nawk");
     private final List<String> args;
     private final boolean review;
     private AndroidCommand(List<String> parts){
@@ -64,6 +65,20 @@ final class AndroidCommand {
         String name=words.get(0);if(name.startsWith(BIN))name=name.substring(BIN.length());
         if(!name.matches("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")||INDIRECT.contains(name))
             throw new IllegalArgumentException(Prompts.feedbackAndroidSingleCommand());
+        if("find".equals(name)){
+            for(int k=1;k<words.size();k++){
+                String a=words.get(k);
+                if("-exec".equals(a)||"-execdir".equals(a)||"-ok".equals(a)||"-okdir".equals(a))
+                    throw new IllegalArgumentException(Prompts.feedbackAndroidSingleCommand());
+            }
+        }
+        if("tar".equals(name)){
+            for(int k=1;k<words.size();k++){
+                String a=words.get(k);
+                if("-I".equals(a)||a.startsWith("--checkpoint-action")||a.startsWith("--to-command")||a.startsWith("--use-compress-program"))
+                    throw new IllegalArgumentException(Prompts.feedbackAndroidSingleCommand());
+            }
+        }
         words.set(0,name);return new AndroidCommand(words);
     }
     String program(){return args.get(0);}

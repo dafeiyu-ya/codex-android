@@ -106,11 +106,7 @@ final class NativeChatController {
 
     void setTrackedRunId(String runId) { setTrackedRunId(runId, true); }
     void setTrackedRunId(String runId, boolean started) {
-        List<NativeStreamEvent> replay = liveness.setTrackedRunId(runId, started);
-        if (!replay.isEmpty()) {
-            final long gen = viewGenCounter;
-            for (NativeStreamEvent ev : replay) streamHelper.handleStreamEvent(gen, ev);
-        }
+        streamHelper.setTrackedRunId(viewGenCounter, runId, started);
         notifyLivenessChanged();
     }
 

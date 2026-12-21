@@ -361,9 +361,19 @@ public final class NativeCenterPageHost implements CenterPageHost {
     @Override public void openBrowser(String url) { if (!destroyed && tools != null) tools.browser(url == null ? "" : url); }
 
     @Override public void openExternalUrl(String url) {
-        if (destroyed || url == null || url.trim().isEmpty()) return;
+        if (destroyed || url == null) return;
+        String trimmed = url.trim();
+        if (trimmed.isEmpty()) return;
+        Uri parsed = Uri.parse(trimmed);
+        String scheme = parsed.getScheme();
+        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || NativeHostBridge.isForbiddenBrowserUrl(trimmed)) {
+            toast(NativeTheme.t("已拦截不安全的外部链接"));
+            return;
+        }
         try {
-            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())));
+            Intent view = new Intent(Intent.ACTION_VIEW, parsed).addCategory(Intent.CATEGORY_BROWSABLE);
+            act.startActivity(view);
         } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
             toast(NativeTheme.t("这台设备上没有能处理它的应用"));
         }

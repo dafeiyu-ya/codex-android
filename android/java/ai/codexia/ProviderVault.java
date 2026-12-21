@@ -31,15 +31,30 @@ final class ProviderVault implements ProviderConfig.Source {
             .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return gen.generateKey();
     }
+    private static JSONObject emptyVault(){return Wire.obj("active",ProviderConfig.CHAT,"profiles",new JSONObject(),"revision",0);}
+    private void quarantineBroken(){
+        long ts=System.currentTimeMillis();
+        File bak=new File(path+".bak");
+        if(path.exists())path.renameTo(new File(path+".broken-"+ts));
+        if(bak.exists())bak.renameTo(new File(path+".bak.broken-"+ts));
+        try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(ALIAS);}catch(Exception ignored){}
+    }
     public JSONObject read()throws Exception{
         synchronized(ProviderVault.class){
-            if(!path.exists()&&!new File(path+".bak").exists())return Wire.obj("active",ProviderConfig.CHAT,"profiles",new JSONObject(),"revision",0);
-            if(path.length()>1<<20)throw new IOException();
-            byte[] data=new AtomicFile(path).readFully();if(data.length<29)throw new IOException();
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE,secret(false),new GCMParameterSpec(128,data,0,12));
-            byte[] plain=cipher.doFinal(data,12,data.length-12);
-            try{return new JSONObject(new String(plain,StandardCharsets.UTF_8));}finally{Arrays.fill(plain,(byte)0);}
+            File bak=new File(path+".bak");
+            if(!path.exists()&&!bak.exists())return emptyVault();
+            if(path.length()>1<<20||bak.length()>1<<20){quarantineBroken();return emptyVault();}
+            try{
+                byte[] data=new AtomicFile(path).readFully();if(data.length<29)throw new IOException("truncated vault");
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,secret(false),new GCMParameterSpec(128,data,0,12));
+                byte[] plain=cipher.doFinal(data,12,data.length-12);
+                try{return new JSONObject(new String(plain,StandardCharsets.UTF_8));}finally{Arrays.fill(plain,(byte)0);}
+            }catch(java.security.GeneralSecurityException|IOException|org.json.JSONException unreadable){
+                // Keystore 密钥失效/密文损坏时隔离损坏凭据库并回退默认 ChatGPT 模式，避免应用永久无法启动
+                quarantineBroken();
+                return emptyVault();
+            }
         }
     }
     void commit(JSONObject db)throws Exception{

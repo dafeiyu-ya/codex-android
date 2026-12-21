@@ -29,6 +29,12 @@ const ZH_TOOLS = nullMap({
   invoke_subagent: "子任务", run_workflow: "子任务", send_message: "发消息",
   manage_task: "后台任务", manage_subagents: "子任务", schedule: "定时任务",
   ask_question: "等你回答", update_steps: "整理清单",
+  pocket_list: "列目录", pocket_tree: "看目录树", pocket_read: "读文件", pocket_read_lines: "读文件",
+  pocket_search: "搜代码", pocket_propose_edit: "改文件", pocket_propose_create: "新建文件",
+  pocket_review: "保存修改", pocket_ask: "等你回答",
+  android_exec: "系统命令", MCP: "MCP 工具", image_generation: "生成图片",
+  clipboard_read: "读剪贴板", clipboard_write: "写剪贴板", device_status: "查设备状态",
+  app_list: "查应用列表", open: "打开应用", notify: "发通知", share_file: "分享文件",
 });
 
 const EN_TOOL_NAMES = nullMap({
@@ -44,6 +50,12 @@ const EN_TOOL_NAMES = nullMap({
   invoke_subagent: "a subtask", run_workflow: "a subtask", send_message: "a message",
   manage_task: "a task", manage_subagents: "a subtask", schedule: "a schedule",
   ask_question: "a question", update_steps: "the list",
+  pocket_list: "a folder", pocket_tree: "the tree", pocket_read: "a file", pocket_read_lines: "a file",
+  pocket_search: "code", pocket_propose_edit: "a file", pocket_propose_create: "a file",
+  pocket_review: "changes", pocket_ask: "a question",
+  android_exec: "a system command", MCP: "an MCP tool", image_generation: "an image",
+  clipboard_read: "clipboard", clipboard_write: "clipboard", device_status: "device status",
+  app_list: "app list", open: "an app", notify: "a notification", share_file: "a file",
 });
 
 const EN_TOOL_TITLES = nullMap({
@@ -59,6 +71,12 @@ const EN_TOOL_TITLES = nullMap({
   invoke_subagent: "Subtask", run_workflow: "Subtask", send_message: "Messaging",
   manage_task: "Managing task", manage_subagents: "Subtask", schedule: "Scheduling",
   ask_question: "Question", update_steps: "Updating list",
+  pocket_list: "Listing", pocket_tree: "Listing", pocket_read: "Reading", pocket_read_lines: "Reading",
+  pocket_search: "Searching", pocket_propose_edit: "Editing", pocket_propose_create: "Creating",
+  pocket_review: "Saving", pocket_ask: "Question",
+  android_exec: "System command", MCP: "MCP", image_generation: "Generating image",
+  clipboard_read: "Clipboard", clipboard_write: "Clipboard", device_status: "Device status",
+  app_list: "Apps", open: "Opening", notify: "Notifying", share_file: "Sharing",
 });
 
 const TOOL_STATE = nullMap({
@@ -69,11 +87,16 @@ const TOOL_STATE = nullMap({
   Task: "subtask", Agent: "subtask", invoke_subagent: "subtask", run_workflow: "subtask", manage_subagents: "subtask",
   Skill: "working", send_message: "working", schedule: "planning", ask_question: "waiting", AskUserQuestion: "waiting",
   TaskCreate: "planning", TaskUpdate: "planning", TaskList: "planning", TaskGet: "planning", update_steps: "planning",
+  pocket_list: "reading", pocket_tree: "reading", pocket_read: "reading", pocket_read_lines: "reading", pocket_search: "reading",
+  pocket_propose_edit: "writing", pocket_propose_create: "writing", pocket_review: "writing", pocket_ask: "waiting",
+  android_exec: "running", MCP: "working", image_generation: "working",
+  clipboard_read: "reading", clipboard_write: "writing", device_status: "reading",
+  app_list: "reading", open: "working", notify: "working", share_file: "working",
 });
 
 const lookup = (map, k) => (typeof k === "string" && Object.hasOwn(map, k) ? map[k] : "");
 const toolState = (name) => lookup(TOOL_STATE, name) || "working";
-const isQuestionTool = (name) => name === "ask_question" || name === "AskUserQuestion";
+const isQuestionTool = (name) => name === "ask_question" || name === "AskUserQuestion" || name === "pocket_ask";
 
 const ZH = {
   working: "正在干活",
@@ -467,8 +490,17 @@ export function createWorkIsland(opts = {}) {
         update(L().think, L().titleThink, "thinking");
         break;
       case "text_delta":
+      case "delta":
         if (otherRun || !active || isWaiting() || active.failed) break;
         update(L().text, L().titleText, "writing");
+        break;
+      case "activity":
+        if (otherRun || !active || isWaiting() || active.failed) break;
+        if (ev.stage === "image" || ev.stage === "imageRead") {
+          update(L().tool(L().toolName("image_generation")), L().toolTitle("image_generation"), "working");
+        } else if (ev.stage === "finishing") {
+          update(L().resume, L().working, "working");
+        }
         break;
       case "tool_use": {
         if (otherRun || !active) break;

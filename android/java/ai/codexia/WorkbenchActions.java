@@ -35,8 +35,9 @@ final class WorkbenchActions {
         island=new WorkIsland(app,manager,prefs);
         Battery.watch(app);
     }
-    void close(){worker.shutdownNow();island.cancel();manager.cancel(NOTICE);}
-    void foreground(boolean on){Battery.foreground(on);if(on)manager.cancel(NOTICE);}
+    private boolean inForeground;
+    void close(){if(inForeground){inForeground=false;Battery.foreground(false);}worker.shutdownNow();island.cancel();manager.cancel(NOTICE);}
+    void foreground(boolean on){if(inForeground!=on){inForeground=on;Battery.foreground(on);}if(on)manager.cancel(NOTICE);}
     void frame(JSONObject f){if(f!=null)island.render(f,open);}
     void notifyTask(boolean ask){
         if(!prefs.getBoolean(ask?"ask":"done",false)||!manager.areNotificationsEnabled())return;

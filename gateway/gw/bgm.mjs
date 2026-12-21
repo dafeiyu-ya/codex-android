@@ -228,14 +228,23 @@ export async function routeBgm(req, res, u) {
       res.writeHead(416, { ...baseHeaders, "Content-Range": `bytes */${st.size}` });
       return res.end();
     }
+    const streamAudio = (opts) => {
+      const rs = fs.createReadStream(fp, opts);
+      rs.on("error", () => {
+        if (!res.headersSent) res.writeHead(500);
+        if (!res.writableEnded) res.end();
+      });
+      res.on("close", () => { if (!rs.destroyed) rs.destroy(); });
+      return rs.pipe(res);
+    };
     if (rg) {
       res.writeHead(206, { ...baseHeaders, "Content-Range": `bytes ${rg.start}-${rg.end}/${st.size}`, "Content-Length": rg.end - rg.start + 1 });
       if (req.method === "HEAD") return res.end();
-      return fs.createReadStream(fp, { start: rg.start, end: rg.end }).pipe(res);
+      return streamAudio({ start: rg.start, end: rg.end });
     }
     res.writeHead(200, { ...baseHeaders, "Content-Length": st.size });
     if (req.method === "HEAD") return res.end();
-    return fs.createReadStream(fp).pipe(res);
+    return streamAudio();
   }
   return NEXT;
 }

@@ -16,9 +16,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
+import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -321,7 +327,8 @@ public final class NativeImageLoader implements ImageFetcher {
                 for (InetAddress a : resolved) {
                     if (isUnsafeAddress(a)) return new NativeChatClient.BytesResult(false, null, 403, "已拦截私网地址");
                 }
-                conn = (HttpURLConnection) new URL(cur).openConnection();
+                InetAddress pinnedIp = resolved[0];
+                conn = openPinnedConnection(uri, pinnedIp);
                 conn.setInstanceFollowRedirects(false);
                 conn.setUseCaches(false);
                 conn.setConnectTimeout(5000);
@@ -358,6 +365,55 @@ public final class NativeImageLoader implements ImageFetcher {
             }
         }
         return new NativeChatClient.BytesResult(false, null, 310, "外链重定向次数过多");
+    }
+
+    /** 直连已核验的公网 IP（Proxy.NO_PROXY），消除第二次 DNS 解析带来的 TOCTOU DNS Rebinding SSRF。 */
+    private static HttpURLConnection openPinnedConnection(URI uri, InetAddress pinnedIp) throws IOException {
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost();
+        int port = uri.getPort();
+        if ("http".equals(scheme)) {
+            int effPort = port > 0 ? port : 80;
+            String ipHost = pinnedIp instanceof Inet6Address ? "[" + pinnedIp.getHostAddress() + "]" : pinnedIp.getHostAddress();
+            String path = uri.getRawPath();
+            if (path == null || path.isEmpty()) path = "/";
+            String file = uri.getRawQuery() == null ? path : path + "?" + uri.getRawQuery();
+            HttpURLConnection c = (HttpURLConnection) new URL("http", ipHost, effPort, file).openConnection(Proxy.NO_PROXY);
+            c.setRequestProperty("Host", port > 0 ? host + ":" + port : host);
+            return c;
+        }
+        HttpsURLConnection c = (HttpsURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
+        SSLSocketFactory delegate = HttpsURLConnection.getDefaultSSLSocketFactory();
+        c.setSSLSocketFactory(new PinnedSSLSocketFactory(delegate, pinnedIp, host));
+        return c;
+    }
+
+    private static final class PinnedSSLSocketFactory extends SSLSocketFactory {
+        private final SSLSocketFactory delegate;
+        private final InetAddress pinnedIp;
+        private final String sniHost;
+
+        PinnedSSLSocketFactory(SSLSocketFactory delegate, InetAddress pinnedIp, String sniHost) {
+            this.delegate = delegate;
+            this.pinnedIp = pinnedIp;
+            this.sniHost = sniHost;
+        }
+
+        private Socket connectPinned(int port) throws IOException {
+            Socket raw = new Socket(Proxy.NO_PROXY);
+            raw.connect(new InetSocketAddress(pinnedIp, port), 5000);
+            return delegate.createSocket(raw, sniHost, port, true);
+        }
+
+        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+        @Override public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            return delegate.createSocket(s, sniHost, port, autoClose);
+        }
+        @Override public Socket createSocket(String host, int port) throws IOException { return connectPinned(port); }
+        @Override public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException { return connectPinned(port); }
+        @Override public Socket createSocket(InetAddress host, int port) throws IOException { return connectPinned(port); }
+        @Override public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException { return connectPinned(port); }
     }
 
     public static Bitmap.Config preferredBitmapConfig() {

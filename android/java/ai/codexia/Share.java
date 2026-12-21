@@ -129,9 +129,9 @@ public final class Share extends ContentProvider {
             for (File d : new File[]{new File(env.home, "workspace"), new File(env.home, "exports"), root(c, "logs"), Camera.dir(c)})
                 if (underDir(cf, d)) { ok = true; break; }
             if (!ok) throw new IOException(Tr.t("应用私有目录里的这个文件不分享"));
-            // 硬链接不改真实路径：工作区里一个硬链接就能指到凭据文件上（10-31 复核）。私有目录里正常的文件只有一个名字
+            // 硬链接不改真实路径：工作区里一个硬链接就能指到凭据文件上（10-31 复核）。私有目录里正常的文件只有一个名字；stat 失败按拒绝处理（fail-closed）
             try { if (android.system.Os.stat(cf.getPath()).st_nlink > 1) throw new IOException(Tr.t("这个文件有多个硬链接，不分享")); }
-            catch (android.system.ErrnoException ignored) {}
+            catch (android.system.ErrnoException e) { throw new IOException(Tr.t("无法核验文件属性，不分享"), e); }
         }
     }
 
@@ -162,26 +162,54 @@ public final class Share extends ContentProvider {
     /** 不在允许目录里的文件（工作区、/sdcard、brain 产物）：拷一份到 exports/shared 再分享，别的应用拿到的是这一份的只读授权 */
     static File shareable(Context c, File f) throws Exception {
         if (!f.isFile()) throw new FileNotFoundException(Tr.t("文件不存在：") + f);
-        guard(c, f);
-        if (uriFor(c, f) != null) return f;
-        if (f.length() > 512L << 20) throw new IOException(Tr.t("文件超过 512 MB，不分享"));
-        File dir = new File(new Env(c).home, "exports/shared");
-        dir.mkdirs();
-        // 拷出来的副本放一天就清：以前分享过什么就永远留一份
-        File[] old = dir.listFiles();
-        long cut = System.currentTimeMillis() - 24L * 3600 * 1000;
-        if (old != null) for (File o : old) if (o.lastModified() < cut) {
-            File[] in = o.isDirectory() ? o.listFiles() : null;
-            if (in != null) for (File x : in) x.delete();
-            o.delete();
+        File cf = f.getCanonicalFile();
+        guard(c, cf);
+        if (uriFor(c, cf) != null) return cf;
+        long maxBytes = 512L << 20;
+        java.io.FileDescriptor fd;
+        try {
+            fd = android.system.Os.open(cf.getPath(), android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_NOFOLLOW | android.system.OsConstants.O_CLOEXEC, 0);
+        } catch (android.system.ErrnoException e) {
+            throw new IOException(Tr.t("无法安全打开要分享的文件"), e);
         }
-        // 每次分享一个新的子目录：同名的两次分享以前共用一个副本，后一次会把前一次接收方还没读的内容换掉（审查 v0.5.20 09-004）
-        File sub;
-        do { sub = new File(dir, Long.toString(System.currentTimeMillis(), 36) + "-" + Integer.toHexString(new java.security.SecureRandom().nextInt())); } while (sub.exists());
-        if (!sub.mkdirs()) throw new IOException(Tr.t("建不了分享目录"));
-        File dst = new File(sub, sanitizeShareName(f.getName()));
-        java.nio.file.Files.copy(f.toPath(), dst.toPath());
-        return dst;
+        try {
+            android.system.StructStat st = android.system.Os.fstat(fd);
+            if (!android.system.OsConstants.S_ISREG(st.st_mode)) throw new IOException(Tr.t("只能分享普通文件"));
+            if (st.st_nlink > 1) throw new IOException(Tr.t("这个文件有多个硬链接，不分享"));
+            if (st.st_size > maxBytes) throw new IOException(Tr.t("文件超过 512 MB，不分享"));
+            File dir = new File(new Env(c).home, "exports/shared");
+            dir.mkdirs();
+            // 拷出来的副本放一天就清：以前分享过什么就永远留一份
+            File[] old = dir.listFiles();
+            long cut = System.currentTimeMillis() - 24L * 3600 * 1000;
+            if (old != null) for (File o : old) if (o.lastModified() < cut) {
+                File[] in = o.isDirectory() ? o.listFiles() : null;
+                if (in != null) for (File x : in) x.delete();
+                o.delete();
+            }
+            // 每次分享一个新的子目录：同名的两次分享以前共用一个副本，后一次会把前一次接收方还没读的内容换掉（审查 v0.5.20 09-004）
+            File sub;
+            do { sub = new File(dir, Long.toString(System.currentTimeMillis(), 36) + "-" + Integer.toHexString(new java.security.SecureRandom().nextInt())); } while (sub.exists());
+            if (!sub.mkdirs()) throw new IOException(Tr.t("建不了分享目录"));
+            File dst = new File(sub, sanitizeShareName(cf.getName()));
+            long copied = 0;
+            try (java.io.FileInputStream in = new java.io.FileInputStream(fd);
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(dst)) {
+                byte[] buf = new byte[32768];
+                for (int n; (n = in.read(buf)) != -1; ) {
+                    if (n == 0) continue;
+                    copied += n;
+                    if (copied > maxBytes) { dst.delete(); throw new IOException(Tr.t("文件超过 512 MB，不分享")); }
+                    out.write(buf, 0, n);
+                }
+            }
+            fd = null; // FileInputStream.close() 已关闭 fd
+            return dst;
+        } catch (android.system.ErrnoException e) {
+            throw new IOException(Tr.t("无法核验文件属性，不分享"), e);
+        } finally {
+            if (fd != null) try { android.system.Os.close(fd); } catch (android.system.ErrnoException ignored) {}
+        }
     }
 
     /** 按扩展名猜类型；猜不出就当二进制 */

@@ -1026,6 +1026,21 @@ public class MainActivity extends Activity {
             } else {
                 host = auth;
             }
+            if (host.indexOf('%') >= 0) return new SecurityUrl(scheme, null, -1, true);
+            boolean nonAscii = false;
+            for (int i = 0; i < host.length(); i++) {
+                if (host.charAt(i) > 0x7e) { nonAscii = true; break; }
+            }
+            if (nonAscii) {
+                try {
+                    host = java.net.IDN.toASCII(host, java.net.IDN.ALLOW_UNASSIGNED);
+                } catch (IllegalArgumentException badIdn) {
+                    return new SecurityUrl(scheme, null, -1, true);
+                }
+                if (host.isEmpty() || host.indexOf('%') >= 0 || host.indexOf('\\') >= 0 || host.indexOf(' ') >= 0) {
+                    return new SecurityUrl(scheme, null, -1, true);
+                }
+            }
         }
         return new SecurityUrl(scheme, host, port, false);
     }
@@ -1129,20 +1144,10 @@ public class MainActivity extends Activity {
      *  （0.6.10 审计 199-1-02）。恶意 ACTION_GET_CONTENT 应用可以塞回 content://ai.codexia.docs/workspace/…，
      *  界面会以本应用身份把工作区里任意文件读出来交给页面（再随对话送去模型）。正常应用给的云盘 / 共享存储 URI 不受影响。 */
     private static boolean ownUri(android.content.Context c, Uri u) {
-        if (u == null) return false;
-        if (isOwnAuthority(u.getAuthority(), u.getHost(), c.getPackageName())) return true;
-        if ("file".equalsIgnoreCase(u.getScheme())) {
-            try {
-                File cf = new File(u.getPath()).getCanonicalFile();
-                String p = cf.getPath(), pkg = c.getPackageName();
-                if (p.equals("/data/data/" + pkg) || p.startsWith("/data/data/" + pkg + File.separator)) return true;
-                for (File d : new File[]{c.getDataDir(), c.createDeviceProtectedStorageContext().getDataDir()}) {
-                    if (Share.underDir(cf, d)) return true;
-                }
-                return false;
-            } catch (Exception e) { return true; }   // 路径解不开的不认
-        }
-        return false;
+        if (u == null) return true;
+        if (!"content".equalsIgnoreCase(u.getScheme())) return true;
+        return isOwnAuthority(u.getAuthority(), u.getHost(), c.getPackageName())
+            || isOwnAuthority(u.getAuthority(), u.getHost(), AppConfig.MAIN_PKG);
     }
 
     /** 系统的 parseResult() 只读 getData()：一次选了多个时文件在 ClipData 里，它会返回空，结果一个都附加不上 */

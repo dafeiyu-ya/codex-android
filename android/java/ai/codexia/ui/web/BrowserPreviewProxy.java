@@ -47,8 +47,14 @@ public final class BrowserPreviewProxy implements AutoCloseable {
 
     static final String WEBRTC_FREEZE_STUB =
         "<script>(function(){var f=function(){throw new DOMException(\"WebRTC blocked in offline preview\",\"SecurityError\");};"
-            + "[\"RTCPeerConnection\",\"webkitRTCPeerConnection\",\"mozRTCPeerConnection\"].forEach(function(k){"
-            + "try{Object.defineProperty(window,k,{value:f,writable:false,configurable:false});}catch(e){void 0}});})();</script>";
+            + "var lock=function(w){if(!w)return;[\"RTCPeerConnection\",\"webkitRTCPeerConnection\",\"mozRTCPeerConnection\"].forEach(function(k){"
+            + "try{Object.defineProperty(w,k,{value:f,writable:false,configurable:false});}catch(e){void 0}});};"
+            + "lock(window);try{var ip=window.HTMLIFrameElement&&HTMLIFrameElement.prototype;"
+            + "var cw=ip&&Object.getOwnPropertyDescriptor(ip,\"contentWindow\");"
+            + "if(cw&&cw.get){Object.defineProperty(ip,\"contentWindow\",{configurable:false,get:function(){var w=cw.get.call(this);try{lock(w);}catch(e){}return w;}});}"
+            + "var cd=ip&&Object.getOwnPropertyDescriptor(ip,\"contentDocument\");"
+            + "if(cd&&cd.get){Object.defineProperty(ip,\"contentDocument\",{configurable:false,get:function(){var d=cd.get.call(this);try{if(d&&d.defaultView)lock(d.defaultView);}catch(e){}return d;}});}"
+            + "}catch(e){void 0}})();</script>";
 
     private static final Executor DISCONNECT_IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "native-preview-disconnect");
@@ -341,14 +347,61 @@ public final class BrowserPreviewProxy implements AutoCloseable {
     }
 
     private static int findStubInsertOffset(String src) {
-        Matcher m = HEAD_TAG.matcher(src);
-        if (m.find()) return m.end();
-        m = HTML_TAG.matcher(src);
-        if (m.find()) return m.end();
-        m = DOCTYPE_TAG.matcher(src);
-        if (m.find()) return m.end();
-        if (src.length() >= 3 && src.charAt(0) == 0xEF && src.charAt(1) == 0xBB && src.charAt(2) == 0xBF) return 3;
-        return 0;
+        int len = src.length();
+        int i = (len >= 3 && src.charAt(0) == 0xEF && src.charAt(1) == 0xBB && src.charAt(2) == 0xBF) ? 3 : 0;
+        int htmlEnd = -1, doctypeEnd = -1;
+        while (i < len) {
+            int lt = src.indexOf('<', i);
+            if (lt < 0) break;
+            if (src.startsWith("<!--", lt)) {
+                int end = src.indexOf("-->", lt + 4);
+                i = end < 0 ? len : end + 3;
+                continue;
+            }
+            int gt = src.indexOf('>', lt + 1);
+            if (gt < 0) break;
+            String tag = src.substring(lt, gt + 1);
+            if (tag.regionMatches(true, 0, "<script", 0, 7) && isTagBoundary(tag, 7)) {
+                int close = indexOfIgnoreCase(src, "</script", gt + 1);
+                if (close < 0) break;
+                int cgt = src.indexOf('>', close + 8);
+                i = cgt < 0 ? len : cgt + 1;
+                continue;
+            }
+            if (tag.regionMatches(true, 0, "<style", 0, 6) && isTagBoundary(tag, 6)) {
+                int close = indexOfIgnoreCase(src, "</style", gt + 1);
+                if (close < 0) break;
+                int cgt = src.indexOf('>', close + 7);
+                i = cgt < 0 ? len : cgt + 1;
+                continue;
+            }
+            if (tag.regionMatches(true, 0, "<head", 0, 5) && isTagBoundary(tag, 5)) {
+                return gt + 1;
+            }
+            if (htmlEnd < 0 && tag.regionMatches(true, 0, "<html", 0, 5) && isTagBoundary(tag, 5)) {
+                htmlEnd = gt + 1;
+            } else if (doctypeEnd < 0 && tag.regionMatches(true, 0, "<!doctype", 0, 9)) {
+                doctypeEnd = gt + 1;
+            }
+            i = gt + 1;
+        }
+        if (htmlEnd >= 0) return htmlEnd;
+        if (doctypeEnd >= 0) return doctypeEnd;
+        return (len >= 3 && src.charAt(0) == 0xEF && src.charAt(1) == 0xBB && src.charAt(2) == 0xBF) ? 3 : 0;
+    }
+
+    private static boolean isTagBoundary(String tag, int pos) {
+        if (pos >= tag.length()) return true;
+        char c = tag.charAt(pos);
+        return c == '>' || c == '/' || Character.isWhitespace(c);
+    }
+
+    private static int indexOfIgnoreCase(String s, String needle, int from) {
+        int nlen = needle.length(), max = s.length() - nlen;
+        for (int i = Math.max(0, from); i <= max; i++) {
+            if (s.regionMatches(true, i, needle, 0, nlen)) return i;
+        }
+        return -1;
     }
 
     public static String extractHost(String rawUrl) {

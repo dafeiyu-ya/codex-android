@@ -703,30 +703,12 @@ public final class NativeHostBridge {
     public static void checkNotOwnPrivateUri(Context ctx, Uri uri) throws IOException {
         if (ctx == null || uri == null) throw new IOException("empty uri");
         String sc = uri.getScheme();
-        if ("content".equalsIgnoreCase(sc)) {
-            if (MainActivity.isOwnAuthority(uri.getAuthority(), uri.getHost(), ctx.getPackageName())
-                || MainActivity.isOwnAuthority(uri.getAuthority(), uri.getHost(), AppConfig.MAIN_PKG)) {
-                throw new IOException(Tr.t("不收本应用私有目录里的文件"));
-            }
-            return;
+        if (!"content".equalsIgnoreCase(sc)) {
+            throw new IOException(Tr.t("仅支持系统内容链接，不接收本地文件路径"));
         }
-        if ("file".equalsIgnoreCase(sc) && uri.getPath() != null) {
-            try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(
-                new File(uri.getPath()), android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
-                String real = android.system.Os.readlink("/proc/self/fd/" + pfd.getFd());
-                String q = java.util.regex.Pattern.quote(ctx.getPackageName());
-                String mq = java.util.regex.Pattern.quote(AppConfig.MAIN_PKG);
-                String pkgPat = "(?:" + q + "|" + mq + ")";
-                String dd = ctx.getApplicationInfo().dataDir;
-                if (real.matches("(/mnt/expand/[^/]+)?/data/(data|user(_de)?/\\d+)/" + pkgPat + "(/.*)?|/mnt/expand/[^/]+/(user|user_de)/\\d+/" + pkgPat + "(/.*)?")
-                    || (dd != null && (real.equals(dd) || real.startsWith(dd + "/")))) {
-                    throw new IOException(Tr.t("不收本应用私有目录里的文件"));
-                }
-            } catch (IOException ioe) {
-                throw ioe;
-            } catch (Exception e) {
-                throw new IOException(Tr.t("读不了这个文件"), e);
-            }
+        if (MainActivity.isOwnAuthority(uri.getAuthority(), uri.getHost(), ctx.getPackageName())
+            || MainActivity.isOwnAuthority(uri.getAuthority(), uri.getHost(), AppConfig.MAIN_PKG)) {
+            throw new IOException(Tr.t("不收本应用私有目录里的文件"));
         }
     }
     private static String hexBytes(byte[] b) {

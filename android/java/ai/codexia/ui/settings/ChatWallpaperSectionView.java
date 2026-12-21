@@ -348,18 +348,19 @@ final class ChatWallpaperSectionView extends LinearLayout {
     }
 
     private void bindThumb(ChatWallpaperModels.WallpaperItem item, ImageView iv, int reqW, int reqH) {
-        Bitmap cached = thumbCache.get(item.id());
+        String id = item.id();
+        iv.setTag(id);
+        Bitmap cached = thumbCache.get(id);
         if (cached != null && !cached.isRecycled()) { iv.setImageBitmap(cached); return; }
         runIo(() -> {
-            File f = ChatWallpaperClient.resolveLocalFile(appCtx, item.id(), item.fmt());
+            File f = ChatWallpaperClient.resolveLocalFile(appCtx, id, item.fmt());
             Bitmap bmp = (f == null) ? null : decodeThumb(f, item.isVideo(), Math.max(reqW, 144), Math.max(reqH, 200));
             mainHandler.post(() -> {
-                if (destroyed) { if (bmp != null && !bmp.isRecycled()) bmp.recycle(); return; }
-                if (bmp != null) {
-                    Bitmap old = thumbCache.put(item.id(), bmp);
-                    if (old != null && old != bmp && !old.isRecycled()) old.recycle();
-                    iv.setImageBitmap(bmp);
-                }
+                if (destroyed || bmp == null) return;
+                Bitmap existing = thumbCache.get(id);
+                Bitmap use = (existing != null && !existing.isRecycled()) ? existing : bmp;
+                if (use == bmp) thumbCache.put(id, bmp);
+                if (id.equals(iv.getTag())) iv.setImageBitmap(use);
             });
         });
     }
@@ -384,7 +385,7 @@ final class ChatWallpaperSectionView extends LinearLayout {
             BitmapFactory.Options b = new BitmapFactory.Options(); b.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getAbsolutePath(), b);
             int sample = 1;
-            while (b.outWidth / sample > reqW * 2 && b.outHeight / sample > reqH * 2) sample *= 2;
+            while (b.outWidth / sample > reqW * 2 || b.outHeight / sample > reqH * 2) sample *= 2;
             BitmapFactory.Options o = new BitmapFactory.Options(); o.inSampleSize = sample;
             return BitmapFactory.decodeFile(file.getAbsolutePath(), o);
         } catch (Throwable ignored) { return null; }

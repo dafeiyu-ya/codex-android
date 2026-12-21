@@ -366,8 +366,17 @@ public final class NativeSurfaceCoordinator {
             }
 
             @Override public void openExternalUrl(String url) {
-                if (destroyed || url == null || url.trim().isEmpty()) return;
-                try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))); }
+                if (destroyed || url == null) return;
+                String trimmed = url.trim();
+                if (trimmed.isEmpty()) return;
+                Uri parsed = Uri.parse(trimmed);
+                String scheme = parsed.getScheme();
+                if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                        || NativeHostBridge.isForbiddenBrowserUrl(trimmed)) {
+                    toast(NativeTheme.t("已拦截不安全的外部链接"));
+                    return;
+                }
+                try { act.startActivity(new Intent(Intent.ACTION_VIEW, parsed).addCategory(Intent.CATEGORY_BROWSABLE)); }
                 catch (ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
                     toast(NativeTheme.t("这台设备上没有能处理它的应用"));
                 }

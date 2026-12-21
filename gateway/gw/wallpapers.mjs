@@ -113,8 +113,11 @@ function streamToTemp(req, tmpPath, maxBytes) {
       reject(err);
     };
 
+    let ended = false;
     ws.on("error", fail);
     req.on("error", fail);
+    req.on("aborted", () => fail(Object.assign(new Error("upload aborted"), { status: 499 })));
+    req.on("close", () => { if (!ended && !failed) fail(Object.assign(new Error("upload closed"), { status: 499 })); });
     req.on("data", (chunk) => {
       if (failed) return;
       total += chunk.length;
@@ -133,6 +136,7 @@ function streamToTemp(req, tmpPath, maxBytes) {
     ws.on("drain", () => { if (!failed) req.resume(); });
     req.on("end", () => {
       if (failed) return;
+      ended = true;
       ws.end(() => {
         if (failed) return;
         const sha = hash.digest("hex");

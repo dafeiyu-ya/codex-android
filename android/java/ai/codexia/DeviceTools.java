@@ -71,8 +71,12 @@ public final class DeviceTools implements Session.BasicAccess {
             edit.putBoolean("on",req.optBoolean("on"));
         }
         else if(req.length()==2&&known(req.optString("tool"))&&req.opt("enabled") instanceof Boolean){
+            String tool=req.optString("tool");
+            boolean enable=req.optBoolean("enabled");
             Set<String> off=new HashSet<>(prefs.getStringSet("off",Set.of()));
-            if(req.optBoolean("enabled"))off.remove(req.optString("tool"));else off.add(req.optString("tool"));
+            if(enable&&off.contains(tool)&&approvedUntil.getAndSet(0)<=android.os.SystemClock.elapsedRealtime())
+                return obj("ok",false,"message","请在设备与权限页面确认开启");
+            if(enable)off.remove(tool);else off.add(tool);
             edit.putStringSet("off",off);
         }else return obj("ok",false,"message","设备工具选项无效");
         if(!edit.commit())return obj("ok",false,"message","无法保存设备设置");
@@ -106,6 +110,10 @@ public final class DeviceTools implements Session.BasicAccess {
                     File actual=target.getCanonicalFile();
                     if(!actual.getPath().startsWith(root.getPath()+"/")||!target.getAbsolutePath().equals(actual.getPath())||!actual.isFile()){
                         done.accept(fail("只能分享当前项目内的普通文件"));return;
+                    }
+                    String rel=actual.getPath().substring(root.getPath().length()+1);
+                    if(java.util.Arrays.stream(rel.split("/")).anyMatch(WorkspaceFiles::denied)){
+                        done.accept(fail("这是敏感文件，不分享"));return;
                     }
                     File share=Share.shareable(app,actual);
                     done.accept(onMain(()->{

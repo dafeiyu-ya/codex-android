@@ -220,7 +220,7 @@ public final class ExtManageModels {
         String tr = transport;
         String target = rawTarget == null ? "" : rawTarget.trim();
         if (target.isEmpty()) return new McpValidation(false, "缺少命令或地址", "");
-        if (!"stdio".equals(tr) && (target.startsWith("-") || !HTTP_URL_RE.matcher(target).matches())) {
+        if (!"stdio".equals(tr) && (target.startsWith("-") || target.indexOf('\\') >= 0 || !HTTP_URL_RE.matcher(target).matches())) {
             return new McpValidation(false, "地址要以 http:// 或 https:// 开头", "");
         }
         if(!"stdio".equals(tr)&&!"http".equals(tr))return new McpValidation(false,"仅支持 stdio 和 Streamable HTTP","");
@@ -281,7 +281,7 @@ public final class ExtManageModels {
         if (target == null) return "";
         String s = SCHEME_RE.matcher(target.trim()).replaceFirst("");
         int slash = -1;
-        for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c == '/' || c == '?' || c == '#') { slash = i; break; } }
+        for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c == '/' || c == '\\' || c == '?' || c == '#') { slash = i; break; } }
         String auth = slash >= 0 ? s.substring(0, slash) : s;
         int at = auth.lastIndexOf('@');
         if (at >= 0) auth = auth.substring(at + 1);

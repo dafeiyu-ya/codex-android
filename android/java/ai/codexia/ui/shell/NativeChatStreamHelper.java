@@ -158,6 +158,17 @@ public final class NativeChatStreamHelper {
         client.start();
     }
 
+    private final Object streamOrderLock = new Object();
+
+    void setTrackedRunId(long gen, String runId, boolean started) {
+        synchronized (streamOrderLock) {
+            java.util.List<NativeStreamEvent> replay = liveness.setTrackedRunId(runId, started);
+            if (!replay.isEmpty()) {
+                for (NativeStreamEvent ev : replay) dispatchLocalStreamEventLocked(gen, ev);
+            }
+        }
+    }
+
     void handleStreamEvent(long gen, NativeStreamEvent ev) {
         if (host.isDestroyed() || gen != host.viewGenCounter() || ev == null) return;
         if (host.globalListener() != null && needsGlobalDispatch(ev)) {
@@ -167,9 +178,16 @@ public final class NativeChatStreamHelper {
                 }
             });
         }
-        String sid = store.getState().sessionId();
-        if (liveness.bufferIfAwaitingRun(sid, ev)) return;
+        synchronized (streamOrderLock) {
+            String sid = store.getState().sessionId();
+            if (liveness.bufferIfAwaitingRun(sid, ev)) return;
+            dispatchLocalStreamEventLocked(gen, ev);
+        }
+    }
 
+    private void dispatchLocalStreamEventLocked(long gen, NativeStreamEvent ev) {
+        if (host.isDestroyed() || gen != host.viewGenCounter() || ev == null) return;
+        String sid = store.getState().sessionId();
         if (ev instanceof NativeStreamEvent.SessionSwitched sw && liveness.matchesSessionSwitch(sid, sw)) {
             liveness.adoptSwitchedRunId(sw.runId());
             updateSseFocus(sw.sessionId());

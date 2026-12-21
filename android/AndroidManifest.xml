@@ -12,7 +12,7 @@
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
     </queries>
     <application android:label="Pocket CLI" android:icon="@drawable/mark" android:allowBackup="false"
-        android:fullBackupContent="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:extractNativeLibs="true" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="ai.codexia.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />

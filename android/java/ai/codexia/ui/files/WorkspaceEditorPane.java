@@ -238,14 +238,23 @@ public final class WorkspaceEditorPane extends LinearLayout {
         if (dp == null || readOnly) return;
         if (dp.text().equals(diskText)) { clearDraftAsync(path); return; }
         pendingDraft = dp; String when = dp.savedAt() > 0L ? DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(dp.savedAt())) : "";
-        draftBanner.setBanner("warn", firstLine(NativeTheme.f("上次有没保存的修改（{0}），要恢复吗？\n确定：恢复\n取消：丢掉草稿", when))); draftRow.setVisibility(VISIBLE);
+        boolean diskChanged = dp.baseMtime() > 0L && baseMtime > 0L && dp.baseMtime() != baseMtime;
+        String msg = diskChanged
+            ? NativeTheme.f("上次有没保存的修改（{0}），但磁盘文件已更新；恢复后保存会提示冲突", when)
+            : firstLine(NativeTheme.f("上次有没保存的修改（{0}），要恢复吗？\n确定：恢复\n取消：丢掉草稿", when));
+        draftBanner.setBanner("warn", msg); draftRow.setVisibility(VISIBLE);
     }
-    private void restorePendingDraft() { ViewerModels.DraftPayload dp = pendingDraft; pendingDraft = null; draftRow.setVisibility(GONE); if (dp == null || readOnly) return; setTextProgrammatic(dp.text()); textGen++; dirty = true; rebuildGutterNow(); notifyStateChanged(); toast(NativeTheme.t("已恢复")); }
+    private void restorePendingDraft() { ViewerModels.DraftPayload dp = pendingDraft; pendingDraft = null; draftRow.setVisibility(GONE); if (dp == null || readOnly) return; if (dp.baseMtime() > 0L) baseMtime = dp.baseMtime(); setTextProgrammatic(dp.text()); textGen++; dirty = true; rebuildGutterNow(); notifyStateChanged(); toast(NativeTheme.t("已恢复")); }
     private void dismissPendingDraft() { pendingDraft = null; draftRow.setVisibility(GONE); if (!currentPath.isEmpty()) clearDraftAsync(currentPath); }
 
     private void handleSaveOutcome(ViewerModels.SaveOutcome out, String savePath, long saveDocGen, long saveTextGen, int savedBytes, Runnable onSaved) {
         if (destroyed) return;
-        if (saveDocGen != docGen || !savePath.equals(currentPath)) { if (out.ok()) { clearDraftAsync(savePath); if (callbacks != null) callbacks.onFileSaved(savePath); toast(NativeTheme.t("已保存")); } return; }
+        if (saveDocGen != docGen || !savePath.equals(currentPath)) {
+            if (out.ok()) { clearDraftAsync(savePath); if (callbacks != null) callbacks.onFileSaved(savePath); toast(NativeTheme.t("已保存")); }
+            else if (out.isConflict()) { toast(NativeTheme.t("后台保存发生文件冲突，请切回文件处理")); }
+            else { toast(NativeTheme.f("保存失败：{0}", out.error().isEmpty() ? NativeTheme.t("操作失败") : out.error())); }
+            return;
+        }
         saving = false;
         if (out.isConflict()) { notifyStateChanged(); showConflictDialog(out.isGone(), onSaved); return; }
         if (!out.ok()) { notifyStateChanged(); toast(NativeTheme.f("保存失败：{0}", out.error().isEmpty() ? NativeTheme.t("操作失败") : out.error())); return; }
